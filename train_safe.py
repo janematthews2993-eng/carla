@@ -2,6 +2,10 @@ import argparse
 import os
 from datetime import datetime
 import numpy as np
+
+os.environ.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
+
 import torch
 
 from carla_server import DEFAULT_CARLA_ROOT, managed_carla_server
@@ -65,6 +69,20 @@ SCENARIOS = {
 }
 
 
+def _require_gpu_device(args):
+    if not args.cuda:
+        raise RuntimeError("--no-cuda is disabled: this project is permanently configured to run on GPU.")
+    if not torch.cuda.is_available():
+        raise RuntimeError(
+            "CUDA GPU is required but unavailable. Fix the NVIDIA driver first; CPU fallback is disabled."
+        )
+    torch.cuda.set_device(0)
+    name = torch.cuda.get_device_name(0)
+    capability = torch.cuda.get_device_capability(0)
+    print(f"Using CUDA GPU 0: {name}, capability={capability[0]}.{capability[1]}")
+    return torch.device("cuda:0")
+
+
 def _scenario_names(args):
     if args.scenario == "all":
         if not args.play:
@@ -105,12 +123,9 @@ def _make_config(args):
     return config
 
 
-def _run_scenario(args, scenario):
+def _run_scenario(args, scenario, device):
     env_params = _make_env_params(args, scenario)
     config = _make_config(args)
-    if args.cuda and not torch.cuda.is_available():
-        print("CUDA requested but unavailable; falling back to CPU.")
-    device = torch.device("cuda" if args.cuda and torch.cuda.is_available() else "cpu")
 
     env = make_carla(
         env_name= f"{config['domain_name']}-{config['task_name']}",
@@ -194,6 +209,7 @@ def _run_scenario(args, scenario):
 
 def main(args):
     scenarios = _scenario_names(args)
+    device = _require_gpu_device(args)
     render_offscreen = args.carla_render_offscreen
     if render_offscreen is None:
         render_offscreen = not (args.play and args.enable_display)
@@ -215,7 +231,7 @@ def main(args):
         res_y=args.carla_res_y,
     ):
         for scenario in scenarios:
-            _run_scenario(args, scenario)
+            _run_scenario(args, scenario, device)
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -229,7 +245,7 @@ if __name__ == "__main__":
     parser.add_argument("--num_eval_episodes", type=int, default= 3, help="Number of evaluate episodes")
     parser.add_argument("--seed", type=int, default=0, help="Random seed")
     parser.add_argument("--buffer_size", type=int, default=get_default_config()["buffer_size"], help="Replay buffer size")
-    parser.add_argument("--cuda", action=argparse.BooleanOptionalAction, default=True, help="Train using GPU with CUDA")
+    parser.add_argument("--cuda", action=argparse.BooleanOptionalAction, default=True, help="Require CUDA GPU; CPU fallback is disabled")
     parser.add_argument("--play", action="store_true", help="Load a model and evaluate instead of training")
     parser.add_argument("--play_episodes", type=int, default=50, help="Number of evaluation episodes for --play")
     parser.add_argument("--scenario", type=str, default="roundabout", choices=["roundabout", "merge", "intersection", "all"], help="CARLA scenario route/model to use")

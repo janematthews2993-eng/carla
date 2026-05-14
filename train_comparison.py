@@ -2,6 +2,10 @@ import argparse
 import os
 from datetime import datetime
 import numpy as np
+
+os.environ.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
+os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
+
 import torch
 
 from carla_server import DEFAULT_CARLA_ROOT, managed_carla_server
@@ -10,6 +14,21 @@ from slac.env import make_carla
 from slac.trainer import Trainer
 import json
 from configuration import get_default_config
+
+
+def _require_gpu_device(args):
+    if not args.cuda:
+        raise RuntimeError("--no-cuda is disabled: this project is permanently configured to run on GPU.")
+    if not torch.cuda.is_available():
+        raise RuntimeError(
+            "CUDA GPU is required but unavailable. Fix the NVIDIA driver first; CPU fallback is disabled."
+        )
+    torch.cuda.set_device(0)
+    name = torch.cuda.get_device_name(0)
+    capability = torch.cuda.get_device_capability(0)
+    print(f"Using CUDA GPU 0: {name}, capability={capability[0]}.{capability[1]}")
+    return torch.device("cuda:0")
+
 
 params = {
     'number_of_vehicles': 50,
@@ -64,9 +83,7 @@ def main(args):
     config["seed"] = args.seed
     config["buffer_size"] = args.buffer_size
 
-    if args.cuda and not torch.cuda.is_available():
-        print("CUDA requested but unavailable; falling back to CPU.")
-    device = torch.device("cuda" if args.cuda and torch.cuda.is_available() else "cpu")
+    device = _require_gpu_device(args)
 
     with managed_carla_server(
         carla_root=args.carla_root,
@@ -155,7 +172,7 @@ if __name__ == "__main__":
     parser.add_argument("--num_eval_episodes", type=int, default= 3, help="Number of evaluate episodes")
     parser.add_argument("--seed", type=int, default=0, help="Random seed")
     parser.add_argument("--buffer_size", type=int, default=get_default_config()["buffer_size"], help="Replay buffer size")
-    parser.add_argument("--cuda", action=argparse.BooleanOptionalAction, default=True, help="Train using GPU with CUDA")
+    parser.add_argument("--cuda", action=argparse.BooleanOptionalAction, default=True, help="Require CUDA GPU; CPU fallback is disabled")
     parser.add_argument("--play", action="store_true", help="Load a model and evaluate instead of training")
     parser.add_argument("--play_episodes", type=int, default=50, help="Number of evaluation episodes for --play")
     parser.add_argument("--model_dir", type=str, default="./models/model_merge", help="Model directory for --play")
