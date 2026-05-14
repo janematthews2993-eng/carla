@@ -69,7 +69,7 @@ params = {
     # 'start': [-35.0,-135.0, 0.6, 0.0, 0.0, 0.0],
     # 'destination': [10.7,-178, 0.6, 0.0, 0.0, -90.0],
     
-    'enable_display': False , # enable display manager
+    'enable_display': True , # enable display manager
     }
 
 
@@ -271,7 +271,7 @@ def main(args):
     device = _require_gpu_device(args)
     render_offscreen = args.carla_render_offscreen
     if render_offscreen is None:
-        render_offscreen = not (args.play and args.enable_display)
+        render_offscreen = False
     carla_quality_level = args.carla_quality_level
     if carla_quality_level is None:
         carla_quality_level = "Epic"
