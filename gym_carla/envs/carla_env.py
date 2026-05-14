@@ -75,6 +75,8 @@ class CarlaEnv(gym.Env):
         self.sensor_wait_timeout = params.get('sensor_wait_timeout', 1.0)
         self.route_guided_collection = bool(params.get('route_guided_collection', True))
         self.route_guided_lookahead = max(0, int(params.get('route_guided_lookahead', 5)))
+        self.route_guided_replan_interval = max(1, int(params.get('route_guided_replan_interval', 1)))
+        self.route_guided_replan_distance = max(0.0, float(params.get('route_guided_replan_distance', 0.25)))
         self.terminate_on_offroad = bool(params.get('terminate_on_offroad', True))
 
         # action and observation space
@@ -113,6 +115,8 @@ class CarlaEnv(gym.Env):
             self.map, sampling_resolution=1.0)
         self._route_cache_key = None
         self._route_cache = None
+        self._last_route_replan_step = -1
+        self._last_route_replan_location = None
             
         # Controller
         self.controller = None
@@ -197,6 +201,8 @@ class CarlaEnv(gym.Env):
                 self.local_route_planer = None
                 self.target_waypoint = None
                 self.controller = None
+                self._last_route_replan_step = -1
+                self._last_route_replan_location = None
 
                 # Clear sensor objects
                 self.ego = None
@@ -326,23 +332,8 @@ class CarlaEnv(gym.Env):
 
                 # route_planer
                 route = self._trace_route(start_transform.location, self.dest.location)
-                
-                self.global_waypoints = []
-                self.path = []
-                for i,(w, r) in enumerate(route):
-                    self.global_waypoints.append(w)
-                    self.path.append(w.transform.location)
-                self.global_birdeye_render.waypoints = self.global_waypoints
-
-                self.local_route_planer = LocalRoutePlanner(self.ego,buffer_size=40)
-                self.local_route_planer.set_global_plan(route)
-                self.local_waypoints, _, self.front_vehicle, _  = self.local_route_planer.run_step()
-
-                self.current_waypoint = self.map.get_waypoint(self.ego.get_location())
-                self.update_target = False
-                self.target_waypoint = self.local_waypoints[0]
-
-                self.local_birdeye_render.waypoints = self.local_waypoints
+                if not self._set_route_plan(route):
+                    raise RuntimeError("Global route planner returned an empty route.")
 
                 """
                 #================================================================#
@@ -364,6 +355,11 @@ class CarlaEnv(gym.Env):
                 # Update timesteps
                 self.time_step = 1
                 self.reset_step += 1
+                self._last_route_replan_step = 0
+                self._last_route_replan_location = carla.Location(
+                    x=start_transform.location.x,
+                    y=start_transform.location.y,
+                    z=start_transform.location.z)
 
                 self.isCollided = False
                 self.isTimeOut = False
@@ -526,6 +522,56 @@ class CarlaEnv(gym.Env):
             self._route_cache_key = key
         return self._route_cache
 
+    def _set_route_plan(self, route):
+        if not route:
+            return False
+
+        self.global_waypoints = []
+        self.path = []
+        for waypoint, _ in route:
+            self.global_waypoints.append(waypoint)
+            self.path.append(waypoint.transform.location)
+        if getattr(self, 'global_birdeye_render', None) is not None:
+            self.global_birdeye_render.waypoints = self.global_waypoints
+
+        self.local_route_planer = LocalRoutePlanner(self.ego, buffer_size=40)
+        self.local_route_planer.set_global_plan(route)
+        self.local_waypoints, _, self.front_vehicle, _ = self.local_route_planer.run_step()
+
+        self.current_waypoint = self.map.get_waypoint(self.ego.get_location())
+        self.update_target = False
+        self.target_waypoint = self.local_waypoints[0]
+        if getattr(self, 'local_birdeye_render', None) is not None:
+            self.local_birdeye_render.waypoints = self.local_waypoints
+        return True
+
+    def _refresh_route_from_current_position(self, force=False):
+        if not self.route_guided_collection or self.ego is None or self.dest is None:
+            return False
+
+        current_location = self.ego.get_location()
+        if not force:
+            if (
+                self._last_route_replan_step >= 0
+                and self.time_step - self._last_route_replan_step < self.route_guided_replan_interval
+            ):
+                return False
+            if (
+                self._last_route_replan_location is not None
+                and current_location.distance(self._last_route_replan_location) < self.route_guided_replan_distance
+            ):
+                return False
+
+        route = self.global_route_planer.trace_route(current_location, self.dest.location)
+        if not self._set_route_plan(route):
+            return False
+        self._last_route_replan_step = self.time_step
+        self._last_route_replan_location = carla.Location(
+            x=current_location.x,
+            y=current_location.y,
+            z=current_location.z)
+        return True
+
     def _try_spawn_ego_vehicle_at(self, transform):
         """
         Try to spawn the ego vehicle at specific transform.
@@ -640,6 +686,7 @@ class CarlaEnv(gym.Env):
         return control
 
     def route_guided_action(self):
+        self._refresh_route_from_current_position()
         control = self._route_guided_control()
         if control is None:
             return None

@@ -66,6 +66,8 @@ params = {
     'sensor_wait_timeout': 1.0,
     'route_guided_collection': True,
     'route_guided_lookahead': 5,
+    'route_guided_replan_interval': 1,
+    'route_guided_replan_distance': 0.25,
     'terminate_on_offroad': True,
     
     # NOTE Task1:Roundabout
@@ -174,6 +176,8 @@ def _make_env_params(args, scenario):
     env_params["sensor_wait_timeout"] = args.sensor_wait_timeout
     env_params["route_guided_collection"] = args.route_guided_collection
     env_params["route_guided_lookahead"] = args.route_guided_lookahead
+    env_params["route_guided_replan_interval"] = args.route_guided_replan_interval
+    env_params["route_guided_replan_distance"] = args.route_guided_replan_distance
     env_params["terminate_on_offroad"] = args.terminate_on_offroad
     return env_params
 
@@ -347,6 +351,8 @@ if __name__ == "__main__":
     parser.add_argument("--sensor-wait-timeout", type=float, default=params["sensor_wait_timeout"], help="Seconds to wait for current-frame camera/LiDAR data")
     parser.add_argument("--route-guided-collection", action=argparse.BooleanOptionalAction, default=params["route_guided_collection"], help="Use the planned start-to-destination route for initial environment collection")
     parser.add_argument("--route-guided-lookahead", type=int, default=params["route_guided_lookahead"], help="Forward waypoint index used by the route-guided collection controller")
+    parser.add_argument("--route-guided-replan-interval", type=int, default=params["route_guided_replan_interval"], help="Environment steps between current-position replans during route-guided collection")
+    parser.add_argument("--route-guided-replan-distance", type=float, default=params["route_guided_replan_distance"], help="Minimum ego movement in meters before refreshing the current-position route")
     parser.add_argument("--terminate-on-offroad", action=argparse.BooleanOptionalAction, default=params["terminate_on_offroad"], help="End the episode as soon as ego leaves drivable road")
     parser.add_argument("--enable-display", action=argparse.BooleanOptionalAction, default=params["enable_display"], help="Enable the extra pygame sensor display window")
     parser.add_argument("--show-opencv-display", action=argparse.BooleanOptionalAction, default=False, help="Enable the extra OpenCV Playback window")
