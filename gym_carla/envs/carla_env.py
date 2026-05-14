@@ -56,6 +56,10 @@ class CarlaEnv(gym.Env):
         self.tm_hybrid_radius = params.get('tm_hybrid_radius', 70.0)
         self.tm_speed_difference = params.get('tm_speed_difference', -10.0)
         self.tm_disable_auto_lane_change = params.get('tm_disable_auto_lane_change', True)
+        self.control_smoothing_alpha = params.get('control_smoothing_alpha', 0.45)
+        self.max_accel_delta = params.get('max_accel_delta', 0.9)
+        self.max_steer_delta = params.get('max_steer_delta', 0.12)
+        self.sensor_wait_timeout = params.get('sensor_wait_timeout', 1.0)
 
         # action and observation space
         self.action_space = spaces.Box(
@@ -108,6 +112,9 @@ class CarlaEnv(gym.Env):
         # Set fixed simulation step for synchronous mode
         self.settings = self.world.get_settings()
         self.settings.fixed_delta_seconds = self.dt
+        self.settings.substepping = True
+        self.settings.max_substep_delta_time = 0.01
+        self.settings.max_substeps = max(10, int(np.ceil(self.dt / 0.01)))
 
         # Record the time of total steps and resetting steps
         self.time_step = 0
@@ -116,6 +123,7 @@ class CarlaEnv(gym.Env):
         # Action info update
         self.last_action = np.array([0.0, 0.0])
         self.current_action = np.array([0.0, 0.0])
+        self.applied_action = np.array([0.0, 0.0])
 
         # A dict used for storing info
         self.info = {}
@@ -181,6 +189,7 @@ class CarlaEnv(gym.Env):
                 # Action info update
                 self.last_action = np.array([0.0, 0.0])
                 self.current_action = np.array([0.0, 0.0])
+                self.applied_action = np.array([0.0, 0.0])
 
                 self.time_step = 0
                 # Traffic Manager
@@ -347,7 +356,10 @@ class CarlaEnv(gym.Env):
                 self.isSpecialSpeed = False
                 
                 #self._collect_data()
-                self.world.tick()
+                for _ in range(3):
+                    frame = self.world.tick()
+                    if self._wait_for_sensor_frame(frame):
+                        break
                 # local birdeye render first in order to have bev data
                 
                 self.local_birdeye_render.render()
@@ -465,6 +477,30 @@ class CarlaEnv(gym.Env):
             self.vehicle_list.append(vehicle)
             return True
         return False
+
+    def _smooth_action(self, action):
+        target_action = np.asarray(action, dtype=np.float32)
+        if self.control_smoothing_alpha <= 0:
+            self.applied_action = target_action
+            return target_action
+        max_delta = np.array([self.max_accel_delta, self.max_steer_delta], dtype=np.float32)
+        limited_action = self.applied_action + np.clip(target_action - self.applied_action, -max_delta, max_delta)
+        alpha = float(np.clip(self.control_smoothing_alpha, 0.0, 1.0))
+        self.applied_action = (1.0 - alpha) * self.applied_action + alpha * limited_action
+        return self.applied_action.copy()
+
+    def _wait_for_sensor_frame(self, frame):
+        sensor_managers = [
+            getattr(self, "camera_left", None),
+            getattr(self, "camera_mid", None),
+            getattr(self, "camera_right", None),
+            getattr(self, "lidar", None),
+        ]
+        all_ready = True
+        for sensor_manager in sensor_managers:
+            if sensor_manager is not None:
+                all_ready = sensor_manager.wait_for_frame(frame, self.sensor_wait_timeout) and all_ready
+        return all_ready
     
     def _try_spawn_random_vehicle_at(self, transform, number_of_wheels=[4]):
         """
@@ -552,7 +588,7 @@ class CarlaEnv(gym.Env):
             #==================================================================#
             
             self.last_action = self.current_action
-            current_action = np.array(action) 
+            current_action = self._smooth_action(action)
             self.current_action = current_action
             accel, steer = current_action
 
@@ -570,7 +606,10 @@ class CarlaEnv(gym.Env):
             #==================================================================#
 
             self.ego.apply_control(act)
-        
+
+            frame = self.world.tick()
+            self._wait_for_sensor_frame(frame)
+
             self.local_birdeye_render.waypoints = self.local_waypoints
 
             # Render
@@ -586,8 +625,6 @@ class CarlaEnv(gym.Env):
             self.info.update(self._get_cost())
             
             self.time_step += 1
-
-            self.world.tick()
             self._set_spectator()
 
             return (obs, current_reward, isDone, False, copy.deepcopy(self.info))

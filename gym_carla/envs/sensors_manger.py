@@ -143,6 +143,7 @@ class CameraManager(object):
 
         self.data = None
         self.birdeye = None
+        self.frame = None
 
         self.time_processing = 0.0
         self.tics_processing = 0
@@ -186,6 +187,7 @@ class CameraManager(object):
             return
 
         t_start = self.timer.time()
+        frame = image.frame
         if self.sensor_item[0].startswith('sensor.lidar'):
             
             disp_size = self.display_man.get_display_size() # 256
@@ -250,6 +252,7 @@ class CameraManager(object):
             self.data = array
 
         t_end = self.timer.time()
+        self.frame = frame
         self.time_processing += (t_end-t_start)
         self.tics_processing += 1
         pass
@@ -259,6 +262,14 @@ class CameraManager(object):
 
     def get_data(self):
         return self.data
+
+    def wait_for_frame(self, frame, timeout):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if self.frame is not None and self.frame >= frame:
+                return True
+            time.sleep(0.001)
+        return self.frame is not None and self.frame >= frame
 
     def render(self):
         # if self.surface is not None:

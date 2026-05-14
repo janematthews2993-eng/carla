@@ -39,6 +39,10 @@ params = {
     'tm_hybrid_radius': 70.0,
     'tm_speed_difference': -10.0,
     'tm_disable_auto_lane_change': True,
+    'control_smoothing_alpha': 0.45,
+    'max_accel_delta': 0.9,
+    'max_steer_delta': 0.12,
+    'sensor_wait_timeout': 1.0,
     
     # NOTE Task1:Roundabout
     'start': [52.1 , -4.2, 0.6, 0.0, 0.0, 178.66],# start waypoint
@@ -129,6 +133,10 @@ def _make_env_params(args, scenario):
     env_params["tm_hybrid_radius"] = args.tm_hybrid_radius
     env_params["tm_speed_difference"] = params["tm_speed_difference"]
     env_params["tm_disable_auto_lane_change"] = params["tm_disable_auto_lane_change"]
+    env_params["control_smoothing_alpha"] = args.control_smoothing_alpha
+    env_params["max_accel_delta"] = args.max_accel_delta
+    env_params["max_steer_delta"] = args.max_steer_delta
+    env_params["sensor_wait_timeout"] = args.sensor_wait_timeout
     return env_params
 
 
@@ -283,6 +291,10 @@ if __name__ == "__main__":
     parser.add_argument("--tm-distance", type=float, default=params["tm_distance"], help="Traffic Manager leading-vehicle distance")
     parser.add_argument("--tm-hybrid-physics", action=argparse.BooleanOptionalAction, default=params["tm_hybrid_physics"], help="Use CARLA Traffic Manager hybrid physics")
     parser.add_argument("--tm-hybrid-radius", type=float, default=params["tm_hybrid_radius"], help="Traffic Manager hybrid physics radius around ego")
+    parser.add_argument("--control-smoothing-alpha", type=float, default=params["control_smoothing_alpha"], help="Ego action smoothing alpha; 0 disables smoothing")
+    parser.add_argument("--max-accel-delta", type=float, default=params["max_accel_delta"], help="Maximum ego acceleration action change per CARLA tick")
+    parser.add_argument("--max-steer-delta", type=float, default=params["max_steer_delta"], help="Maximum ego steering action change per CARLA tick")
+    parser.add_argument("--sensor-wait-timeout", type=float, default=params["sensor_wait_timeout"], help="Seconds to wait for current-frame camera/LiDAR data")
     parser.add_argument("--enable-display", action=argparse.BooleanOptionalAction, default=params["enable_display"], help="Enable pygame display manager")
     parser.add_argument("--carla-root", type=str, default=str(DEFAULT_CARLA_ROOT), help="CARLA 0.9.16 root")
     parser.add_argument("--auto-start-carla", action=argparse.BooleanOptionalAction, default=True, help="Start CARLA server automatically")
