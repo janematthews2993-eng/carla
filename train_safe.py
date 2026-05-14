@@ -71,7 +71,7 @@ params = {
     # 'start': [-35.0,-135.0, 0.6, 0.0, 0.0, 0.0],
     # 'destination': [10.7,-178, 0.6, 0.0, 0.0, -90.0],
     
-    'enable_display': True , # enable display manager
+    'enable_display': False , # disable extra pygame display; keep only the CARLA UE4 window by default
     }
 
 
@@ -245,6 +245,7 @@ def _run_scenario(args, scenario, device):
         action_repeat=config["action_repeat"],
         train_steps_per_iter=config["train_steps_per_iter"],
         env_steps_per_train_step=config["env_steps_per_train_step"],
+        show_opencv_display=args.show_opencv_display,
     )
 
     trainer.writer.add_text("scenario", scenario, 0)
@@ -334,7 +335,8 @@ if __name__ == "__main__":
     parser.add_argument("--reset-start-speed", type=float, default=params["reset_start_speed"], help="Initial forward speed in m/s applied after reset to avoid spawn-time standstill")
     parser.add_argument("--physics-ticks-per-step", type=int, default=params["physics_ticks_per_step"], help="CARLA physics ticks per environment step")
     parser.add_argument("--sensor-wait-timeout", type=float, default=params["sensor_wait_timeout"], help="Seconds to wait for current-frame camera/LiDAR data")
-    parser.add_argument("--enable-display", action=argparse.BooleanOptionalAction, default=params["enable_display"], help="Enable pygame display manager")
+    parser.add_argument("--enable-display", action=argparse.BooleanOptionalAction, default=params["enable_display"], help="Enable the extra pygame sensor display window")
+    parser.add_argument("--show-opencv-display", action=argparse.BooleanOptionalAction, default=False, help="Enable the extra OpenCV Playback window")
     parser.add_argument("--carla-root", type=str, default=str(DEFAULT_CARLA_ROOT), help="CARLA 0.9.16 root")
     parser.add_argument("--auto-start-carla", action=argparse.BooleanOptionalAction, default=True, help="Start CARLA server automatically")
     parser.add_argument("--keep-carla-alive", action="store_true", help="Do not stop CARLA if this command started it")

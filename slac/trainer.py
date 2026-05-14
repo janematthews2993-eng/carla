@@ -90,7 +90,8 @@ class Trainer:
         num_eval_episodes=3,
         env_steps_per_train_step=1,
         action_repeat=1,
-        train_steps_per_iter=1
+        train_steps_per_iter=1,
+        show_opencv_display=False
     ):
         # Env to collect samples.
         self.env = env
@@ -128,6 +129,7 @@ class Trainer:
         self.num_eval_episodes = num_eval_episodes
         self.env_steps_per_train_step=env_steps_per_train_step
         self.collect_with_policy = collect_with_policy
+        self.show_opencv_display = show_opencv_display
 
         # Time to start training.
         self.start_time = time()
@@ -296,11 +298,11 @@ class Trainer:
                 col_segment = np.ones((3, 2, 64*3+2*2)) * 255
                 img_concat = np.concatenate([img, col_segment, rec], axis=1)
 
-                img_concat = img_concat.transpose((1,2,0))[:,:,::-1]
-                cv2.imshow('Playback',cv2.resize(img_concat,(img_size*3+4, img_size*2+2)))
-                
-                if cv2.waitKey(1) & 0xFF == ord('q'):
-                    break
+                if self.show_opencv_display:
+                    img_concat = img_concat.transpose((1,2,0))[:,:,::-1]
+                    cv2.imshow('Playback',cv2.resize(img_concat,(img_size*3+4, img_size*2+2)))
+                    if cv2.waitKey(1) & 0xFF == ord('q'):
+                        break
                 if done or trunc or eval_step > self.env._max_episode_steps:
                     break
 
@@ -309,8 +311,8 @@ class Trainer:
             reward_returns.append(episode_return)
             cost_returns.append(cost_return)
 
-        # Exit opencv
-        cv2.destroyAllWindows()
+        if self.show_opencv_display:
+            cv2.destroyAllWindows()
 
         self.algo.z1 = None
         self.algo.z2 = None
@@ -377,16 +379,16 @@ class Trainer:
                 col_segment = np.ones((3, 2, 64*3+2*2)) * 255
                 img_concat = np.concatenate([img, col_segment, rec ], axis=1)
 
-                img_concat = img_concat.transpose((1,2,0))[:,:,::-1]
-                cv2.imshow('Playback',cv2.resize(img_concat,(img_size*3+4, img_size*2+2)))
-                
-                if cv2.waitKey(1) & 0xFF == ord('q'):
-                    break
+                if self.show_opencv_display:
+                    img_concat = img_concat.transpose((1,2,0))[:,:,::-1]
+                    cv2.imshow('Playback',cv2.resize(img_concat,(img_size*3+4, img_size*2+2)))
+                    if cv2.waitKey(1) & 0xFF == ord('q'):
+                        break
                 if done or trunc:
                     break
 
-        # Exit opencv
-        cv2.destroyAllWindows()
+        if self.show_opencv_display:
+            cv2.destroyAllWindows()
 
     @property
     def time(self):

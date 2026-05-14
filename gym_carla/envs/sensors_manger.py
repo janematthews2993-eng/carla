@@ -68,7 +68,7 @@ class DisplayManager:
         if self.enabled:
             self.display = pygame.display.set_mode(window_size, pygame.HWSURFACE | pygame.DOUBLEBUF )
         else:
-            self.display = pygame.display.set_mode(window_size, pygame.HIDDEN | pygame.HWSURFACE | pygame.DOUBLEBUF )
+            self.display = None
 
         self.grid_size = grid_size
         self.window_size = window_size
