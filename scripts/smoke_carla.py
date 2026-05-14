@@ -20,6 +20,9 @@ def main():
     parser.add_argument("--enable-display", action="store_true")
     parser.add_argument("--carla-render-offscreen", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--carla-sound", action="store_true")
+    parser.add_argument("--carla-quality-level", choices=["Low", "Epic"], default=None)
+    parser.add_argument("--carla-res-x", type=int, default=1024)
+    parser.add_argument("--carla-res-y", type=int, default=576)
     args = parser.parse_args()
 
     env_params = dict(params)
@@ -39,9 +42,12 @@ def main():
         port=args.port,
         timeout=args.timeout,
         keep_alive=args.keep_carla_alive,
+        quality_level=args.carla_quality_level or ("Low" if args.carla_render_offscreen else "Epic"),
         town=env_params["town"],
         render_offscreen=args.carla_render_offscreen,
         no_sound=not args.carla_sound,
+        res_x=args.carla_res_x,
+        res_y=args.carla_res_y,
     ):
         env = make_carla("Carla-Birdeye", params=env_params, action_repeat=1, image_size=64)
         try:

@@ -615,8 +615,12 @@ class BirdeyeRender(object):
         actors = self.world.get_actors()
         self.actors_with_transforms = [
             (actor, actor.get_transform()) for actor in actors]
-        if self.hero_actor.is_alive or self.hero_actor is not None:
-            self.hero_transform = self.hero_actor.get_transform()
+        if self.hero_actor is not None:
+            try:
+                if self.hero_actor.is_alive:
+                    self.hero_transform = self.hero_actor.get_transform()
+            except Exception:
+                pass
 
     @staticmethod
     def on_world_tick(weak_self, timestamp):
@@ -798,7 +802,11 @@ class BirdeyeRender(object):
                 surfaces.append((self.waypoints_surface, (0, 0)))
             if 'actors' in render_types:
                 surfaces.append((self.actors_surface, (0, 0)))
-        if self.hero_actor.is_alive:
+        try:
+            hero_alive = self.hero_actor is not None and self.hero_actor.is_alive
+        except Exception:
+            hero_alive = False
+        if hero_alive:
             angle = self.hero_transform.rotation.yaw + 90.0
         else:
             angle = 0.0

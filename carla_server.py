@@ -22,6 +22,24 @@ def _port_is_open(host, port):
         return False
 
 
+def _kill_port_owners(*ports):
+    for port in ports:
+        subprocess.run(
+            ["fuser", "-k", f"{int(port)}/tcp"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+
+
+def _wait_ports_closed(host, ports, timeout=10):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not any(_port_is_open(host, port) for port in ports):
+            return
+        time.sleep(0.5)
+
+
 def _check_carla_root(carla_root):
     carla_root = Path(carla_root).expanduser().resolve()
     launcher = carla_root / "CarlaUE4.sh"
@@ -102,12 +120,19 @@ def start_carla_server(
     town=None,
     render_offscreen=True,
     no_sound=True,
+    res_x=1024,
+    res_y=576,
 ):
     carla_root, launcher = _check_carla_root(carla_root)
     stream_port = port + 1
+    secondary_port = port + 2
     if _port_is_open(host, port):
-        wait_for_carla(host=host, port=port, timeout=20, town=town)
-        return None
+        try:
+            wait_for_carla(host=host, port=port, timeout=min(timeout, 60), town=town)
+            return None
+        except Exception:
+            _kill_port_owners(port, stream_port, secondary_port)
+            _wait_ports_closed(host, (port, stream_port, secondary_port))
     if _port_is_open(host, stream_port):
         raise RuntimeError(f"CARLA streaming port is already in use: {host}:{stream_port}")
 
@@ -123,17 +148,33 @@ def start_carla_server(
     env.setdefault("VK_LOADER_DRIVERS_SELECT", "nvidia_icd.json")
     if NVIDIA_VULKAN_ICD.is_file():
         env.setdefault("VK_ICD_FILENAMES", str(NVIDIA_VULKAN_ICD))
-    cmd = [
-        str(launcher),
-        "-preferNvidia",
-        f"-quality-level={quality_level}",
-        f"-carla-rpc-port={port}",
-        f"-carla-streaming-port={stream_port}",
-    ]
+    cmd = [str(launcher)]
+    if town:
+        cmd.append(str(town))
+    cmd.extend(
+        [
+            "-preferNvidia",
+            f"-quality-level={quality_level}",
+            f"-carla-rpc-port={port}",
+            f"-carla-streaming-port={stream_port}",
+        ]
+    )
     if render_offscreen:
-        cmd.insert(2, "-RenderOffScreen")
+        cmd.append("-RenderOffScreen")
+    else:
+        cmd.extend(
+            [
+                "-windowed",
+                f"-ResX={int(res_x)}",
+                f"-ResY={int(res_y)}",
+                "-NoVSync",
+                "-NoSplash",
+                "-RenderOffScreen=false",
+                "-vulkan",
+            ]
+        )
     if no_sound:
-        cmd.insert(3 if render_offscreen else 2, "-nosound")
+        cmd.append("-nosound")
     log_file.write(f"command: {shlex.join(cmd)}\n".encode("utf-8"))
     log_file.write(f"cwd: {carla_root}\n".encode("utf-8"))
     proc = subprocess.Popen(
@@ -153,8 +194,12 @@ def start_carla_server(
     return proc
 
 
-def stop_carla_server(proc, timeout=20):
-    if proc is None or proc.poll() is not None:
+def stop_carla_server(proc, timeout=20, ports=()):
+    if proc is None:
+        return
+    if proc.poll() is not None:
+        if ports:
+            _kill_port_owners(*ports)
         return
     try:
         os.killpg(proc.pid, signal.SIGTERM)
@@ -168,6 +213,8 @@ def stop_carla_server(proc, timeout=20):
         except ProcessLookupError:
             return
         proc.wait(timeout=timeout)
+    if ports:
+        _kill_port_owners(*ports)
 
 
 @contextmanager
@@ -182,6 +229,8 @@ def managed_carla_server(
     town=None,
     render_offscreen=True,
     no_sound=True,
+    res_x=1024,
+    res_y=576,
 ):
     proc = None
     if auto_start:
@@ -194,9 +243,11 @@ def managed_carla_server(
             town=town,
             render_offscreen=render_offscreen,
             no_sound=no_sound,
+            res_x=res_x,
+            res_y=res_y,
         )
     try:
         yield
     finally:
         if proc is not None and not keep_alive:
-            stop_carla_server(proc)
+            stop_carla_server(proc, ports=(port, port + 1, port + 2))

@@ -650,7 +650,14 @@ class CarlaEnv(gym.Env):
         """
         Close environment.
         """
+        if self.settings:
+            try:
+                self._set_synchronous_mode(False)
+            except Exception:
+                pass
         self._clear_all_actors()
+        if self.display_manager is not None:
+            self.display_manager.clear()
         self.sensor_list.clear()
         self.vehicle_list.clear()
         self.walker_list.clear()
@@ -662,37 +669,57 @@ class CarlaEnv(gym.Env):
         self.camera_mid = None
         self.camera_right = None
 
-        if self.settings:
-            self._set_synchronous_mode(False)
         return True
     
+
+    @staticmethod
+    def _actor_id(actor):
+        try:
+            return actor.id if actor is not None else None
+        except Exception:
+            return None
 
     def _clear_all_actors(self):
         """
         Clear all created actors.
         """
-        for s in  self.sensor_list:
-            if (s is not None) and s.is_alive:
-                s.stop()
-                s.destroy()
-                s = None
+        for sensor in self.sensor_list:
+            try:
+                if sensor is not None:
+                    sensor.stop()
+            except Exception:
+                pass
 
-        for w_ai in  self.walker_ai_list:
-            if (w_ai is not None) and w_ai.is_alive:
-                w_ai.stop()
-                w_ai.destroy()
-                w_ai = None
+        for sensor in self.sensor_list:
+            try:
+                if sensor is not None:
+                    sensor.destroy()
+            except Exception:
+                pass
 
-        for v in  self.vehicle_list:
-            if (v is not None) and v.is_alive:
-                v.destroy()
-                v = None
-                del v
+        for walker_ai in self.walker_ai_list:
+            try:
+                if walker_ai is not None:
+                    walker_ai.stop()
+            except Exception:
+                pass
 
-        for w in  self.walker_list:
-            if (w is not None) and w.is_alive:
-                w.destroy()
-                w = None
+        actor_ids = []
+        seen = set()
+        for actor in self.walker_ai_list + self.vehicle_list + self.walker_list:
+            actor_id = self._actor_id(actor)
+            if actor_id is not None and actor_id not in seen:
+                actor_ids.append(actor_id)
+                seen.add(actor_id)
+
+        if actor_ids and self.client is not None:
+            try:
+                self.client.apply_batch_sync(
+                    [carla.command.DestroyActor(actor_id) for actor_id in actor_ids],
+                    True,
+                )
+            except Exception:
+                pass
  
     
     def _terminal(self):

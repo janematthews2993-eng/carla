@@ -140,6 +140,8 @@ def main(args):
                 trainer.train()
         finally:
             trainer.env.close()
+            if trainer.env_test is not trainer.env:
+                trainer.env_test.close()
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

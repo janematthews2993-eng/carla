@@ -187,6 +187,8 @@ def _run_scenario(args, scenario):
             trainer.train()
     finally:
         trainer.env.close()
+        if trainer.env_test is not trainer.env:
+            trainer.env_test.close()
         trainer.writer.close()
 
 
@@ -195,6 +197,9 @@ def main(args):
     render_offscreen = args.carla_render_offscreen
     if render_offscreen is None:
         render_offscreen = not (args.play and args.enable_display)
+    carla_quality_level = args.carla_quality_level
+    if carla_quality_level is None:
+        carla_quality_level = "Low" if render_offscreen else "Epic"
 
     with managed_carla_server(
         carla_root=args.carla_root,
@@ -202,10 +207,12 @@ def main(args):
         auto_start=args.auto_start_carla,
         keep_alive=args.keep_carla_alive,
         timeout=args.carla_start_timeout,
-        quality_level=args.carla_quality_level,
+        quality_level=carla_quality_level,
         town=args.town,
         render_offscreen=render_offscreen,
         no_sound=not args.carla_sound,
+        res_x=args.carla_res_x,
+        res_y=args.carla_res_y,
     ):
         for scenario in scenarios:
             _run_scenario(args, scenario)
@@ -234,8 +241,10 @@ if __name__ == "__main__":
     parser.add_argument("--auto-start-carla", action=argparse.BooleanOptionalAction, default=True, help="Start CARLA server automatically")
     parser.add_argument("--keep-carla-alive", action="store_true", help="Do not stop CARLA if this command started it")
     parser.add_argument("--carla-start-timeout", type=int, default=180, help="Seconds to wait for CARLA startup")
-    parser.add_argument("--carla-quality-level", type=str, default="Low", choices=["Low", "Epic"], help="CARLA graphics quality")
+    parser.add_argument("--carla-quality-level", type=str, default=None, choices=["Low", "Epic"], help="CARLA graphics quality")
     parser.add_argument("--carla-render-offscreen", action=argparse.BooleanOptionalAction, default=None, help="Force CARLA offscreen rendering")
     parser.add_argument("--carla-sound", action="store_true", help="Start CARLA without -nosound")
+    parser.add_argument("--carla-res-x", type=int, default=1024, help="Visible CARLA window width")
+    parser.add_argument("--carla-res-y", type=int, default=576, help="Visible CARLA window height")
     args = parser.parse_args()
     main(args)
