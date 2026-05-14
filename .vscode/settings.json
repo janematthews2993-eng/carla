@@ -1,0 +1,9 @@
+{
+  "python.defaultInterpreterPath": "/home/li/桌面/safe_e2e_env/bin/python",
+  "python.terminal.activateEnvironment": true,
+  "ruff.importStrategy": "useBundled",
+  "ruff.interpreter": [
+    "/home/li/桌面/safe_e2e_env/bin/python"
+  ],
+  "ruff.nativeServer": "auto"
+}
