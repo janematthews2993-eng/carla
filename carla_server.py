@@ -152,10 +152,17 @@ def start_carla_server(
     if NVIDIA_VULKAN_ICD.is_file():
         offscreen_env.setdefault("VK_ICD_FILENAMES", str(NVIDIA_VULKAN_ICD))
 
-    attempts = [(quality_level, render_offscreen)]
-    fallback = ("Epic", False)
-    if fallback not in attempts:
-        attempts.append(fallback)
+    attempts = []
+
+    def add_attempt(attempt):
+        if attempt not in attempts:
+            attempts.append(attempt)
+
+    add_attempt((quality_level, render_offscreen))
+    if render_offscreen:
+        add_attempt(("Epic", True))
+    add_attempt(("Epic", False))
+    add_attempt(("Low", False))
 
     last_error = None
     for attempt, (attempt_quality, attempt_offscreen) in enumerate(attempts, start=1):
@@ -168,6 +175,9 @@ def start_carla_server(
                 f"-quality-level={attempt_quality}",
                 f"-carla-rpc-port={port}",
                 f"-carla-streaming-port={stream_port}",
+                "-NoVSync",
+                "-NoSplash",
+                "-vulkan",
             ]
         )
         if attempt_offscreen:
@@ -178,10 +188,7 @@ def start_carla_server(
                     "-windowed",
                     f"-ResX={int(res_x)}",
                     f"-ResY={int(res_y)}",
-                    "-NoVSync",
-                    "-NoSplash",
                     "-RenderOffScreen=false",
-                    "-vulkan",
                 ]
             )
         if no_sound:
@@ -209,9 +216,11 @@ def start_carla_server(
             _wait_ports_closed(host, (port, stream_port, secondary_port))
             if attempt == len(attempts):
                 raise
+            next_quality, next_offscreen = attempts[attempt]
+            next_mode = "offscreen" if next_offscreen else "visible"
             with log_path.open("ab", buffering=0) as retry_log:
                 retry_log.write(
-                    b"retry: requested CARLA launch failed; trying Epic visible Vulkan mode\n"
+                    f"retry: requested CARLA launch failed; trying {next_quality} {next_mode} Vulkan mode\n".encode("utf-8")
                 )
     raise last_error
 

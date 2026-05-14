@@ -818,8 +818,9 @@ class BirdeyeRender(object):
             self.global_surface = pygame.transform.smoothscale(
                 self.result_surface, self.disp_size)
 
-            offset = self.display_man.get_display_offset(self.display_pos)
-            self.display_man.display.blit(self.global_surface, offset)
+            if self.display_man.render_enabled():
+                offset = self.display_man.get_display_offset(self.display_pos)
+                self.display_man.display.blit(self.global_surface, offset)
 
         else:
             hero_location_screen = self.map_image.world_to_pixel(
@@ -857,8 +858,9 @@ class BirdeyeRender(object):
             rotation_pivot = rotated_result_surface.get_rect(center=center)
 
             self.local_surface.blit(rotated_result_surface, rotation_pivot)
-            offset = self.display_man.get_display_offset(self.display_pos)
-            self.display_man.display.blit(self.local_surface, offset)
+            if self.display_man.render_enabled():
+                offset = self.display_man.get_display_offset(self.display_pos)
+                self.display_man.display.blit(self.local_surface, offset)
 
             birdeye = pygame.surfarray.array3d(self.local_surface)
             self.data = display_to_rgb(birdeye, self.disp_size).astype('uint8')

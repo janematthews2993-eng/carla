@@ -53,6 +53,7 @@ class CarlaEnv(gym.Env):
         self.enable_display = params['enable_display']
         self.start = params['start']
         self.destination = params['destination']
+        self.enable_spectator = bool(params.get('spectator', True))
         self.tm_distance = params.get('tm_distance', 4.0)
         self.tm_hybrid_physics = params.get('tm_hybrid_physics', True)
         self.tm_hybrid_radius = params.get('tm_hybrid_radius', 70.0)
@@ -209,6 +210,7 @@ class CarlaEnv(gym.Env):
 
                 self.time_step = 0
                 # Traffic Manager
+                self._set_synchronous_mode(True)
                 self._set_traffic_manager()
 
                 # Spawn the ego vehicle 
@@ -375,6 +377,7 @@ class CarlaEnv(gym.Env):
                 #self._collect_data()
                 for _ in range(max(3, self.physics_ticks_per_step)):
                     frame = self.world.tick()
+                    self._set_spectator()
                     if self._wait_for_sensor_frame(frame):
                         break
                 # local birdeye render first in order to have bev data
@@ -461,15 +464,37 @@ class CarlaEnv(gym.Env):
         """
         Set whether to use the synchronous mode.
         """
-        if self.settings.synchronous_mode == synchronous:
-            return
-        self.settings.synchronous_mode = synchronous
-        self.world.apply_settings(self.settings)
+        settings = self.world.get_settings()
+        needs_apply = settings.synchronous_mode != synchronous
+        settings.synchronous_mode = synchronous
+        if synchronous:
+            fixed = settings.fixed_delta_seconds
+            max_substeps = max(10, int(np.ceil(self.dt / 0.01)))
+            if fixed is None or abs(float(fixed) - float(self.dt)) > 1e-9:
+                needs_apply = True
+            if not settings.substepping:
+                needs_apply = True
+            if abs(float(settings.max_substep_delta_time) - 0.01) > 1e-9:
+                needs_apply = True
+            if int(settings.max_substeps) != max_substeps:
+                needs_apply = True
+            settings.fixed_delta_seconds = self.dt
+            settings.substepping = True
+            settings.max_substep_delta_time = 0.01
+            settings.max_substeps = max_substeps
+        elif settings.fixed_delta_seconds is not None:
+            settings.fixed_delta_seconds = None
+            needs_apply = True
+        if needs_apply:
+            self.world.apply_settings(settings)
+        self.settings = settings
     
     def _set_spectator(self):
         """
         Set spectator view.
         """
+        if not self.enable_spectator:
+            return
         transform = self.ego.get_transform()
         self.spectator.set_transform(
             carla.Transform(transform.location + 
@@ -682,6 +707,7 @@ class CarlaEnv(gym.Env):
                 self.ego.apply_control(act)
                 frame = self.world.tick()
                 self._wait_for_sensor_frame(frame)
+                self._set_spectator()
                 if self.enable_display and substep < self.physics_ticks_per_step - 1:
                     self.local_birdeye_render.waypoints = self.local_waypoints
                     self.local_birdeye_render.render()
@@ -780,6 +806,11 @@ class CarlaEnv(gym.Env):
         Close environment.
         """
         if self.settings:
+            try:
+                if self.traffic_manager is not None:
+                    self.traffic_manager.set_synchronous_mode(False)
+            except Exception:
+                pass
             try:
                 self._set_synchronous_mode(False)
             except Exception:

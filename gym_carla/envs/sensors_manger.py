@@ -63,8 +63,9 @@ class DisplayManager:
         
         pygame.init()
         pygame.font.init()
+        self.enabled = bool(enable)
         
-        if enable:
+        if self.enabled:
             self.display = pygame.display.set_mode(window_size, pygame.HWSURFACE | pygame.DOUBLEBUF )
         else:
             self.display = pygame.display.set_mode(window_size, pygame.HIDDEN | pygame.HWSURFACE | pygame.DOUBLEBUF )
@@ -102,7 +103,7 @@ class DisplayManager:
         self.sensor_list.clear()
 
     def render_enabled(self):
-        return self.display != None
+        return self.enabled and self.display is not None
 
 
 Cameras = \

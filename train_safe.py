@@ -39,7 +39,7 @@ params = {
     'd_behind': 8, # distance behind the ego vehicle (meter)
     'distances_from_start': 20, # norm distance from start to destination (m)
     'tm_distance': 3.0,
-    'tm_hybrid_physics': True,
+    'tm_hybrid_physics': False,
     'tm_hybrid_radius': 70.0,
     'tm_speed_difference': -20.0,
     'tm_disable_auto_lane_change': True,
@@ -274,7 +274,7 @@ def main(args):
         render_offscreen = not (args.play and args.enable_display)
     carla_quality_level = args.carla_quality_level
     if carla_quality_level is None:
-        carla_quality_level = "Low" if render_offscreen else "Epic"
+        carla_quality_level = "Epic"
 
     with managed_carla_server(
         carla_root=args.carla_root,
