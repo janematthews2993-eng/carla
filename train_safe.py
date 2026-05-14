@@ -25,10 +25,12 @@ from slac.env import make_carla
 from slac.trainer import Trainer
 
 # ========================= 用户可直接修改的核心训练配置 =========================
-# NPC 车辆数量：环岛训练中的周围车辆数量；适当增加可提高交通密度，但过大将明显拖慢 CARLA。
+# NPC 车辆数量：环岛训练中的周围车辆数量；
+# 适当增加可提高交通密度，但过大将明显拖慢 CARLA。
 USER_NPC_VEHICLES = 30
 
-# 环境信息采集阶段总步数：训练正式开始前，使用路线引导策略采集经验并写入 replay buffer。
+# 环境信息采集阶段总步数：
+# 训练正式开始前，使用路线引导策略采集经验并写入 replay buffer。
 USER_INITIAL_COLLECTION_STEPS = 10000
 
 # 潜变量模型预训练阶段更新步数：不继续运行 CARLA，只用已采集数据训练 SLAC latent model。
@@ -37,8 +39,25 @@ USER_INITIAL_LEARNING_STEPS = 10000
 # 单回合最大步数：一个 episode 最多运行多少个环境步，达到后强制结束并进入下一回合。
 USER_MAX_TIME_EPISODE = 500
 
-# 正式强化学习训练阶段总环境步数：actor、critic、safety critic、lagrange、latent model 一起更新。
+# 正式强化学习训练阶段总环境步数：
+# actor、critic、safety critic、lagrange、latent model 一起更新。
 USER_NUM_STEPS = 300000
+
+# 训练输出根目录：
+# 环境采集、潜变量预训练、正式强化学习的结果、模型、断点都写入这里。
+USER_TRAINING_OUTPUT_ROOT = "training_runs"
+
+# 训练运行名称：默认 active 会固定写入 training_runs/<场景>/active，便于下次自动续训。
+USER_TRAINING_RUN_NAME = "active"
+
+# 是否自动断点续训：同一输出目录下发现 checkpoints/latest.pt 时，从未完成进度继续。
+USER_RESUME_TRAINING = True
+
+# 断点保存间隔：0 表示按当前阶段总步数自动切分；需要更密集保存可改成具体步数。
+USER_CHECKPOINT_INTERVAL = 0
+
+# 每个阶段保留多少个模型快照；latest checkpoint 始终保留用于续训。
+USER_CHECKPOINT_KEEP = 5
 
 # 是否在 CARLA 主界面画出 ego 当前点到终点的实时全局规划蓝线。
 USER_DRAW_GLOBAL_ROUTE_BLUE_LINE = True
@@ -250,6 +269,13 @@ def _make_config(args):
     return config
 
 
+def _make_training_log_dir(args, scenario):
+    run_name = args.run_name.strip() or USER_TRAINING_RUN_NAME
+    if not args.resume_training and run_name == USER_TRAINING_RUN_NAME and not args.play:
+        run_name = f"{run_name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
+    return os.path.join(args.output_root, scenario, run_name)
+
+
 def _run_scenario(args, scenario, device):
     env_params = _make_env_params(args, scenario)
     config = _make_config(args)
@@ -263,13 +289,7 @@ def _run_scenario(args, scenario, device):
 
     env_test = env
 
-    log_dir = os.path.join(
-        "logs",
-        "safe-slac-03",
-        f"{config['domain_name']}-{config['task_name']}",
-        scenario,
-        f"slac-seed{config['seed']}-{datetime.now().strftime('%Y%m%d-%H%M')}",
-    )
+    log_dir = _make_training_log_dir(args, scenario)
 
     algo = LatentPolicySafetyCriticSlac(
         state_shape=env.observation_space.shape,
@@ -314,15 +334,21 @@ def _run_scenario(args, scenario, device):
         train_steps_per_iter=config["train_steps_per_iter"],
         env_steps_per_train_step=config["env_steps_per_train_step"],
         show_opencv_display=args.show_opencv_display,
+        resume_training=args.resume_training and not args.play,
+        checkpoint_interval=args.checkpoint_interval,
+        checkpoint_keep=args.checkpoint_keep,
     )
 
     trainer.writer.add_text("scenario", scenario, 0)
+    trainer.writer.add_text("output_dir", log_dir, 0)
     trainer.writer.add_text("algo_config", json.dumps(config), 0)
     trainer.writer.add_text("env_parms", json.dumps(env_params), 0)
 
     try:
         if args.play:
-            model_dir = args.model_dir or SCENARIOS[scenario]["model_dir"]
+            model_dir = args.model_dir or os.path.join(log_dir, "models", "latest")
+            if not os.path.exists(model_dir):
+                model_dir = SCENARIOS[scenario]["model_dir"]
             print(f"Playing scenario={scenario} model_dir={model_dir}")
             algo.load_model(model_dir)
             env_test.action_repeat = config["action_repeat"]
@@ -456,6 +482,36 @@ if __name__ == "__main__":
         type=str,
         default=None,
         help="Override model directory for --play",
+    )
+    parser.add_argument(
+        "--output-root",
+        type=str,
+        default=USER_TRAINING_OUTPUT_ROOT,
+        help="Root folder for results, models, TensorBoard logs, and checkpoints",
+    )
+    parser.add_argument(
+        "--run-name",
+        type=str,
+        default=USER_TRAINING_RUN_NAME,
+        help="Training run folder name under output-root/scenario",
+    )
+    parser.add_argument(
+        "--resume-training",
+        action=argparse.BooleanOptionalAction,
+        default=USER_RESUME_TRAINING,
+        help="Resume from checkpoints/latest.pt when it exists",
+    )
+    parser.add_argument(
+        "--checkpoint-interval",
+        type=int,
+        default=USER_CHECKPOINT_INTERVAL,
+        help="Checkpoint interval; 0 uses an automatic per-stage interval",
+    )
+    parser.add_argument(
+        "--checkpoint-keep",
+        type=int,
+        default=USER_CHECKPOINT_KEEP,
+        help="Model snapshots kept per training phase",
     )
     parser.add_argument(
         "--port", type=int, default=params["port"], help="CARLA RPC port"

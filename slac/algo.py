@@ -162,7 +162,7 @@ class SlacAlgorithm:
 
         if self.learning_steps_latent % self.record_interval == 0:
             x_concat = self.latent.sample_latent(state_, action_)
-            sample_dir = './samples_slac'
+            sample_dir = getattr(self, "sample_dir", './samples_slac')
             if not os.path.exists(sample_dir):
                 os.makedirs(sample_dir)
             img_grid = make_grid(x_concat, nrow=self.num_sequences+1)
@@ -430,7 +430,7 @@ class LatentPolicySlac:
 
         if self.learning_steps_latent % self.record_interval == 0:
             x_concat = self.latent.sample_latent(state_, action_)
-            sample_dir = './samples_slac'
+            sample_dir = getattr(self, "sample_dir", './samples_slac')
             if not os.path.exists(sample_dir):
                 os.makedirs(sample_dir)
             img_grid = make_grid(x_concat, nrow=self.num_sequences+1)
@@ -724,7 +724,7 @@ class SafetyCriticSlacAlgorithm:
 
         if self.learning_steps_latent % self.record_interval == 0:
             x_concat = self.latent.sample_latent(state_, action_)
-            sample_dir = './samples_slac'
+            sample_dir = getattr(self, "sample_dir", './samples_slac')
             if not os.path.exists(sample_dir):
                 os.makedirs(sample_dir)
             img_grid = make_grid(x_concat, nrow=self.num_sequences+1)
@@ -1145,7 +1145,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
 
         if self.learning_steps_latent % self.record_interval == 0:
             x_concat = self.latent.sample_latent(state_, action_)
-            sample_dir = './samples_slac'
+            sample_dir = getattr(self, "sample_dir", './samples_slac')
             if not os.path.exists(sample_dir):
                 os.makedirs(sample_dir)
             img_grid = make_grid(x_concat, nrow=self.num_sequences+1)
