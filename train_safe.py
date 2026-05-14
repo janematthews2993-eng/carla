@@ -14,6 +14,10 @@ from slac.trainer import Trainer
 import json
 from configuration import get_default_config
 
+# User-editable roundabout route: [x, y, z, pitch, roll, yaw].
+ROUNDABOUT_START = [35.548183, -7.843905, 0.6, 0.0, 0.0, 0.0]
+ROUNDABOUT_DESTINATION = [-6.573557, 43.506363, 0.6, 0.0, 0.0, 0.0]
+
 params = {
     'number_of_vehicles': 20,# number of surounding vehicles
     'number_of_walkers': 0,# number of surounding walkers
@@ -56,8 +60,8 @@ params = {
     'sensor_wait_timeout': 1.0,
     
     # NOTE Task1:Roundabout
-    'start': [52.1 , -4.2, 0.6, 0.0, 0.0, 178.66],# start waypoint
-    'destination': [4.46, -61.46, 0.6, 0.0, 0.0, 0.0],# destination
+    'start': ROUNDABOUT_START.copy(),# start waypoint
+    'destination': ROUNDABOUT_DESTINATION.copy(),# destination
     # NOTE Task2:Ramp merge
     # 'start': [-102.6, 22.6, 0.6,0.0, 0.0, 135],# start waypoint
     # 'destination': [-153, 102, 0.6,0.0, 0.0, 90],# destination
@@ -71,8 +75,8 @@ params = {
 
 SCENARIOS = {
     "roundabout": {
-        "start": [52.1, -4.2, 0.6, 0.0, 0.0, 178.66],
-        "destination": [4.46, -61.46, 0.6, 0.0, 0.0, 0.0],
+        "start": ROUNDABOUT_START.copy(),
+        "destination": ROUNDABOUT_DESTINATION.copy(),
         "model_dir": "./models/model_roundabout",
     },
     "merge": {
