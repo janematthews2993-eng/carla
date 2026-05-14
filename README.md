@@ -1,64 +1,50 @@
-# End-to-end Autonomous Driving With Safety Constraints
+# Safe End-to-End Driving
 
-This is a PyTorch implementation of "End-to-end Autonomous Driving with Safety constraints" proposed in:
+This checkout is pinned for this machine:
 
-- ["End-to-end Safe Autonomous Driving with Safety constraints" by Changmeng Hou, and Wei Zhang.](https://ieeexplore.ieee.org/document/10679712?source=authoralert)  
-  
-## Requirements
+- Environment: `/home/li/桌面/safe_e2e_env`
+- Python: `3.12`
+- CARLA: `/home/li/桌面/CARLA_0.9.16`, version `0.9.16`
+- PyTorch: `2.12.0+cu130`
+- GPU target: NVIDIA RTX 5060 Ti, CUDA 13.0 driver stack
 
-Ubuntu 20.04  
-Carla 0.9.13  
-Python 3.7.12  
-torch==1.13.1
+## Setup
 
-## Installation
-
-1. Set up conda environment.
-```
-$ conda create -n env_name python=3.7
-$ conda activate env_name
-```
-2. Clone this git repo to an appropriate folder.
-```
-$ git clone git@github.com:houchangmeng/safe-e2e-antunomous.git
-```
-3. Enter the root folder of this repo and install the packages.
-```
-$ pip install -r requirements.txt
-```
-4. Train the safe agent .
-```
-$ python train_safe.py
+```bash
+./scripts/setup_env.sh
 ```
 
-## Result
+The script creates the fixed venv, installs `requirements.txt`, runs `pip check`, and prints hardware/package checks.
 
-Results on custom carla reinforcement environment are as follows.
+## Validate CARLA
 
-<img src="./images/learning_curve.png" height="512" width="484">
+```bash
+/home/li/桌面/safe_e2e_env/bin/python scripts/smoke_carla.py
+```
 
-### Ramp merging  
-<img src="./images/safe-merge.gif" height="256" width="384">
+CARLA is started automatically with:
 
-### Roundabout  
-<img src="./images/safe-roundabout.gif" height="256" width="384">
+```bash
+/home/li/桌面/CARLA_0.9.16/CarlaUE4.sh -preferNvidia -RenderOffScreen -quality-level=Low -nosound -carla-rpc-port=2000
+```
 
-### Intersection  
-<img src="./images/safe-intersection.gif" height="256" width="384">
+The launcher also forces the NVIDIA Vulkan ICD when available. The process is stopped when the command exits unless `--keep-carla-alive` is used.
 
-- The first row shows the **ground truth** of camera, lidar, and semantic birdeye images when the trained agent is running in the simulated town with surrounding vehicles and walkers (green boxes).
-- The second row shows the **reconstructed** camera, lidar, and semantic birdeye images from the latent state, which is inferred online with the learned sequential latent model.
+## Train
 
-## Sample a sequence
+```bash
+./scripts/train_safe.sh
+```
 
-<img src="./images/sample-latent.png" >
+`train_safe.py` and `train_comparison.py` default to real training. Use `--play` only for model evaluation.
 
-Sample a sequence of camera, lidar and birdeye images.
+Useful overrides:
 
-- The first row shows the ground truth.
-- The secend row shows the posterior sample.
-- The third row shows the conditional prior sample.
-- The forth row shows the prior sample.
-- Left to right indicates flowing time steps.
+```bash
+./scripts/train_safe.sh --port 2000 --carla-root /home/li/桌面/CARLA_0.9.16
+./scripts/train_safe.sh --play --model_dir ./models/model_merge
+```
 
+## Git Rule
 
+This project is a permanent git repository. Every Codex code/config change must be committed so the project can always be rolled back.

@@ -4,6 +4,7 @@ from datetime import datetime
 import numpy as np
 import torch
 
+from carla_server import DEFAULT_CARLA_ROOT, managed_carla_server
 from slac.algo import LatentPolicySafetyCriticSlac, SafetyCriticSlacAlgorithm
 from slac.env import make_carla
 from slac.trainer import Trainer
@@ -41,11 +42,17 @@ params = {
     # 'start': [-35.0,-135.0, 0.6, 0.0, 0.0, 0.0],
     # 'destination': [10.7,-178, 0.6, 0.0, 0.0, -90.0],
     
-    'enable_display': True , # enable display manager
+    'enable_display': False , # enable display manager
     }
 
 
 def main(args):
+    env_params = dict(params)
+    env_params["port"] = args.port
+    env_params["town"] = args.town
+    env_params["enable_display"] = args.enable_display
+    env_params["env_mode"] = "evaluate" if args.play else "train"
+
     config = get_default_config()
     config["domain_name"] = args.domain_name
     config["task_name"] = args.task_name
@@ -56,77 +63,92 @@ def main(args):
     config["record_interval"] = args.record_interval
     config["num_eval_episodes"] = args.num_eval_episodes
     config["seed"] = args.seed
-    
-    env = make_carla(
-        env_name= f"{config['domain_name']}-{config['task_name']}",
-        params= params,
-        action_repeat=config["action_repeat"],
-        image_size=config["image_size"])
+    config["buffer_size"] = args.buffer_size
 
-    env_test = env
+    if args.cuda and not torch.cuda.is_available():
+        print("CUDA requested but unavailable; falling back to CPU.")
+    device = torch.device("cuda" if args.cuda and torch.cuda.is_available() else "cpu")
 
-    log_dir = os.path.join(
-        "logs",
-        "safe-slac-03",
-        f"{config['domain_name']}-{config['task_name']}",
-        f'slac-seed{config["seed"]}-{datetime.now().strftime("%Y%m%d-%H%M")}',
-    )
-    
-    algo = LatentPolicySafetyCriticSlac(
-        state_shape=env.observation_space.shape,
-        action_shape=env.action_space.shape,
-        action_repeat=config["action_repeat"],
-        device=torch.device("cuda" if args.cuda else "cpu"),
-        seed=config["seed"],
-        gamma_c=config["gamma_c"],
-        batch_size_sac=config["batch_size_sac"],
-        batch_size_latent=config["batch_size_latent"],
-        num_sequences=config["num_sequences"],
-        buffer_size=config["buffer_size"],
-        lr_sac=config["lr_sac"],
-        lr_latent=config["lr_latent"],
-        feature_dim=config["feature_dim"],
-        z1_dim=config["z1_dim"],
-        z2_dim=config["z2_dim"],
-        hidden_units=config["hidden_units"],
-        tau=config["tau"],
-        start_alpha=config["start_alpha"],
-        start_lagrange=config["start_lagrange"],
-        grad_clip_norm=config["grad_clip_norm"],
-        image_noise=config["image_noise"],
-        budget=config["budget"],
-        record_interval=config["record_interval"],
-    )
+    with managed_carla_server(
+        carla_root=args.carla_root,
+        port=env_params["port"],
+        auto_start=args.auto_start_carla,
+        keep_alive=args.keep_carla_alive,
+        timeout=args.carla_start_timeout,
+        quality_level=args.carla_quality_level,
+        town=env_params["town"],
+    ):
+        env = make_carla(
+            env_name= f"{config['domain_name']}-{config['task_name']}",
+            params= env_params,
+            action_repeat=config["action_repeat"],
+            image_size=config["image_size"])
 
-    trainer = Trainer(
-        num_sequences=config["num_sequences"],
-        env=env,
-        env_test=env_test,
-        algo=algo,
-        log_dir=log_dir,
-        seed=config["seed"],
-        num_steps=config["num_steps"],
-        initial_learning_steps=config["initial_learning_steps"],
-        initial_collection_steps=config["initial_collection_steps"],
-        collect_with_policy=config["collect_with_policy"],
-        eval_interval=config["eval_interval"],
-        num_eval_episodes=config["num_eval_episodes"],
-        action_repeat=config["action_repeat"],
-        train_steps_per_iter=config["train_steps_per_iter"],
-        env_steps_per_train_step=config["env_steps_per_train_step"],
-    )
+        env_test = env
 
-    trainer.writer.add_text("algo_config", json.dumps(config), 0)
-    trainer.writer.add_text("env_parms", json.dumps(params), 0)
-    
-    #trainer.train()
+        log_dir = os.path.join(
+            "logs",
+            "safe-slac-03",
+            f"{config['domain_name']}-{config['task_name']}",
+            f'slac-seed{config["seed"]}-{datetime.now().strftime("%Y%m%d-%H%M")}',
+        )
 
-    save_dir = "./models/model_merge"
-    algo.load_model(save_dir)
-    env_test.action_repeat = 4
-    trainer.play(50)
+        algo = LatentPolicySafetyCriticSlac(
+            state_shape=env.observation_space.shape,
+            action_shape=env.action_space.shape,
+            action_repeat=config["action_repeat"],
+            device=device,
+            seed=config["seed"],
+            gamma_c=config["gamma_c"],
+            batch_size_sac=config["batch_size_sac"],
+            batch_size_latent=config["batch_size_latent"],
+            num_sequences=config["num_sequences"],
+            buffer_size=config["buffer_size"],
+            lr_sac=config["lr_sac"],
+            lr_latent=config["lr_latent"],
+            feature_dim=config["feature_dim"],
+            z1_dim=config["z1_dim"],
+            z2_dim=config["z2_dim"],
+            hidden_units=config["hidden_units"],
+            tau=config["tau"],
+            start_alpha=config["start_alpha"],
+            start_lagrange=config["start_lagrange"],
+            grad_clip_norm=config["grad_clip_norm"],
+            image_noise=config["image_noise"],
+            budget=config["budget"],
+            record_interval=config["record_interval"],
+        )
 
-    trainer.env.close()
+        trainer = Trainer(
+            num_sequences=config["num_sequences"],
+            env=env,
+            env_test=env_test,
+            algo=algo,
+            log_dir=log_dir,
+            seed=config["seed"],
+            num_steps=config["num_steps"],
+            initial_learning_steps=config["initial_learning_steps"],
+            initial_collection_steps=config["initial_collection_steps"],
+            collect_with_policy=config["collect_with_policy"],
+            eval_interval=config["eval_interval"],
+            num_eval_episodes=config["num_eval_episodes"],
+            action_repeat=config["action_repeat"],
+            train_steps_per_iter=config["train_steps_per_iter"],
+            env_steps_per_train_step=config["env_steps_per_train_step"],
+        )
+
+        trainer.writer.add_text("algo_config", json.dumps(config), 0)
+        trainer.writer.add_text("env_parms", json.dumps(env_params), 0)
+
+        try:
+            if args.play:
+                algo.load_model(args.model_dir)
+                env_test.action_repeat = config["action_repeat"]
+                trainer.play(args.play_episodes)
+            else:
+                trainer.train()
+        finally:
+            trainer.env.close()
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
@@ -139,7 +161,18 @@ if __name__ == "__main__":
     parser.add_argument("--record_interval", type=int, default=1 * 10 ** 3, help="Record interval steps")#3
     parser.add_argument("--num_eval_episodes", type=int, default= 3, help="Number of evaluate episodes")
     parser.add_argument("--seed", type=int, default=0, help="Random seed")
-    parser.add_argument("--cuda", type=bool,default=True, help="Train using GPU with CUDA")
-    parser.add_argument("--play", type=bool,default=False, help="Evaluate the agent.")
+    parser.add_argument("--buffer_size", type=int, default=get_default_config()["buffer_size"], help="Replay buffer size")
+    parser.add_argument("--cuda", action=argparse.BooleanOptionalAction, default=True, help="Train using GPU with CUDA")
+    parser.add_argument("--play", action="store_true", help="Load a model and evaluate instead of training")
+    parser.add_argument("--play_episodes", type=int, default=50, help="Number of evaluation episodes for --play")
+    parser.add_argument("--model_dir", type=str, default="./models/model_merge", help="Model directory for --play")
+    parser.add_argument("--port", type=int, default=params["port"], help="CARLA RPC port")
+    parser.add_argument("--town", type=str, default=params["town"], help="CARLA town")
+    parser.add_argument("--enable-display", action=argparse.BooleanOptionalAction, default=params["enable_display"], help="Enable pygame display manager")
+    parser.add_argument("--carla-root", type=str, default=str(DEFAULT_CARLA_ROOT), help="CARLA 0.9.16 root")
+    parser.add_argument("--auto-start-carla", action=argparse.BooleanOptionalAction, default=True, help="Start CARLA server automatically")
+    parser.add_argument("--keep-carla-alive", action="store_true", help="Do not stop CARLA if this command started it")
+    parser.add_argument("--carla-start-timeout", type=int, default=180, help="Seconds to wait for CARLA startup")
+    parser.add_argument("--carla-quality-level", type=str, default="Low", choices=["Low", "Epic"], help="CARLA graphics quality")
     args = parser.parse_args()
     main(args)

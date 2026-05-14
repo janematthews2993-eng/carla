@@ -1,0 +1,191 @@
+import os
+import signal
+import socket
+import subprocess
+import time
+from contextlib import contextmanager
+from pathlib import Path
+
+
+DEFAULT_CARLA_ROOT = Path("/home/li/桌面/CARLA_0.9.16")
+DEFAULT_HOST = "127.0.0.1"
+EXPECTED_CARLA_VERSION = "0.9.16"
+NVIDIA_VULKAN_ICD = Path("/usr/share/vulkan/icd.d/nvidia_icd.json")
+
+
+def _port_is_open(host, port):
+    try:
+        with socket.create_connection((host, port), timeout=1.0):
+            return True
+    except OSError:
+        return False
+
+
+def _check_carla_root(carla_root):
+    carla_root = Path(carla_root).expanduser().resolve()
+    launcher = carla_root / "CarlaUE4.sh"
+    version_file = carla_root / "VERSION"
+    if not launcher.is_file():
+        raise FileNotFoundError(f"CARLA launcher not found: {launcher}")
+    if version_file.is_file():
+        version = version_file.read_text(encoding="utf-8").strip()
+        if version != EXPECTED_CARLA_VERSION:
+            raise RuntimeError(f"CARLA root version is {version}, expected {EXPECTED_CARLA_VERSION}")
+    return carla_root, launcher
+
+
+def wait_for_carla(host=DEFAULT_HOST, port=2000, timeout=180, town=None):
+    import carla
+
+    deadline = time.monotonic() + timeout
+    last_error = None
+    while time.monotonic() < deadline:
+        try:
+            client = carla.Client(host, port)
+            client.set_timeout(5.0)
+            version = client.get_server_version()
+            if not version.startswith(EXPECTED_CARLA_VERSION):
+                raise RuntimeError(f"CARLA server version is {version}, expected {EXPECTED_CARLA_VERSION}")
+            if town:
+                world = client.get_world()
+                if world.get_map().name.split("/")[-1] != town:
+                    client.load_world(town)
+            return version
+        except Exception as exc:
+            last_error = exc
+            time.sleep(2.0)
+    raise TimeoutError(f"CARLA did not become ready on {host}:{port}: {last_error}")
+
+
+def _tail_log(log_path, lines=60):
+    if not log_path or not Path(log_path).is_file():
+        return ""
+    content = Path(log_path).read_text(encoding="utf-8", errors="replace").splitlines()
+    return "\n".join(content[-lines:])
+
+
+def wait_for_carla_process(host=DEFAULT_HOST, port=2000, timeout=180, town=None, proc=None, log_path=None):
+    import carla
+
+    deadline = time.monotonic() + timeout
+    last_error = None
+    while time.monotonic() < deadline:
+        if proc is not None and proc.poll() is not None:
+            tail = _tail_log(log_path)
+            raise RuntimeError(
+                f"CARLA server exited with code {proc.returncode}. Log: {log_path}\n{tail}"
+            )
+        try:
+            client = carla.Client(host, port)
+            client.set_timeout(5.0)
+            version = client.get_server_version()
+            if not version.startswith(EXPECTED_CARLA_VERSION):
+                raise RuntimeError(f"CARLA server version is {version}, expected {EXPECTED_CARLA_VERSION}")
+            if town:
+                world = client.get_world()
+                if world.get_map().name.split("/")[-1] != town:
+                    client.load_world(town)
+            return version
+        except Exception as exc:
+            last_error = exc
+            time.sleep(2.0)
+    raise TimeoutError(f"CARLA did not become ready on {host}:{port}: {last_error}")
+
+
+def start_carla_server(
+    carla_root=DEFAULT_CARLA_ROOT,
+    host=DEFAULT_HOST,
+    port=2000,
+    timeout=180,
+    quality_level="Low",
+    town=None,
+):
+    carla_root, launcher = _check_carla_root(carla_root)
+    stream_port = port + 1
+    if _port_is_open(host, port):
+        wait_for_carla(host=host, port=port, timeout=20, town=town)
+        return None
+    if _port_is_open(host, stream_port):
+        raise RuntimeError(f"CARLA streaming port is already in use: {host}:{stream_port}")
+
+    log_dir = Path("logs")
+    log_dir.mkdir(exist_ok=True)
+    log_path = log_dir / f"carla_server_{port}.log"
+    log_file = log_path.open("ab", buffering=0)
+    env = os.environ.copy()
+    env["CARLA_ROOT"] = str(carla_root)
+    env.setdefault("__NV_PRIME_RENDER_OFFLOAD", "1")
+    env.setdefault("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
+    env.setdefault("__VK_LAYER_NV_optimus", "NVIDIA_only")
+    env.setdefault("VK_LOADER_DRIVERS_SELECT", "nvidia_icd.json")
+    if NVIDIA_VULKAN_ICD.is_file():
+        env.setdefault("VK_ICD_FILENAMES", str(NVIDIA_VULKAN_ICD))
+    cmd = [
+        str(launcher),
+        "-preferNvidia",
+        "-RenderOffScreen",
+        f"-quality-level={quality_level}",
+        "-nosound",
+        f"-carla-rpc-port={port}",
+        f"-carla-streaming-port={stream_port}",
+    ]
+    proc = subprocess.Popen(
+        cmd,
+        cwd=str(carla_root),
+        env=env,
+        stdout=log_file,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+    )
+    log_file.close()
+    try:
+        wait_for_carla_process(host=host, port=port, timeout=timeout, town=town, proc=proc, log_path=log_path)
+    except Exception:
+        stop_carla_server(proc)
+        raise
+    return proc
+
+
+def stop_carla_server(proc, timeout=20):
+    if proc is None or proc.poll() is not None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        return
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            return
+        proc.wait(timeout=timeout)
+
+
+@contextmanager
+def managed_carla_server(
+    carla_root=DEFAULT_CARLA_ROOT,
+    host=DEFAULT_HOST,
+    port=2000,
+    auto_start=True,
+    keep_alive=False,
+    timeout=180,
+    quality_level="Low",
+    town=None,
+):
+    proc = None
+    if auto_start:
+        proc = start_carla_server(
+            carla_root=carla_root,
+            host=host,
+            port=port,
+            timeout=timeout,
+            quality_level=quality_level,
+            town=town,
+        )
+    try:
+        yield
+    finally:
+        if proc is not None and not keep_alive:
+            stop_carla_server(proc)
