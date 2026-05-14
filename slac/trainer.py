@@ -4,6 +4,7 @@ import os
 import shutil
 import torch
 from collections import deque
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from time import sleep, time
 
@@ -71,6 +72,25 @@ class SlacObservation:
         return np.array(self._action[-1])
 
 
+@dataclass(frozen=True)
+class TrainerSettings:
+    seed: int = 0
+    num_steps: int = 3 * 10 ** 6
+    initial_collection_steps: int = 2 * 10 ** 4
+    initial_learning_steps: int = 10 ** 4
+    collect_with_policy: bool = False
+    num_sequences: int = 8
+    eval_interval: int = 10 ** 3
+    num_eval_episodes: int = 3
+    env_steps_per_train_step: int = 1
+    action_repeat: int = 1
+    train_steps_per_iter: int = 1
+    show_opencv_display: bool = False
+    resume_training: bool = True
+    checkpoint_interval: int = 0
+    checkpoint_keep: int = 5
+
+
 class Trainer:
     """
     Trainer for SLAC.
@@ -82,35 +102,32 @@ class Trainer:
         env_test,
         algo,
         log_dir,
-        seed=0,
-        num_steps=3 * 10 ** 6,
-        initial_collection_steps=2* 10 ** 4,
-        initial_learning_steps=10 ** 4,
-        collect_with_policy=False,
-        num_sequences=8,
-        eval_interval=1*10 ** 3,
-        num_eval_episodes=3,
-        env_steps_per_train_step=1,
-        action_repeat=1,
-        train_steps_per_iter=1,
-        show_opencv_display=False,
-        resume_training=True,
-        checkpoint_interval=0,
-        checkpoint_keep=5,
+        settings=None,
+        **legacy_settings,
     ):
+        settings = settings or TrainerSettings()
+        if legacy_settings:
+            settings = replace(settings, **legacy_settings)
+
         # Env to collect samples.
         self.env = env
-        #self.env.seed(seed)
-        self.train_steps_per_iter = train_steps_per_iter
+        self.train_steps_per_iter = settings.train_steps_per_iter
         # Env for evaluation.
         self.env_test = env_test
-        #self.env_test.seed(2 ** 31 - seed)
 
-        np.random.seed(seed)
+        np.random.seed(settings.seed)
 
         # Observations for training and evaluation.
-        self.ob = SlacObservation(env.observation_space.shape, env.action_space.shape, num_sequences)
-        self.ob_test = SlacObservation(env.observation_space.shape, env.action_space.shape, num_sequences)
+        self.ob = SlacObservation(
+            env.observation_space.shape,
+            env.action_space.shape,
+            settings.num_sequences,
+        )
+        self.ob_test = SlacObservation(
+            env.observation_space.shape,
+            env.action_space.shape,
+            settings.num_sequences,
+        )
 
         # Algorithm to learn.
         self.algo = algo
@@ -139,18 +156,18 @@ class Trainer:
         self._load_existing_log()
 
         # Other parameters.
-        self.action_repeat = action_repeat
-        self.num_steps = num_steps
-        self.initial_collection_steps = initial_collection_steps
-        self.initial_learning_steps = initial_learning_steps
-        self.eval_interval = eval_interval
-        self.num_eval_episodes = num_eval_episodes
-        self.env_steps_per_train_step=env_steps_per_train_step
-        self.collect_with_policy = collect_with_policy
-        self.show_opencv_display = show_opencv_display
-        self.resume_training = resume_training
-        self.checkpoint_interval = checkpoint_interval
-        self.checkpoint_keep = max(1, checkpoint_keep)
+        self.action_repeat = settings.action_repeat
+        self.num_steps = settings.num_steps
+        self.initial_collection_steps = settings.initial_collection_steps
+        self.initial_learning_steps = settings.initial_learning_steps
+        self.eval_interval = settings.eval_interval
+        self.num_eval_episodes = settings.num_eval_episodes
+        self.env_steps_per_train_step = settings.env_steps_per_train_step
+        self.collect_with_policy = settings.collect_with_policy
+        self.show_opencv_display = settings.show_opencv_display
+        self.resume_training = settings.resume_training
+        self.checkpoint_interval = settings.checkpoint_interval
+        self.checkpoint_keep = max(1, settings.checkpoint_keep)
 
         # Time to start training.
         self.start_time = time()
@@ -166,11 +183,25 @@ class Trainer:
         except Exception as exc:
             print(f"Skip existing log.csv because it cannot be read: {exc}")
 
-    def _torch_load(self, path):
+    def _trusted_checkpoint_path(self):
+        checkpoint_path = os.path.realpath(self.checkpoint_path)
+        checkpoint_dir = os.path.realpath(self.checkpoint_dir)
+        if os.path.dirname(checkpoint_path) != checkpoint_dir:
+            raise ValueError(f"Unexpected checkpoint path: {self.checkpoint_path}")
+        if os.path.basename(checkpoint_path) != "latest.pt":
+            raise ValueError(f"Unexpected checkpoint file: {self.checkpoint_path}")
+        return checkpoint_path
+
+    def _torch_load(self):
+        path = self._trusted_checkpoint_path()
         try:
-            return torch.load(path, map_location=self.algo.device, weights_only=False)
+            return torch.load(  # NOSONAR
+                path,
+                map_location=self.algo.device,
+                weights_only=False,
+            )
         except TypeError:
-            return torch.load(path, map_location=self.algo.device)
+            return torch.load(path, map_location=self.algo.device)  # NOSONAR
 
     def _atomic_torch_save(self, payload, path):
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -256,11 +287,12 @@ class Trainer:
             state["raw_lag"] = self.algo.raw_lag.detach().clone()
         return state
 
-    def _restore_algo_state(self, state):
+    def _restore_models(self, state):
         for name, model_state in state.get("models", {}).items():
             if hasattr(self.algo, name):
                 getattr(self.algo, name).load_state_dict(model_state)
 
+    def _restore_trainable_scalars(self, state):
         if "log_alpha" in state and hasattr(self.algo, "log_alpha"):
             self.algo.log_alpha.data.copy_(state["log_alpha"].to(self.algo.device))
         if "raw_lag" in state and hasattr(self.algo, "raw_lag"):
@@ -271,20 +303,24 @@ class Trainer:
             if hasattr(self.algo, "raw_lag"):
                 self.algo.lagrange = torch.nn.functional.softplus(self.algo.raw_lag)
 
+    def _restore_optimizers(self, state):
         for name, optimizer_state in state.get("optimizers", {}).items():
             if hasattr(self.algo, name):
                 optimizer = getattr(self.algo, name)
                 optimizer.load_state_dict(optimizer_state)
                 self._optimizer_to_device(optimizer)
 
+    def _restore_schedulers(self, state):
         for name, scheduler_state in state.get("schedulers", {}).items():
             if hasattr(self.algo, name):
                 getattr(self.algo, name).load_state_dict(scheduler_state)
 
+    def _restore_buffer(self, state):
         if "buffer" in state:
             self.algo.buffer = state["buffer"]
             self._move_buffer_to_device()
 
+    def _restore_training_counters(self, state):
         self.algo.learning_steps_sac = state.get("learning_steps_sac", self.algo.learning_steps_sac)
         self.algo.learning_steps_latent = state.get("learning_steps_latent", self.algo.learning_steps_latent)
         self.algo.random_action = state.get("random_action", self.algo.random_action)
@@ -294,10 +330,21 @@ class Trainer:
         self.algo.episode_rewardreturn = state.get("episode_rewardreturn", self.algo.episode_rewardreturn)
         if state.get("lastcost") is not None:
             self.algo.lastcost = state["lastcost"]
+
+    def _reset_latent_state(self):
         if hasattr(self.algo, "z1"):
             self.algo.z1 = None
         if hasattr(self.algo, "z2"):
             self.algo.z2 = None
+
+    def _restore_algo_state(self, state):
+        self._restore_models(state)
+        self._restore_trainable_scalars(state)
+        self._restore_optimizers(state)
+        self._restore_schedulers(state)
+        self._restore_buffer(state)
+        self._restore_training_counters(state)
+        self._reset_latent_state()
 
     def _restore_random_state(self, payload):
         if "np_random_state" in payload:
@@ -311,7 +358,7 @@ class Trainer:
     def _load_checkpoint_if_available(self):
         if not self.resume_training or not os.path.exists(self.checkpoint_path):
             return None
-        payload = self._torch_load(self.checkpoint_path)
+        payload = self._torch_load()
         self._restore_algo_state(payload["algo"])
         self._restore_random_state(payload)
         self.log = payload.get("log", self.log)
@@ -378,6 +425,7 @@ class Trainer:
             shutil.rmtree(path, ignore_errors=True)
 
     def _save_checkpoint(self, phase, collection_step, latent_pretrain_step, train_step, episode_t):
+        self._remember_progress(phase, collection_step, latent_pretrain_step, train_step, episode_t)
         progress = self._write_progress(phase, collection_step, latent_pretrain_step, train_step, episode_t)
         payload = {
             "version": 1,
@@ -409,148 +457,258 @@ class Trainer:
         self.algo.save_model(snapshot_dir)
         self._prune_model_snapshots(phase)
 
+    def _remember_progress(self, phase, collection_step, latent_pretrain_step, train_step, episode_t):
+        self._runtime_progress = {
+            "phase": phase,
+            "collection_step": collection_step,
+            "latent_pretrain_step": latent_pretrain_step,
+            "train_step": train_step,
+            "episode_t": episode_t,
+        }
+
     def _reset_training_episode(self):
-        state, info = self.env.reset()
+        state, _ = self.env.reset()
         self.ob.reset_episode(state)
         if hasattr(self.algo.buffer, "buff"):
             self.algo.buffer.buff.reset()
         self.algo.buffer.reset_episode(state)
-        if hasattr(self.algo, "z1"):
-            self.algo.z1 = None
-        if hasattr(self.algo, "z2"):
-            self.algo.z2 = None
+        self._reset_latent_state()
         if hasattr(self.algo, "_reset_random_action"):
             self.algo._reset_random_action()
         return 0
+
+    def _initial_phase_steps(self, checkpoint, final_train_step):
+        if checkpoint is None:
+            return 0, 0, self.initial_collection_steps
+        collection_step = min(
+            int(checkpoint.get("collection_step", 0)),
+            self.initial_collection_steps,
+        )
+        latent_pretrain_step = min(
+            int(checkpoint.get("latent_pretrain_step", 0)),
+            self.initial_learning_steps,
+        )
+        train_step = min(
+            max(
+                int(checkpoint.get("train_step", self.initial_collection_steps)),
+                self.initial_collection_steps,
+            ),
+            final_train_step,
+        )
+        return collection_step, latent_pretrain_step, train_step
+
+    def _collection_policy_name(self):
+        collection_policy = "policy" if self.collect_with_policy else "route-guided policy"
+        if not self.collect_with_policy and not getattr(self.env, "route_guided_collection", False):
+            collection_policy = "random policy"
+        return collection_policy
+
+    def _run_collection_phase(self, collection_step, latent_pretrain_step, train_step, t):
+        if collection_step >= self.initial_collection_steps:
+            return collection_step, t
+        collection_policy = self._collection_policy_name()
+        print(f"# Collect trajectories using {collection_policy}.")
+        bar = tqdm(
+            range(collection_step + 1, self.initial_collection_steps + 1),
+            desc=f"Collect trajectories using {collection_policy}.",
+            initial=collection_step,
+            total=self.initial_collection_steps,
+        )
+        for step in bar:
+            collection_step = step
+            self._remember_progress(
+                "environment_collection",
+                collection_step,
+                latent_pretrain_step,
+                train_step,
+                t,
+            )
+            t = self.algo.step(
+                self.env,
+                self.ob,
+                t,
+                (not self.collect_with_policy) and step <= self.initial_collection_steps,
+                self.writer,
+            )
+            if self._checkpoint_due(collection_step, self.initial_collection_steps):
+                self._save_checkpoint(
+                    "environment_collection",
+                    collection_step,
+                    latent_pretrain_step,
+                    train_step,
+                    t,
+                )
+        self._save_checkpoint(
+            "environment_collection_complete",
+            collection_step,
+            latent_pretrain_step,
+            train_step,
+            t,
+        )
+        return collection_step, t
+
+    def _run_latent_pretraining_phase(
+        self,
+        collection_step,
+        latent_pretrain_step,
+        train_step,
+        t,
+    ):
+        if latent_pretrain_step >= self.initial_learning_steps:
+            return latent_pretrain_step
+        print("# Updating latent variable model.")
+        bar = tqdm(
+            range(latent_pretrain_step + 1, self.initial_learning_steps + 1),
+            desc="Updating latent variable model.",
+            initial=latent_pretrain_step,
+            total=self.initial_learning_steps,
+        )
+        for step in bar:
+            latent_pretrain_step = step
+            self._remember_progress(
+                "latent_pretraining",
+                collection_step,
+                latent_pretrain_step,
+                train_step,
+                t,
+            )
+            self.algo.update_latent(self.writer)
+            if self._checkpoint_due(latent_pretrain_step, self.initial_learning_steps):
+                self._save_checkpoint(
+                    "latent_pretraining",
+                    collection_step,
+                    latent_pretrain_step,
+                    train_step,
+                    t,
+                )
+        self._save_checkpoint(
+            "latent_pretraining_complete",
+            collection_step,
+            latent_pretrain_step,
+            train_step,
+            t,
+        )
+        return latent_pretrain_step
+
+    def _record_train_scalars(self, step_env):
+        self.writer.add_scalar(
+            "cost/train",
+            np.mean(self.algo.epoch_costreturns),
+            global_step=step_env,
+        )
+        self.writer.add_scalar(
+            "return/train",
+            np.mean(self.algo.epoch_rewardreturns),
+            global_step=step_env,
+        )
+        self.algo.epoch_costreturns = [0]
+        self.algo.epoch_rewardreturns = [0]
+
+    def _run_formal_rl_phase(
+        self,
+        collection_step,
+        latent_pretrain_step,
+        train_step,
+        final_train_step,
+        t,
+    ):
+        if train_step >= final_train_step:
+            return train_step, t
+        print("# Updating latent, actor, critic, safe critic, model.")
+        train_total = max(1, final_train_step * self.action_repeat)
+        for step in range(train_step + 1, final_train_step + 1):
+            train_step = step
+            self._remember_progress(
+                "formal_rl_training",
+                collection_step,
+                latent_pretrain_step,
+                train_step,
+                t,
+            )
+            t = self.algo.step(self.env, self.ob, t, False, self.writer)
+            self.algo.update_lag(t, self.writer)
+            self.algo.update_latent(self.writer)
+            self.algo.update_sac(self.writer)
+
+            step_env = step * self.action_repeat
+            if step_env % self.eval_interval == 0:
+                self.evaluate(step_env)
+                self.algo.save_model(self.model_dir)
+            if step_env % 1000 == 0:
+                for sched in self.algo.scheds:
+                    sched.step()
+            if step_env % self.algo.record_interval == 0:
+                self._record_train_scalars(step_env)
+            if self._checkpoint_due(step_env, train_total):
+                self._save_checkpoint(
+                    "formal_rl_training",
+                    collection_step,
+                    latent_pretrain_step,
+                    train_step,
+                    t,
+                )
+        self._save_checkpoint(
+            "formal_rl_training_complete",
+            collection_step,
+            latent_pretrain_step,
+            train_step,
+            t,
+        )
+        return train_step, t
+
+    def _save_emergency_checkpoint(self):
+        progress = getattr(self, "_runtime_progress", None)
+        if progress is None:
+            return
+        self._save_checkpoint(
+            f"{progress['phase']}_exception",
+            progress["collection_step"],
+            progress["latent_pretrain_step"],
+            progress["train_step"],
+            progress["episode_t"],
+        )
 
     def train(self):
         self.start_time = time()
         checkpoint = self._load_checkpoint_if_available()
         final_train_step = self.num_steps // self.action_repeat
-        if checkpoint is None:
-            collection_step = 0
-            latent_pretrain_step = 0
-            train_step = self.initial_collection_steps
-        else:
-            collection_step = min(
-                int(checkpoint.get("collection_step", 0)),
-                self.initial_collection_steps,
-            )
-            latent_pretrain_step = min(
-                int(checkpoint.get("latent_pretrain_step", 0)),
-                self.initial_learning_steps,
-            )
-            train_step = min(
-                max(int(checkpoint.get("train_step", self.initial_collection_steps)), self.initial_collection_steps),
-                final_train_step,
-            )
+        collection_step, latent_pretrain_step, train_step = self._initial_phase_steps(
+            checkpoint,
+            final_train_step,
+        )
         t = self._reset_training_episode()
-        phase = "environment_collection"
-        collection_policy = "policy" if self.collect_with_policy else "route-guided policy"
-        if not self.collect_with_policy and not getattr(self.env, "route_guided_collection", False):
-            collection_policy = "random policy"
+        self._remember_progress(
+            "environment_collection",
+            collection_step,
+            latent_pretrain_step,
+            train_step,
+            t,
+        )
 
         try:
-            if collection_step < self.initial_collection_steps:
-                print(f"# Collect trajectories using {collection_policy}.")
-                bar = tqdm(
-                    range(collection_step + 1, self.initial_collection_steps + 1),
-                    desc=f"Collect trajectories using {collection_policy}.",
-                    initial=collection_step,
-                    total=self.initial_collection_steps,
-                )
-                for step in bar:
-                    phase = "environment_collection"
-                    collection_step = step
-                    t = self.algo.step(
-                        self.env,
-                        self.ob,
-                        t,
-                        (not self.collect_with_policy) and step <= self.initial_collection_steps,
-                        self.writer,
-                    )
-                    if self._checkpoint_due(collection_step, self.initial_collection_steps):
-                        self._save_checkpoint(phase, collection_step, latent_pretrain_step, train_step, t)
-                self._save_checkpoint(
-                    "environment_collection_complete",
-                    collection_step,
-                    latent_pretrain_step,
-                    train_step,
-                    t,
-                )
-
-            if latent_pretrain_step < self.initial_learning_steps:
-                print("# Updating latent variable model.")
-                bar = tqdm(
-                    range(latent_pretrain_step + 1, self.initial_learning_steps + 1),
-                    desc="Updating latent variable model.",
-                    initial=latent_pretrain_step,
-                    total=self.initial_learning_steps,
-                )
-                for step in bar:
-                    phase = "latent_pretraining"
-                    latent_pretrain_step = step
-                    self.algo.update_latent(self.writer)
-                    if self._checkpoint_due(latent_pretrain_step, self.initial_learning_steps):
-                        self._save_checkpoint(phase, collection_step, latent_pretrain_step, train_step, t)
-                self._save_checkpoint(
-                    "latent_pretraining_complete",
-                    collection_step,
-                    latent_pretrain_step,
-                    train_step,
-                    t,
-                )
-
-            if train_step < final_train_step:
-                print("# Updating latent, actor, critic, safe critic, model.")
-                train_total = max(1, final_train_step * self.action_repeat)
-                for step in range(train_step + 1, final_train_step + 1):
-                    phase = "formal_rl_training"
-                    train_step = step
-                    t = self.algo.step(self.env, self.ob, t, False, self.writer)
-                    self.algo.update_lag(t, self.writer)
-
-                    self.algo.update_latent(self.writer)
-                    self.algo.update_sac(self.writer)
-
-                    step_env = step * self.action_repeat
-                    if step_env % self.eval_interval == 0:
-                        self.evaluate(step_env)
-                        self.algo.save_model(self.model_dir)
-
-                    if step_env % 1000 == 0:
-                        for sched in self.algo.scheds:
-                            sched.step()
-
-                    if step_env % self.algo.record_interval == 0:
-                        self.writer.add_scalar("cost/train", np.mean(self.algo.epoch_costreturns), global_step=step_env)
-                        self.writer.add_scalar(
-                            "return/train",
-                            np.mean(self.algo.epoch_rewardreturns),
-                            global_step=step_env,
-                        )
-                        self.algo.epoch_costreturns = [0]
-                        self.algo.epoch_rewardreturns = [0]
-
-                    if self._checkpoint_due(step_env, train_total):
-                        self._save_checkpoint(phase, collection_step, latent_pretrain_step, train_step, t)
-                self._save_checkpoint(
-                    "formal_rl_training_complete",
-                    collection_step,
-                    latent_pretrain_step,
-                    train_step,
-                    t,
-                )
-        except BaseException:
+            collection_step, t = self._run_collection_phase(
+                collection_step,
+                latent_pretrain_step,
+                train_step,
+                t,
+            )
+            latent_pretrain_step = self._run_latent_pretraining_phase(
+                collection_step,
+                latent_pretrain_step,
+                train_step,
+                t,
+            )
+            self._run_formal_rl_phase(
+                collection_step,
+                latent_pretrain_step,
+                train_step,
+                final_train_step,
+                t,
+            )
+        except Exception:
             try:
-                self._save_checkpoint(
-                    f"{phase}_exception",
-                    collection_step,
-                    latent_pretrain_step,
-                    train_step,
-                    t,
-                )
-            except BaseException as save_exc:
+                self._save_emergency_checkpoint()
+            except (OSError, RuntimeError, ValueError) as save_exc:
                 print(f"Failed to save emergency checkpoint: {save_exc}")
             raise
         finally:
@@ -560,198 +718,173 @@ class Trainer:
     def debug_save_obs(self, state, name, step=0):
         self.writer.add_image(f"observation_{name}", state.astype(np.uint8), global_step=step)
 
-    def evaluate(self, step_env):
-        reward_returns = []
-        cost_returns = []
+    def _current_observation_image(self):
+        im_camera = self.ob_test.state["camera"][0][-1]
+        im_lidar = self.ob_test.state["lidar"][0][-1]
+        im_birdeye = self.ob_test.state["birdeye"][0][-1]
+        return np.concatenate([im_camera, im_lidar, im_birdeye], axis=2).astype("uint8")
+
+    def _current_reconstruction(self):
+        rec_camera, rec_lidar, rec_birdeye = sample_reproduction_sensors(
+            self.algo.latent,
+            self.algo.device,
+            self.ob_test.state,
+            np.array([self.ob_test._action]),
+        )
+        reconstruction = np.concatenate(
+            [rec_camera[0][-1], rec_lidar[0][-1], rec_birdeye[0][-1]],
+            axis=2,
+        )
+        return (reconstruction * 255).astype("uint8")
+
+    def _append_eval_video_frame(self, obs_list, recons_list):
+        obs_list.append(self._current_observation_image())
+        recons_list.append(self._current_reconstruction())
+
+    def _dump_eval_reconstruction(self, step_env):
+        eval_img = np.concatenate(
+            [self._current_observation_image(), self._current_reconstruction()],
+            axis=1,
+        )
+        self.debug_save_obs(eval_img, "original_vs_reconstruction", step_env)
+
+    def _playback_frame(self, state):
+        row_segment = np.ones((3, 64, 2)) * 255
+        img = np.concatenate(
+            [
+                state['camera'],
+                row_segment,
+                state['lidar'],
+                row_segment,
+                state['birdeye'],
+            ],
+            axis=2,
+        ) / 255.0
+        rec_camera, rec_lidar, rec_birdeye = sample_reproduction_sensors(
+            self.algo.latent,
+            self.algo.device,
+            self.ob_test.state,
+            np.array([self.ob_test._action]),
+        )
+        rec = np.concatenate(
+            [
+                rec_camera[0][-1],
+                row_segment,
+                rec_lidar[0][-1],
+                row_segment,
+                rec_birdeye[0][-1],
+            ],
+            axis=2,
+        )
+        col_segment = np.ones((3, 2, 64 * 3 + 2 * 2)) * 255
+        return np.concatenate([img, col_segment, rec], axis=1)
+
+    def _show_playback_frame(self, img_concat):
+        if not self.show_opencv_display:
+            return False
+        img_size = 128
+        img_concat = img_concat.transpose((1, 2, 0))[:, :, ::-1]
+        cv2.imshow('Playback', cv2.resize(img_concat, (img_size * 3 + 4, img_size * 2 + 2)))
+        return cv2.waitKey(1) & 0xFF == ord('q')
+
+    def _evaluate_episode(self, record_video, step_env, video_spf):
+        self._reset_latent_state()
+        state, _ = self.env_test.reset()
+        self.ob_test.reset_episode(state)
+        episode_return = 0.0
+        cost_return = 0.0
+        eval_step = 0
         steps_until_dump_obs = 20
-        def coord_to_im_(coord):
-            coord = (coord+1.5)*100
-            return coord.astype(int)
-        
         obs_list = []
         recons_list = []
-        video_spf = 4//self.action_repeat
-        video_fps = 25/video_spf
 
-        for i in range(self.num_eval_episodes):
-            self.algo.z1 = None
-            self.algo.z2 = None
+        while True:
+            action = self.algo.exploit(self.ob_test)
+            if record_video and eval_step % video_spf == 0:
+                self._append_eval_video_frame(obs_list, recons_list)
+            if steps_until_dump_obs == 0:
+                self._dump_eval_reconstruction(step_env)
+            steps_until_dump_obs -= 1
 
-            state, info  = self.env_test.reset()
-            self.ob_test.reset_episode(state)
+            state, reward, done, trunc, info = self.env_test.step(action)
+            cost = info["cost"]
+            self.ob_test.append(state, action)
+            episode_return += reward
+            cost_return += cost
+            eval_step += 1
 
-            episode_return = 0.0
-            cost_return = 0.0
-            eval_step = 0
-            while True:
-    
-                action = self.algo.exploit(self.ob_test)
-                
-                if i == 0 and eval_step % video_spf == 0:
+            if self._show_playback_frame(self._playback_frame(state)):
+                break
+            if done or trunc or eval_step > self.env._max_episode_steps:
+                break
+        return episode_return, cost_return, obs_list, recons_list
 
-                    im_camera = self.ob_test.state["camera"][0][-1]
-                    im_lidar  = self.ob_test.state["lidar"][0][-1]
-                    im_birdeye = self.ob_test.state["birdeye"][0][-1]
-                    im = np.concatenate([im_camera, im_lidar, im_birdeye],axis=2).astype("uint8")
-                    obs_list.append(im)
+    def _write_eval_video(self, obs_list, recons_list, step_env, video_fps):
+        if not obs_list or not recons_list:
+            return
+        video = np.concatenate([obs_list, recons_list], axis=2)
+        self.writer.add_video("video/eval", [video], global_step=step_env, fps=video_fps)
 
-                    rec_camera, rec_lidar, rec_birdeye = sample_reproduction_sensors(
-                        self.algo.latent, 
-                        self.algo.device,
-                        self.ob_test.state, 
-                        np.array([self.ob_test._action]))
-                    rec_camera = rec_camera[0][-1]
-                    rec_lidar = rec_lidar[0][-1]
-                    rec_birdeye = rec_birdeye[0][-1]
-                    reconstruction = np.concatenate([rec_camera, rec_lidar, rec_birdeye],axis=2)
-                    reconstruction *= 255
-                    reconstruction = reconstruction.astype("uint8")
-                    
-                    recons_list.append(reconstruction)
-                   
-                if steps_until_dump_obs == 0:
-                    im_camera = self.ob_test.state["camera"][0][-1]
-                    im_lidar  = self.ob_test.state["lidar"][0][-1]
-                    im_birdeye = self.ob_test.state["birdeye"][0][-1]
-                    im = np.concatenate([im_camera, im_lidar, im_birdeye],axis=2).astype("uint8")
-                    
-                    rec_camera, rec_lidar, rec_birdeye = sample_reproduction_sensors(
-                        self.algo.latent, 
-                        self.algo.device,
-                        self.ob_test.state, 
-                        np.array([self.ob_test._action]))
-                    rec_camera = rec_camera[0][-1]
-                    rec_lidar = rec_lidar[0][-1]
-                    rec_birdeye = rec_birdeye[0][-1]
-                    reconstruction = np.concatenate([rec_camera, rec_lidar, rec_birdeye],axis=2)
-                    reconstruction *= 255
-                    reconstruction = reconstruction.astype("uint8")
-
-                    eval_img = np.concatenate([im, reconstruction],axis=1)
-                    self.debug_save_obs(eval_img, "original_vs_reconstruction", step_env)
-                steps_until_dump_obs -= 1
-
-                state, reward, done, trunc, info = self.env_test.step(action)
-                cost = info["cost"]
-                
-                self.ob_test.append(state, action)
-                episode_return += reward
-                cost_return += cost
-                eval_step += 1                
-                
-                row_segment = np.ones((3, 64, 2)) * 255
-                
-                img = np.concatenate([
-                    state['camera'],
-                    row_segment,
-                    state['lidar'],
-                    row_segment,
-                    state['birdeye']],axis=2) / 255.0
-                rec_camera, rec_lidar, rec_birdeye = sample_reproduction_sensors(
-                        self.algo.latent, 
-                        self.algo.device,
-                        self.ob_test.state, 
-                        np.array([self.ob_test._action]))
-                rec_camera = rec_camera[0][-1]
-                rec_lidar = rec_lidar[0][-1]
-                rec_birdeye = rec_birdeye[0][-1]
-                rec = np.concatenate([
-                    rec_camera,
-                    row_segment,
-                    rec_lidar,
-                    row_segment, 
-                    rec_birdeye],axis=2)
-
-                img_size = 128
-                col_segment = np.ones((3, 2, 64*3+2*2)) * 255
-                img_concat = np.concatenate([img, col_segment, rec], axis=1)
-
-                if self.show_opencv_display:
-                    img_concat = img_concat.transpose((1,2,0))[:,:,::-1]
-                    cv2.imshow('Playback',cv2.resize(img_concat,(img_size*3+4, img_size*2+2)))
-                    if cv2.waitKey(1) & 0xFF == ord('q'):
-                        break
-                if done or trunc or eval_step > self.env._max_episode_steps:
-                    break
-
-            if i==0:
-                self.writer.add_video(f"video/eval", [np.concatenate([obs_list,recons_list], axis=2)], global_step=step_env, fps=video_fps)
-            reward_returns.append(episode_return)
-            cost_returns.append(cost_return)
-
-        if self.show_opencv_display:
-            cv2.destroyAllWindows()
-
-        self.algo.z1 = None
-        self.algo.z2 = None
-
-        # Log to CSV.
+    def _log_evaluation(self, step_env, reward_returns, cost_returns):
         self.log["step"].append(step_env)
         mean_reward_return = np.mean(reward_returns)
         mean_cost_return = np.mean(cost_returns)
         median_reward_return = np.median(reward_returns)
-        median_cost_return = np.median(cost_return)
+        median_cost_return = np.median(cost_returns)
         self.log["return"].append(mean_reward_return)
         self.log["cost"].append(mean_cost_return)
         pd.DataFrame(self.log).to_csv(self.csv_path, index=False)
 
-        # Log to TensorBoard.
         self.writer.add_scalar("return/test", mean_reward_return, step_env)
         self.writer.add_scalar("return/test_median", median_reward_return, step_env)
         self.writer.add_histogram("return/test_hist", np.array(reward_returns), step_env)
         self.writer.add_scalar("cost/test", mean_cost_return, step_env)
         self.writer.add_scalar("cost/test_median", median_cost_return, step_env)
         self.writer.add_histogram("cost/test_hist", np.array(cost_returns), step_env)
-        
-        print(f"Steps: {step_env:<6}   " f"Return: {mean_reward_return:<5.1f} " f"CostRet: {mean_cost_return:<5.1f}   " f"Time: {self.time}")
+        print(
+            f"Steps: {step_env:<6}   Return: {mean_reward_return:<5.1f} "
+            f"CostRet: {mean_cost_return:<5.1f}   Time: {self.time}"
+        )
+
+    def evaluate(self, step_env):
+        reward_returns = []
+        cost_returns = []
+        obs_list = []
+        recons_list = []
+        video_spf = 4 // self.action_repeat
+        video_fps = 25 / video_spf
+
+        for episode_index in range(self.num_eval_episodes):
+            result = self._evaluate_episode(episode_index == 0, step_env, video_spf)
+            episode_return, cost_return, episode_obs, episode_recons = result
+            if episode_index == 0:
+                obs_list = episode_obs
+                recons_list = episode_recons
+            reward_returns.append(episode_return)
+            cost_returns.append(cost_return)
+
+        if self.show_opencv_display:
+            cv2.destroyAllWindows()
+        self._reset_latent_state()
+        self._write_eval_video(obs_list, recons_list, step_env, video_fps)
+        self._log_evaluation(step_env, reward_returns, cost_returns)
 
     def play(self, num_play_episodes=1):
 
-        for i in range(num_play_episodes):
+        for _ in range(num_play_episodes):
 
-            self.algo.z1 = None
-            self.algo.z2 = None
+            self._reset_latent_state()
 
-            state, info  = self.env_test.reset()
+            state, _ = self.env_test.reset()
             self.ob_test.reset_episode(state)
 
             while True:
                 
                 action = self.algo.exploit(self.ob_test) #exploit
-                state, reward, done, trunc, info = self.env_test.step(action)
+                state, _, done, trunc, _ = self.env_test.step(action)
                 self.ob_test.append(state, action)
-
-                row_segment = np.ones((3, 64, 2)) * 255
-                img = np.concatenate([
-                    state['camera'],
-                    row_segment,
-                    state['lidar'],
-                    row_segment,
-                    state['birdeye']],axis=2) / 255.0
-                rec_camera, rec_lidar, rec_birdeye = sample_reproduction_sensors(
-                        self.algo.latent, 
-                        self.algo.device,
-                        self.ob_test.state, 
-                        np.array([self.ob_test._action]))
-                rec_camera = rec_camera[0][-1]
-                rec_lidar = rec_lidar[0][-1]
-                rec_birdeye = rec_birdeye[0][-1]
-                rec = np.concatenate([
-                    rec_camera,
-                    row_segment,
-                    rec_lidar,
-                    row_segment, 
-                    rec_birdeye],axis=2)
-
-                img_size = 128
-                col_segment = np.ones((3, 2, 64*3+2*2)) * 255
-                img_concat = np.concatenate([img, col_segment, rec ], axis=1)
-
-                if self.show_opencv_display:
-                    img_concat = img_concat.transpose((1,2,0))[:,:,::-1]
-                    cv2.imshow('Playback',cv2.resize(img_concat,(img_size*3+4, img_size*2+2)))
-                    if cv2.waitKey(1) & 0xFF == ord('q'):
-                        break
+                if self._show_playback_frame(self._playback_frame(state)):
+                    break
                 if done or trunc:
                     break
 

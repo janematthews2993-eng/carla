@@ -22,7 +22,7 @@ from carla_server import DEFAULT_CARLA_ROOT, managed_carla_server
 from configuration import get_default_config
 from slac.algo import LatentPolicySafetyCriticSlac
 from slac.env import make_carla
-from slac.trainer import Trainer
+from slac.trainer import Trainer, TrainerSettings
 
 # ========================= 用户可直接修改的核心训练配置 =========================
 # NPC 车辆数量：环岛训练中的周围车辆数量；
@@ -43,9 +43,7 @@ USER_MAX_TIME_EPISODE = 500
 # actor、critic、safety critic、lagrange、latent model 一起更新。
 USER_NUM_STEPS = 300000
 
-# 训练输出根目录：
-# 环境采集、潜变量预训练、正式强化学习的结果、模型、断点都写入这里。
-USER_TRAINING_OUTPUT_ROOT = "training_runs"
+USER_TRAINING_OUTPUT_ROOT = "training_runs"  # 训练结果、模型和断点的保存根目录。
 
 # 训练运行名称：默认 active 会固定写入 training_runs/<场景>/active，便于下次自动续训。
 USER_TRAINING_RUN_NAME = "active"
@@ -318,25 +316,27 @@ def _run_scenario(args, scenario, device):
     )
 
     trainer = Trainer(
-        num_sequences=config["num_sequences"],
         env=env,
         env_test=env_test,
         algo=algo,
         log_dir=log_dir,
-        seed=config["seed"],
-        num_steps=config["num_steps"],
-        initial_learning_steps=config["initial_learning_steps"],
-        initial_collection_steps=config["initial_collection_steps"],
-        collect_with_policy=config["collect_with_policy"],
-        eval_interval=config["eval_interval"],
-        num_eval_episodes=config["num_eval_episodes"],
-        action_repeat=config["action_repeat"],
-        train_steps_per_iter=config["train_steps_per_iter"],
-        env_steps_per_train_step=config["env_steps_per_train_step"],
-        show_opencv_display=args.show_opencv_display,
-        resume_training=args.resume_training and not args.play,
-        checkpoint_interval=args.checkpoint_interval,
-        checkpoint_keep=args.checkpoint_keep,
+        settings=TrainerSettings(
+            seed=config["seed"],
+            num_steps=config["num_steps"],
+            initial_learning_steps=config["initial_learning_steps"],
+            initial_collection_steps=config["initial_collection_steps"],
+            collect_with_policy=config["collect_with_policy"],
+            num_sequences=config["num_sequences"],
+            eval_interval=config["eval_interval"],
+            num_eval_episodes=config["num_eval_episodes"],
+            action_repeat=config["action_repeat"],
+            train_steps_per_iter=config["train_steps_per_iter"],
+            env_steps_per_train_step=config["env_steps_per_train_step"],
+            show_opencv_display=args.show_opencv_display,
+            resume_training=args.resume_training and not args.play,
+            checkpoint_interval=args.checkpoint_interval,
+            checkpoint_keep=args.checkpoint_keep,
+        ),
     )
 
     trainer.writer.add_text("scenario", scenario, 0)
