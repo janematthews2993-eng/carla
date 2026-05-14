@@ -6,24 +6,30 @@ from datetime import datetime
 os.environ.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 _CPU_THREADS = str(os.cpu_count() or 1)
-for _THREAD_ENV in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+for _THREAD_ENV in (
+    "OMP_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+):
     os.environ.setdefault(_THREAD_ENV, _CPU_THREADS)
+
+import json
 
 import torch
 
 from carla_server import DEFAULT_CARLA_ROOT, managed_carla_server
+from configuration import get_default_config
 from slac.algo import LatentPolicySafetyCriticSlac
 from slac.env import make_carla
 from slac.trainer import Trainer
-import json
-from configuration import get_default_config
 
 # ========================= 用户可直接修改的核心训练配置 =========================
 # NPC 车辆数量：环岛训练中的周围车辆数量；适当增加可提高交通密度，但过大将明显拖慢 CARLA。
 USER_NPC_VEHICLES = 30
 
 # 环境信息采集阶段总步数：训练正式开始前，使用路线引导策略采集经验并写入 replay buffer。
-USER_INITIAL_COLLECTION_STEPS = 5000
+USER_INITIAL_COLLECTION_STEPS = 10000
 
 # 潜变量模型预训练阶段更新步数：不继续运行 CARLA，只用已采集数据训练 SLAC latent model。
 USER_INITIAL_LEARNING_STEPS = 10000
@@ -34,70 +40,94 @@ USER_MAX_TIME_EPISODE = 500
 # 正式强化学习训练阶段总环境步数：actor、critic、safety critic、lagrange、latent model 一起更新。
 USER_NUM_STEPS = 300000
 
+# 是否在 CARLA 主界面画出 ego 当前点到终点的实时全局规划蓝线。
+USER_DRAW_GLOBAL_ROUTE_BLUE_LINE = True
+
+# 蓝线保留时间：每次采集动作都会重画；时间太短会闪烁，太长会残留旧路线。
+USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME = 1.0
+
+# 蓝线粗细：只影响 CARLA 主界面调试显示，不影响训练算法。
+USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = 0.15
+
 # User-editable roundabout route from Town03 spawn points.
 # Format: [x, y, z, pitch, roll, yaw]. Keep yaw aligned with the CARLA spawn
 # point direction; setting yaw to 0 makes the ego vehicle face the wrong way.
-ROUNDABOUT_START = [35.548183, -7.843905, 0.275307, 0.0, 0.0, -179.144165]  # spawn_points[247]
-ROUNDABOUT_DESTINATION = [-6.573557, 43.506363, 0.275307, 0.0, 0.0, 89.637466]  # spawn_points[213]
+ROUNDABOUT_START = [
+    35.548183,
+    -7.843905,
+    0.275307,
+    0.0,
+    0.0,
+    -179.144165,
+]  # spawn_points[247]
+ROUNDABOUT_DESTINATION = [
+    -6.573557,
+    43.506363,
+    0.275307,
+    0.0,
+    0.0,
+    89.637466,
+]  # spawn_points[213]
 
 params = {
-    'number_of_vehicles': USER_NPC_VEHICLES,# number of surounding vehicles
-    'number_of_walkers': 0,# number of surounding walkers
-    'town': 'Town03', # which town to simulate
-    'dt': 0.1, # time interval between two frames
-    'continuous_accel_range': [-3.0, 3.0], # continuous acceleration range
-    'continuous_steer_range': [-0.5, 0.5],  # continuous steering angle range
-    'ego_vehicle_filter': 'vehicle.lincoln*', # filter for defining ego vehicle
-    'port': 2000, # CARLA service's port
-    'env_mode': 'train', # mode of env (collect/train/evaluate)
-    'max_time_episode': USER_MAX_TIME_EPISODE, # maximum timesteps per episode
-    'max_past_step': 1,
-    'desired_speed': 20, # desired speed (m/s)
-    'max_ego_spawn_times': 10, # maximum times to spawn ego vehicle
-    'spectator': True, # spectator
-    'obs_size': 256, # obs size pixel: [256 * 3, 256 * 2]
-    'grid_size': [2, 3], # grid size: 
-    'obs_range':40, # obs_range (meter)
-    'd_behind': 8, # distance behind the ego vehicle (meter)
-    'distances_from_start': 20, # norm distance from start to destination (m)
-    'tm_distance': 3.0,
-    'tm_hybrid_physics': False,
-    'tm_hybrid_radius': 70.0,
-    'tm_speed_difference': -20.0,
-    'tm_disable_auto_lane_change': True,
-    'control_smoothing_alpha': 0.55,
-    'max_accel_delta': 0.9,
-    'max_steer_delta': 0.12,
-    'brake_deadband': 0.75,
-    'max_brake': 0.25,
-    'max_throttle_delta': 0.18,
-    'max_brake_delta': 0.06,
-    'max_steer_control_delta': 0.05,
-    'min_ego_speed': 5.0,
-    'anti_stall_speed': 2.0,
-    'min_moving_throttle': 0.45,
-    'anti_stall_throttle': 0.85,
-    'reset_start_speed': 3.0,
-    'physics_ticks_per_step': 5,
-    'sensor_wait_timeout': 1.0,
-    'route_guided_collection': True,
-    'route_guided_lookahead': 5,
-    'route_guided_replan_interval': 1,
-    'route_guided_replan_distance': 0.25,
-    'terminate_on_offroad': True,
-    
+    "number_of_vehicles": USER_NPC_VEHICLES,  # number of surounding vehicles
+    "number_of_walkers": 0,  # number of surounding walkers
+    "town": "Town03",  # which town to simulate
+    "dt": 0.1,  # time interval between two frames
+    "continuous_accel_range": [-3.0, 3.0],  # continuous acceleration range
+    "continuous_steer_range": [-0.5, 0.5],  # continuous steering angle range
+    "ego_vehicle_filter": "vehicle.lincoln*",  # filter for defining ego vehicle
+    "port": 2000,  # CARLA service's port
+    "env_mode": "train",  # mode of env (collect/train/evaluate)
+    "max_time_episode": USER_MAX_TIME_EPISODE,  # maximum timesteps per episode
+    "max_past_step": 1,
+    "desired_speed": 20,  # desired speed (m/s)
+    "max_ego_spawn_times": 10,  # maximum times to spawn ego vehicle
+    "spectator": True,  # spectator
+    "obs_size": 256,  # obs size pixel: [256 * 3, 256 * 2]
+    "grid_size": [2, 3],  # grid size:
+    "obs_range": 40,  # obs_range (meter)
+    "d_behind": 8,  # distance behind the ego vehicle (meter)
+    "distances_from_start": 20,  # norm distance from start to destination (m)
+    "tm_distance": 3.0,
+    "tm_hybrid_physics": False,
+    "tm_hybrid_radius": 70.0,
+    "tm_speed_difference": -20.0,
+    "tm_disable_auto_lane_change": True,
+    "control_smoothing_alpha": 0.55,
+    "max_accel_delta": 0.9,
+    "max_steer_delta": 0.12,
+    "brake_deadband": 0.75,
+    "max_brake": 0.25,
+    "max_throttle_delta": 0.18,
+    "max_brake_delta": 0.06,
+    "max_steer_control_delta": 0.05,
+    "min_ego_speed": 5.0,
+    "anti_stall_speed": 2.0,
+    "min_moving_throttle": 0.45,
+    "anti_stall_throttle": 0.85,
+    "reset_start_speed": 3.0,
+    "physics_ticks_per_step": 5,
+    "sensor_wait_timeout": 1.0,
+    "route_guided_collection": True,
+    "route_guided_lookahead": 5,
+    "route_guided_replan_interval": 1,
+    "route_guided_replan_distance": 0.25,
+    "draw_global_route_blue_line": USER_DRAW_GLOBAL_ROUTE_BLUE_LINE,
+    "global_route_blue_line_life_time": USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME,
+    "global_route_blue_line_thickness": USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS,
+    "terminate_on_offroad": True,
     # NOTE Task1:Roundabout
-    'start': ROUNDABOUT_START.copy(),# start waypoint
-    'destination': ROUNDABOUT_DESTINATION.copy(),# destination
+    "start": ROUNDABOUT_START.copy(),  # start waypoint
+    "destination": ROUNDABOUT_DESTINATION.copy(),  # destination
     # NOTE Task2:Ramp merge
     # 'start': [-102.6, 22.6, 0.6,0.0, 0.0, 135],# start waypoint
     # 'destination': [-153, 102, 0.6,0.0, 0.0, 90],# destination
     # NOTE Task3:Intersection
     # 'start': [-35.0,-135.0, 0.6, 0.0, 0.0, 0.0],
     # 'destination': [10.7,-178, 0.6, 0.0, 0.0, -90.0],
-    
-    'enable_display': False , # disable extra pygame display; keep only the CARLA UE4 window by default
-    }
+    "enable_display": False,  # disable extra pygame display; keep only the CARLA UE4 window by default
+}
 
 
 SCENARIOS = {
@@ -121,7 +151,9 @@ SCENARIOS = {
 
 def _require_gpu_device(args):
     if not args.cuda:
-        raise RuntimeError("--no-cuda is disabled: this project is permanently configured to run on GPU.")
+        raise RuntimeError(
+            "--no-cuda is disabled: this project is permanently configured to run on GPU."
+        )
     if not torch.cuda.is_available():
         raise RuntimeError(
             "CUDA GPU is required but unavailable. Fix the NVIDIA driver first; CPU fallback is disabled."
@@ -144,7 +176,9 @@ def _configure_training_performance(args):
     torch.backends.cuda.matmul.allow_tf32 = True
     torch.backends.cudnn.allow_tf32 = True
     torch.set_float32_matmul_precision("high")
-    print(f"Training performance: cpu_threads={torch.get_num_threads()}, cudnn_benchmark=True, matmul_precision=high")
+    print(
+        f"Training performance: cpu_threads={torch.get_num_threads()}, cudnn_benchmark=True, matmul_precision=high"
+    )
 
 
 def _scenario_names(args):
@@ -194,6 +228,9 @@ def _make_env_params(args, scenario):
     env_params["route_guided_lookahead"] = args.route_guided_lookahead
     env_params["route_guided_replan_interval"] = args.route_guided_replan_interval
     env_params["route_guided_replan_distance"] = args.route_guided_replan_distance
+    env_params["draw_global_route_blue_line"] = args.draw_global_route_blue_line
+    env_params["global_route_blue_line_life_time"] = args.global_route_blue_line_life_time
+    env_params["global_route_blue_line_thickness"] = args.global_route_blue_line_thickness
     env_params["terminate_on_offroad"] = args.terminate_on_offroad
     return env_params
 
@@ -218,10 +255,11 @@ def _run_scenario(args, scenario, device):
     config = _make_config(args)
 
     env = make_carla(
-        env_name= f"{config['domain_name']}-{config['task_name']}",
-        params= env_params,
+        env_name=f"{config['domain_name']}-{config['task_name']}",
+        params=env_params,
         action_repeat=config["action_repeat"],
-        image_size=config["image_size"])
+        image_size=config["image_size"],
+    )
 
     env_test = env
 
@@ -230,7 +268,7 @@ def _run_scenario(args, scenario, device):
         "safe-slac-03",
         f"{config['domain_name']}-{config['task_name']}",
         scenario,
-        f'slac-seed{config["seed"]}-{datetime.now().strftime("%Y%m%d-%H%M")}',
+        f"slac-seed{config['seed']}-{datetime.now().strftime('%Y%m%d-%H%M')}",
     )
 
     algo = LatentPolicySafetyCriticSlac(
@@ -325,61 +363,322 @@ def main(args):
         for scenario in scenarios:
             _run_scenario(args, scenario, device)
 
+
 if __name__ == "__main__":
     default_config = get_default_config()
     parser = argparse.ArgumentParser()
-    parser.add_argument("--domain_name", type=str, default=default_config["domain_name"], help="Name of the domain")
-    parser.add_argument("--task_name", type=str, default=default_config["task_name"], help="Name of the task")
-    parser.add_argument("--initial_collection_steps", type=int, default=USER_INITIAL_COLLECTION_STEPS, help="Number of initial collection steps")
-    parser.add_argument("--initial_learning_steps", type=int, default=USER_INITIAL_LEARNING_STEPS, help="Number of initial learning steps")
-    parser.add_argument("--num_steps", type=int, default=USER_NUM_STEPS, help="Number of training steps")
-    parser.add_argument("--eval_interval", type=int, default=default_config["eval_interval"], help="Evaluate interval steps")
-    parser.add_argument("--record_interval", type=int, default=default_config["record_interval"], help="Record interval steps")
-    parser.add_argument("--num_eval_episodes", type=int, default=default_config["num_eval_episodes"], help="Number of evaluate episodes")
-    parser.add_argument("--seed", type=int, default=default_config["seed"], help="Random seed")
-    parser.add_argument("--buffer_size", type=int, default=default_config["buffer_size"], help="Replay buffer size")
-    parser.add_argument("--cpu-threads", type=int, default=None, help="CPU worker threads for PyTorch; default uses os.cpu_count()")
-    parser.add_argument("--cuda", action=argparse.BooleanOptionalAction, default=True, help="Require CUDA GPU; CPU fallback is disabled")
-    parser.add_argument("--play", action="store_true", help="Load a model and evaluate instead of training")
-    parser.add_argument("--play_episodes", type=int, default=50, help="Number of evaluation episodes for --play")
-    parser.add_argument("--scenario", type=str, default="roundabout", choices=["roundabout", "merge", "intersection", "all"], help="CARLA scenario route/model to use")
-    parser.add_argument("--model_dir", type=str, default=None, help="Override model directory for --play")
-    parser.add_argument("--port", type=int, default=params["port"], help="CARLA RPC port")
+    parser.add_argument(
+        "--domain_name",
+        type=str,
+        default=default_config["domain_name"],
+        help="Name of the domain",
+    )
+    parser.add_argument(
+        "--task_name",
+        type=str,
+        default=default_config["task_name"],
+        help="Name of the task",
+    )
+    parser.add_argument(
+        "--initial_collection_steps",
+        type=int,
+        default=USER_INITIAL_COLLECTION_STEPS,
+        help="Number of initial collection steps",
+    )
+    parser.add_argument(
+        "--initial_learning_steps",
+        type=int,
+        default=USER_INITIAL_LEARNING_STEPS,
+        help="Number of initial learning steps",
+    )
+    parser.add_argument(
+        "--num_steps", type=int, default=USER_NUM_STEPS, help="Number of training steps"
+    )
+    parser.add_argument(
+        "--eval_interval",
+        type=int,
+        default=default_config["eval_interval"],
+        help="Evaluate interval steps",
+    )
+    parser.add_argument(
+        "--record_interval",
+        type=int,
+        default=default_config["record_interval"],
+        help="Record interval steps",
+    )
+    parser.add_argument(
+        "--num_eval_episodes",
+        type=int,
+        default=default_config["num_eval_episodes"],
+        help="Number of evaluate episodes",
+    )
+    parser.add_argument(
+        "--seed", type=int, default=default_config["seed"], help="Random seed"
+    )
+    parser.add_argument(
+        "--buffer_size",
+        type=int,
+        default=default_config["buffer_size"],
+        help="Replay buffer size",
+    )
+    parser.add_argument(
+        "--cpu-threads",
+        type=int,
+        default=None,
+        help="CPU worker threads for PyTorch; default uses os.cpu_count()",
+    )
+    parser.add_argument(
+        "--cuda",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Require CUDA GPU; CPU fallback is disabled",
+    )
+    parser.add_argument(
+        "--play",
+        action="store_true",
+        help="Load a model and evaluate instead of training",
+    )
+    parser.add_argument(
+        "--play_episodes",
+        type=int,
+        default=50,
+        help="Number of evaluation episodes for --play",
+    )
+    parser.add_argument(
+        "--scenario",
+        type=str,
+        default="roundabout",
+        choices=["roundabout", "merge", "intersection", "all"],
+        help="CARLA scenario route/model to use",
+    )
+    parser.add_argument(
+        "--model_dir",
+        type=str,
+        default=None,
+        help="Override model directory for --play",
+    )
+    parser.add_argument(
+        "--port", type=int, default=params["port"], help="CARLA RPC port"
+    )
     parser.add_argument("--town", type=str, default=params["town"], help="CARLA town")
-    parser.add_argument("--num-vehicles", type=int, default=params["number_of_vehicles"], help="NPC vehicles for roundabout training")
-    parser.add_argument("--tm-distance", type=float, default=params["tm_distance"], help="Traffic Manager leading-vehicle distance")
-    parser.add_argument("--tm-hybrid-physics", action=argparse.BooleanOptionalAction, default=params["tm_hybrid_physics"], help="Use CARLA Traffic Manager hybrid physics")
-    parser.add_argument("--tm-hybrid-radius", type=float, default=params["tm_hybrid_radius"], help="Traffic Manager hybrid physics radius around ego")
-    parser.add_argument("--control-smoothing-alpha", type=float, default=params["control_smoothing_alpha"], help="Ego action smoothing alpha; 0 disables smoothing")
-    parser.add_argument("--max-accel-delta", type=float, default=params["max_accel_delta"], help="Maximum ego acceleration action change per CARLA tick")
-    parser.add_argument("--max-steer-delta", type=float, default=params["max_steer_delta"], help="Maximum ego steering action change per CARLA tick")
-    parser.add_argument("--brake-deadband", type=float, default=params["brake_deadband"], help="Raw acceleration deadband before brake is applied")
-    parser.add_argument("--max-brake", type=float, default=params["max_brake"], help="Maximum ego brake command during training")
-    parser.add_argument("--max-throttle-delta", type=float, default=params["max_throttle_delta"], help="Maximum throttle command change per physics tick")
-    parser.add_argument("--max-brake-delta", type=float, default=params["max_brake_delta"], help="Maximum brake command change per physics tick")
-    parser.add_argument("--max-steer-control-delta", type=float, default=params["max_steer_control_delta"], help="Maximum steer command change per physics tick")
-    parser.add_argument("--min-ego-speed", type=float, default=params["min_ego_speed"], help="Minimum free-flow ego speed target in m/s")
-    parser.add_argument("--anti-stall-speed", type=float, default=params["anti_stall_speed"], help="Speed threshold in m/s that forces anti-stall throttle")
-    parser.add_argument("--min-moving-throttle", type=float, default=params["min_moving_throttle"], help="Minimum throttle when ego is below free-flow speed")
-    parser.add_argument("--anti-stall-throttle", type=float, default=params["anti_stall_throttle"], help="Throttle forced when ego is near standstill")
-    parser.add_argument("--reset-start-speed", type=float, default=params["reset_start_speed"], help="Initial forward speed in m/s applied after reset to avoid spawn-time standstill")
-    parser.add_argument("--physics-ticks-per-step", type=int, default=params["physics_ticks_per_step"], help="CARLA physics ticks per environment step")
-    parser.add_argument("--sensor-wait-timeout", type=float, default=params["sensor_wait_timeout"], help="Seconds to wait for current-frame camera/LiDAR data")
-    parser.add_argument("--route-guided-collection", action=argparse.BooleanOptionalAction, default=params["route_guided_collection"], help="Use the planned start-to-destination route for initial environment collection")
-    parser.add_argument("--route-guided-lookahead", type=int, default=params["route_guided_lookahead"], help="Forward waypoint index used by the route-guided collection controller")
-    parser.add_argument("--route-guided-replan-interval", type=int, default=params["route_guided_replan_interval"], help="Environment steps between current-position replans during route-guided collection")
-    parser.add_argument("--route-guided-replan-distance", type=float, default=params["route_guided_replan_distance"], help="Minimum ego movement in meters before refreshing the current-position route")
-    parser.add_argument("--terminate-on-offroad", action=argparse.BooleanOptionalAction, default=params["terminate_on_offroad"], help="End the episode as soon as ego leaves drivable road")
-    parser.add_argument("--enable-display", action=argparse.BooleanOptionalAction, default=params["enable_display"], help="Enable the extra pygame sensor display window")
-    parser.add_argument("--show-opencv-display", action=argparse.BooleanOptionalAction, default=False, help="Enable the extra OpenCV Playback window")
-    parser.add_argument("--carla-root", type=str, default=str(DEFAULT_CARLA_ROOT), help="CARLA 0.9.16 root")
-    parser.add_argument("--auto-start-carla", action=argparse.BooleanOptionalAction, default=True, help="Start CARLA server automatically")
-    parser.add_argument("--keep-carla-alive", action="store_true", help="Do not stop CARLA if this command started it")
-    parser.add_argument("--carla-start-timeout", type=int, default=180, help="Seconds to wait for CARLA startup")
-    parser.add_argument("--carla-quality-level", type=str, default=None, choices=["Low", "Epic"], help="CARLA graphics quality")
-    parser.add_argument("--carla-render-offscreen", action=argparse.BooleanOptionalAction, default=None, help="Force CARLA offscreen rendering")
-    parser.add_argument("--carla-sound", action="store_true", help="Start CARLA without -nosound")
-    parser.add_argument("--carla-res-x", type=int, default=1024, help="Visible CARLA window width")
-    parser.add_argument("--carla-res-y", type=int, default=576, help="Visible CARLA window height")
+    parser.add_argument(
+        "--num-vehicles",
+        type=int,
+        default=params["number_of_vehicles"],
+        help="NPC vehicles for roundabout training",
+    )
+    parser.add_argument(
+        "--tm-distance",
+        type=float,
+        default=params["tm_distance"],
+        help="Traffic Manager leading-vehicle distance",
+    )
+    parser.add_argument(
+        "--tm-hybrid-physics",
+        action=argparse.BooleanOptionalAction,
+        default=params["tm_hybrid_physics"],
+        help="Use CARLA Traffic Manager hybrid physics",
+    )
+    parser.add_argument(
+        "--tm-hybrid-radius",
+        type=float,
+        default=params["tm_hybrid_radius"],
+        help="Traffic Manager hybrid physics radius around ego",
+    )
+    parser.add_argument(
+        "--control-smoothing-alpha",
+        type=float,
+        default=params["control_smoothing_alpha"],
+        help="Ego action smoothing alpha; 0 disables smoothing",
+    )
+    parser.add_argument(
+        "--max-accel-delta",
+        type=float,
+        default=params["max_accel_delta"],
+        help="Maximum ego acceleration action change per CARLA tick",
+    )
+    parser.add_argument(
+        "--max-steer-delta",
+        type=float,
+        default=params["max_steer_delta"],
+        help="Maximum ego steering action change per CARLA tick",
+    )
+    parser.add_argument(
+        "--brake-deadband",
+        type=float,
+        default=params["brake_deadband"],
+        help="Raw acceleration deadband before brake is applied",
+    )
+    parser.add_argument(
+        "--max-brake",
+        type=float,
+        default=params["max_brake"],
+        help="Maximum ego brake command during training",
+    )
+    parser.add_argument(
+        "--max-throttle-delta",
+        type=float,
+        default=params["max_throttle_delta"],
+        help="Maximum throttle command change per physics tick",
+    )
+    parser.add_argument(
+        "--max-brake-delta",
+        type=float,
+        default=params["max_brake_delta"],
+        help="Maximum brake command change per physics tick",
+    )
+    parser.add_argument(
+        "--max-steer-control-delta",
+        type=float,
+        default=params["max_steer_control_delta"],
+        help="Maximum steer command change per physics tick",
+    )
+    parser.add_argument(
+        "--min-ego-speed",
+        type=float,
+        default=params["min_ego_speed"],
+        help="Minimum free-flow ego speed target in m/s",
+    )
+    parser.add_argument(
+        "--anti-stall-speed",
+        type=float,
+        default=params["anti_stall_speed"],
+        help="Speed threshold in m/s that forces anti-stall throttle",
+    )
+    parser.add_argument(
+        "--min-moving-throttle",
+        type=float,
+        default=params["min_moving_throttle"],
+        help="Minimum throttle when ego is below free-flow speed",
+    )
+    parser.add_argument(
+        "--anti-stall-throttle",
+        type=float,
+        default=params["anti_stall_throttle"],
+        help="Throttle forced when ego is near standstill",
+    )
+    parser.add_argument(
+        "--reset-start-speed",
+        type=float,
+        default=params["reset_start_speed"],
+        help="Initial forward speed in m/s applied after reset to avoid spawn-time standstill",
+    )
+    parser.add_argument(
+        "--physics-ticks-per-step",
+        type=int,
+        default=params["physics_ticks_per_step"],
+        help="CARLA physics ticks per environment step",
+    )
+    parser.add_argument(
+        "--sensor-wait-timeout",
+        type=float,
+        default=params["sensor_wait_timeout"],
+        help="Seconds to wait for current-frame camera/LiDAR data",
+    )
+    parser.add_argument(
+        "--route-guided-collection",
+        action=argparse.BooleanOptionalAction,
+        default=params["route_guided_collection"],
+        help="Use the planned start-to-destination route for initial environment collection",
+    )
+    parser.add_argument(
+        "--route-guided-lookahead",
+        type=int,
+        default=params["route_guided_lookahead"],
+        help="Forward waypoint index used by the route-guided collection controller",
+    )
+    parser.add_argument(
+        "--route-guided-replan-interval",
+        type=int,
+        default=params["route_guided_replan_interval"],
+        help="Environment steps between current-position replans during route-guided collection",
+    )
+    parser.add_argument(
+        "--route-guided-replan-distance",
+        type=float,
+        default=params["route_guided_replan_distance"],
+        help="Minimum ego movement in meters before refreshing the current-position route",
+    )
+    parser.add_argument(
+        "--draw-global-route-blue-line",
+        action=argparse.BooleanOptionalAction,
+        default=params["draw_global_route_blue_line"],
+        help="Draw the live ego-to-destination global route as a blue debug line in CARLA",
+    )
+    parser.add_argument(
+        "--global-route-blue-line-life-time",
+        type=float,
+        default=params["global_route_blue_line_life_time"],
+        help="Seconds each live global-route blue line segment stays visible",
+    )
+    parser.add_argument(
+        "--global-route-blue-line-thickness",
+        type=float,
+        default=params["global_route_blue_line_thickness"],
+        help="CARLA debug thickness for the live global-route blue line",
+    )
+    parser.add_argument(
+        "--terminate-on-offroad",
+        action=argparse.BooleanOptionalAction,
+        default=params["terminate_on_offroad"],
+        help="End the episode as soon as ego leaves drivable road",
+    )
+    parser.add_argument(
+        "--enable-display",
+        action=argparse.BooleanOptionalAction,
+        default=params["enable_display"],
+        help="Enable the extra pygame sensor display window",
+    )
+    parser.add_argument(
+        "--show-opencv-display",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Enable the extra OpenCV Playback window",
+    )
+    parser.add_argument(
+        "--carla-root",
+        type=str,
+        default=str(DEFAULT_CARLA_ROOT),
+        help="CARLA 0.9.16 root",
+    )
+    parser.add_argument(
+        "--auto-start-carla",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Start CARLA server automatically",
+    )
+    parser.add_argument(
+        "--keep-carla-alive",
+        action="store_true",
+        help="Do not stop CARLA if this command started it",
+    )
+    parser.add_argument(
+        "--carla-start-timeout",
+        type=int,
+        default=180,
+        help="Seconds to wait for CARLA startup",
+    )
+    parser.add_argument(
+        "--carla-quality-level",
+        type=str,
+        default=None,
+        choices=["Low", "Epic"],
+        help="CARLA graphics quality",
+    )
+    parser.add_argument(
+        "--carla-render-offscreen",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Force CARLA offscreen rendering",
+    )
+    parser.add_argument(
+        "--carla-sound", action="store_true", help="Start CARLA without -nosound"
+    )
+    parser.add_argument(
+        "--carla-res-x", type=int, default=1024, help="Visible CARLA window width"
+    )
+    parser.add_argument(
+        "--carla-res-y", type=int, default=576, help="Visible CARLA window height"
+    )
     args = parser.parse_args()
     main(args)

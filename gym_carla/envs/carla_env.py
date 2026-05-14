@@ -77,6 +77,9 @@ class CarlaEnv(gym.Env):
         self.route_guided_lookahead = max(0, int(params.get('route_guided_lookahead', 5)))
         self.route_guided_replan_interval = max(1, int(params.get('route_guided_replan_interval', 1)))
         self.route_guided_replan_distance = max(0.0, float(params.get('route_guided_replan_distance', 0.25)))
+        self.draw_global_route_blue_line = bool(params.get('draw_global_route_blue_line', True))
+        self.global_route_blue_line_life_time = max(0.05, float(params.get('global_route_blue_line_life_time', 1.0)))
+        self.global_route_blue_line_thickness = max(0.01, float(params.get('global_route_blue_line_thickness', 0.15)))
         self.terminate_on_offroad = bool(params.get('terminate_on_offroad', True))
 
         # action and observation space
@@ -543,7 +546,33 @@ class CarlaEnv(gym.Env):
         self.target_waypoint = self.local_waypoints[0]
         if getattr(self, 'local_birdeye_render', None) is not None:
             self.local_birdeye_render.waypoints = self.local_waypoints
+        self._draw_global_route_blue_line()
         return True
+
+    def _draw_global_route_blue_line(self):
+        if not self.draw_global_route_blue_line or self.world is None or self.ego is None or not self.path:
+            return
+
+        color = carla.Color(0, 0, 255)
+        z_offset = 0.45
+        life_time = self.global_route_blue_line_life_time
+        thickness = self.global_route_blue_line_thickness
+        route_points = [self.ego.get_location()] + self.path
+        for start, end in zip(route_points[:-1], route_points[1:]):
+            if start.distance(end) < 0.2:
+                continue
+            begin = carla.Location(x=start.x, y=start.y, z=start.z + z_offset)
+            finish = carla.Location(x=end.x, y=end.y, z=end.z + z_offset)
+            try:
+                self.world.debug.draw_line(
+                    begin,
+                    finish,
+                    thickness=thickness,
+                    color=color,
+                    life_time=life_time,
+                    persistent_lines=False)
+            except TypeError:
+                self.world.debug.draw_line(begin, finish, thickness, color, life_time)
 
     def _refresh_route_from_current_position(self, force=False):
         if not self.route_guided_collection or self.ego is None or self.dest is None:
@@ -687,6 +716,7 @@ class CarlaEnv(gym.Env):
 
     def route_guided_action(self):
         self._refresh_route_from_current_position()
+        self._draw_global_route_blue_line()
         control = self._route_guided_control()
         if control is None:
             return None
