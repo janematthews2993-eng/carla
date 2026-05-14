@@ -158,7 +158,10 @@ def start_carla_server(
         if attempt not in attempts:
             attempts.append(attempt)
 
-    add_attempt((quality_level, render_offscreen))
+    if render_offscreen and quality_level == "Low":
+        add_attempt(("Epic", True))
+    else:
+        add_attempt((quality_level, render_offscreen))
     if render_offscreen:
         add_attempt(("Epic", True))
     add_attempt(("Epic", False))

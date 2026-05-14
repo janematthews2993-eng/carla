@@ -65,6 +65,8 @@ params = {
     'physics_ticks_per_step': 5,
     'sensor_wait_timeout': 1.0,
     'route_guided_collection': True,
+    'route_guided_lookahead': 5,
+    'terminate_on_offroad': True,
     
     # NOTE Task1:Roundabout
     'start': ROUNDABOUT_START.copy(),# start waypoint
@@ -171,6 +173,8 @@ def _make_env_params(args, scenario):
     env_params["physics_ticks_per_step"] = args.physics_ticks_per_step
     env_params["sensor_wait_timeout"] = args.sensor_wait_timeout
     env_params["route_guided_collection"] = args.route_guided_collection
+    env_params["route_guided_lookahead"] = args.route_guided_lookahead
+    env_params["terminate_on_offroad"] = args.terminate_on_offroad
     return env_params
 
 
@@ -342,6 +346,8 @@ if __name__ == "__main__":
     parser.add_argument("--physics-ticks-per-step", type=int, default=params["physics_ticks_per_step"], help="CARLA physics ticks per environment step")
     parser.add_argument("--sensor-wait-timeout", type=float, default=params["sensor_wait_timeout"], help="Seconds to wait for current-frame camera/LiDAR data")
     parser.add_argument("--route-guided-collection", action=argparse.BooleanOptionalAction, default=params["route_guided_collection"], help="Use the planned start-to-destination route for initial environment collection")
+    parser.add_argument("--route-guided-lookahead", type=int, default=params["route_guided_lookahead"], help="Forward waypoint index used by the route-guided collection controller")
+    parser.add_argument("--terminate-on-offroad", action=argparse.BooleanOptionalAction, default=params["terminate_on_offroad"], help="End the episode as soon as ego leaves drivable road")
     parser.add_argument("--enable-display", action=argparse.BooleanOptionalAction, default=params["enable_display"], help="Enable the extra pygame sensor display window")
     parser.add_argument("--show-opencv-display", action=argparse.BooleanOptionalAction, default=False, help="Enable the extra OpenCV Playback window")
     parser.add_argument("--carla-root", type=str, default=str(DEFAULT_CARLA_ROOT), help="CARLA 0.9.16 root")

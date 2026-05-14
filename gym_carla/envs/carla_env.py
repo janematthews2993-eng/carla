@@ -74,6 +74,8 @@ class CarlaEnv(gym.Env):
         self.reset_start_speed = params.get('reset_start_speed', 0.0)
         self.sensor_wait_timeout = params.get('sensor_wait_timeout', 1.0)
         self.route_guided_collection = bool(params.get('route_guided_collection', True))
+        self.route_guided_lookahead = max(0, int(params.get('route_guided_lookahead', 5)))
+        self.terminate_on_offroad = bool(params.get('terminate_on_offroad', True))
 
         # action and observation space
         self.action_space = spaces.Box(
@@ -371,10 +373,14 @@ class CarlaEnv(gym.Env):
                 self.isOutOfLane = False
                 self.isOutOfRoute = False
                 self.isSpecialSpeed = False
-                self._set_ego_forward_speed(self.reset_start_speed)
-                
                 #self._collect_data()
                 for _ in range(max(3, self.physics_ticks_per_step)):
+                    if self.route_guided_collection:
+                        warmup_action = self.route_guided_action()
+                        if warmup_action is not None:
+                            self.ego.apply_control(self._action_to_control(warmup_action))
+                    else:
+                        self._set_ego_forward_speed(self.reset_start_speed)
                     frame = self.world.tick()
                     self._set_spectator()
                     if self._wait_for_sensor_frame(frame):
@@ -592,7 +598,10 @@ class CarlaEnv(gym.Env):
         return carla.VehicleControl(
             throttle=float(np.clip(throttle, 0, 1)),
             steer=float(np.clip(steer, -1, 1)),
-            brake=float(np.clip(brake, 0, 1)))
+            brake=float(np.clip(brake, 0, 1)),
+            reverse=False,
+            hand_brake=False,
+            manual_gear_shift=False)
 
     def _control_to_action(self, control):
         if control.brake > 0:
@@ -602,13 +611,29 @@ class CarlaEnv(gym.Env):
         action = np.array([accel, float(control.steer)], dtype=np.float32)
         return np.clip(action, self.action_space.low, self.action_space.high)
 
-    def route_guided_action(self):
-        if not self.route_guided_collection or self.controller is None or self.target_waypoint is None:
+    def _route_guided_target_waypoint(self):
+        if not self.local_waypoints:
             return None
-        control = self.controller.run_step(self.desired_speed, self.target_waypoint)
+        index = min(self.route_guided_lookahead, len(self.local_waypoints) - 1)
+        return self.local_waypoints[index]
+
+    def _route_guided_control(self):
+        target_waypoint = self._route_guided_target_waypoint()
+        if not self.route_guided_collection or self.controller is None or target_waypoint is None:
+            return None
+        control = self.controller.run_step(self.desired_speed, target_waypoint)
+        control.reverse = False
+        control.hand_brake = False
+        control.manual_gear_shift = False
         if getattr(self, 'front_vehicle', False):
             control.throttle = 0.0
             control.brake = max(float(control.brake), float(self.max_brake))
+        return control
+
+    def route_guided_action(self):
+        control = self._route_guided_control()
+        if control is None:
+            return None
         return self._control_to_action(control)
 
     def _wait_for_sensor_frame(self, frame):
@@ -907,6 +932,12 @@ class CarlaEnv(gym.Env):
             print('Collision happened! Episode %d cost %d steps .' %(self.reset_step, self.time_step))
             self.isCollided = True
             return True
+
+        if self._is_off_drivable_road():
+            print('Off road! Episode %d cost %d steps .' %(self.reset_step, self.time_step))
+            self.isOutOfLane = True
+            self.isOutOfRoute = True
+            return True
         
         #If at destination
         if self.dest is not None:
@@ -923,6 +954,21 @@ class CarlaEnv(gym.Env):
         
 
         return False
+
+    def _is_off_drivable_road(self):
+        if not self.terminate_on_offroad or self.ego is None or self.map is None:
+            return False
+        try:
+            waypoint = self.map.get_waypoint(
+                self.ego.get_location(),
+                project_to_road=False,
+                lane_type=carla.LaneType.Driving)
+        except TypeError:
+            waypoint = self.map.get_waypoint(
+                self.ego.get_location(),
+                False,
+                carla.LaneType.Driving)
+        return waypoint is None
     
     def _get_reward(self):
         """
