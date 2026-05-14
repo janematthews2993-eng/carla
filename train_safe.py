@@ -42,6 +42,12 @@ params = {
     'control_smoothing_alpha': 0.45,
     'max_accel_delta': 0.9,
     'max_steer_delta': 0.12,
+    'brake_deadband': 0.35,
+    'max_brake': 0.45,
+    'max_throttle_delta': 0.08,
+    'max_brake_delta': 0.10,
+    'max_steer_control_delta': 0.06,
+    'physics_ticks_per_step': 2,
     'sensor_wait_timeout': 1.0,
     
     # NOTE Task1:Roundabout
@@ -136,6 +142,12 @@ def _make_env_params(args, scenario):
     env_params["control_smoothing_alpha"] = args.control_smoothing_alpha
     env_params["max_accel_delta"] = args.max_accel_delta
     env_params["max_steer_delta"] = args.max_steer_delta
+    env_params["brake_deadband"] = args.brake_deadband
+    env_params["max_brake"] = args.max_brake
+    env_params["max_throttle_delta"] = args.max_throttle_delta
+    env_params["max_brake_delta"] = args.max_brake_delta
+    env_params["max_steer_control_delta"] = args.max_steer_control_delta
+    env_params["physics_ticks_per_step"] = args.physics_ticks_per_step
     env_params["sensor_wait_timeout"] = args.sensor_wait_timeout
     return env_params
 
@@ -294,6 +306,12 @@ if __name__ == "__main__":
     parser.add_argument("--control-smoothing-alpha", type=float, default=params["control_smoothing_alpha"], help="Ego action smoothing alpha; 0 disables smoothing")
     parser.add_argument("--max-accel-delta", type=float, default=params["max_accel_delta"], help="Maximum ego acceleration action change per CARLA tick")
     parser.add_argument("--max-steer-delta", type=float, default=params["max_steer_delta"], help="Maximum ego steering action change per CARLA tick")
+    parser.add_argument("--brake-deadband", type=float, default=params["brake_deadband"], help="Raw acceleration deadband before brake is applied")
+    parser.add_argument("--max-brake", type=float, default=params["max_brake"], help="Maximum ego brake command during training")
+    parser.add_argument("--max-throttle-delta", type=float, default=params["max_throttle_delta"], help="Maximum throttle command change per physics tick")
+    parser.add_argument("--max-brake-delta", type=float, default=params["max_brake_delta"], help="Maximum brake command change per physics tick")
+    parser.add_argument("--max-steer-control-delta", type=float, default=params["max_steer_control_delta"], help="Maximum steer command change per physics tick")
+    parser.add_argument("--physics-ticks-per-step", type=int, default=params["physics_ticks_per_step"], help="CARLA physics ticks per environment step")
     parser.add_argument("--sensor-wait-timeout", type=float, default=params["sensor_wait_timeout"], help="Seconds to wait for current-frame camera/LiDAR data")
     parser.add_argument("--enable-display", action=argparse.BooleanOptionalAction, default=params["enable_display"], help="Enable pygame display manager")
     parser.add_argument("--carla-root", type=str, default=str(DEFAULT_CARLA_ROOT), help="CARLA 0.9.16 root")

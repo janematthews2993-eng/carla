@@ -640,6 +640,9 @@ class SafetyCriticSlacAlgorithm:
         self.num_sequences = num_sequences
         self.tau = tau
         self.record_interval = record_interval
+        self.random_action = np.zeros(action_shape, dtype=np.float32)
+        if len(self.random_action) > 0:
+            self.random_action[0] = 0.35
 
         self.epoch_costreturns = []
         self.epoch_rewardreturns = []
@@ -976,6 +979,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.num_sequences = num_sequences
         self.tau = tau
         self.record_interval = record_interval
+        self.random_action = np.zeros(action_shape, dtype=np.float32)
+        if len(self.random_action) > 0:
+            self.random_action[0] = 0.35
 
         self.epoch_costreturns = []
         self.epoch_rewardreturns = []
@@ -988,6 +994,22 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
 
         self.z1 = None
         self.z2 = None
+
+    def _reset_random_action(self):
+        self.random_action = np.zeros(self.action_shape, dtype=np.float32)
+        if len(self.random_action) > 0:
+            self.random_action[0] = 0.35
+
+    def _sample_smooth_random_action(self, env):
+        bias = np.zeros(self.action_shape, dtype=np.float32)
+        if len(bias) > 0:
+            bias[0] = 0.35
+        noise_scale = np.full(self.action_shape, 0.18, dtype=np.float32)
+        if len(noise_scale) > 0:
+            noise_scale[0] = 0.22
+        noise = np.random.normal(loc=0.0, scale=noise_scale).astype(np.float32)
+        self.random_action = 0.88 * self.random_action + 0.12 * bias + noise
+        return np.clip(self.random_action, env.action_space.low, env.action_space.high)
     
     def preprocess(self, ob):
        
@@ -1033,7 +1055,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         t += 1
 
         if is_random:
-            action = np.tanh(np.random.normal(loc=0, scale=2, size=env.action_space.shape)) * env.action_space.high
+            action = self._sample_smooth_random_action(env)
         else:
             action = self.explore(ob)
 
@@ -1062,6 +1084,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             self.buffer.reset_episode(state)
             self.z1 = None
             self.z2 = None
+            self._reset_random_action()
 
         return t
 

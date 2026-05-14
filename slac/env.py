@@ -4,8 +4,6 @@ import numpy as np
 import gym_carla
 import cv2
 
-import numpy as np
-
 gym.logger.set_level(40)
 
 class CarlaWrapper(gym.Wrapper):
@@ -14,6 +12,7 @@ class CarlaWrapper(gym.Wrapper):
         self.env = env
         self.low = self.action_space.low
         self.high = self.action_space.high
+        self.action_space = Box(shape=self.env.action_space.shape, low=-1.0, high=1.0,dtype=np.float32)
         self.action_repeat = action_repeat
         self.image_size = image_size
         self.observation_space = Box(shape=(3, image_size, image_size), low=0, high=255,dtype=np.uint8)

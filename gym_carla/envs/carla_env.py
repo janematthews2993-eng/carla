@@ -33,7 +33,9 @@ class CarlaEnv(gym.Env):
     def __init__(self, params):
         super().__init__()
         # Parameters.
-        self.dt = params['dt']
+        self.rl_dt = params['dt']
+        self.physics_ticks_per_step = max(1, int(params.get('physics_ticks_per_step', 2)))
+        self.dt = self.rl_dt / self.physics_ticks_per_step
         self.port = params['port']
         self.town = params['town']
         self.max_time_episode = params['max_time_episode']
@@ -59,6 +61,11 @@ class CarlaEnv(gym.Env):
         self.control_smoothing_alpha = params.get('control_smoothing_alpha', 0.45)
         self.max_accel_delta = params.get('max_accel_delta', 0.9)
         self.max_steer_delta = params.get('max_steer_delta', 0.12)
+        self.brake_deadband = params.get('brake_deadband', 0.35)
+        self.max_brake = params.get('max_brake', 0.45)
+        self.max_throttle_delta = params.get('max_throttle_delta', 0.08)
+        self.max_brake_delta = params.get('max_brake_delta', 0.10)
+        self.max_steer_control_delta = params.get('max_steer_control_delta', 0.06)
         self.sensor_wait_timeout = params.get('sensor_wait_timeout', 1.0)
 
         # action and observation space
@@ -124,6 +131,7 @@ class CarlaEnv(gym.Env):
         self.last_action = np.array([0.0, 0.0])
         self.current_action = np.array([0.0, 0.0])
         self.applied_action = np.array([0.0, 0.0])
+        self.applied_control = np.array([0.0, 0.0, 0.0])
 
         # A dict used for storing info
         self.info = {}
@@ -190,6 +198,7 @@ class CarlaEnv(gym.Env):
                 self.last_action = np.array([0.0, 0.0])
                 self.current_action = np.array([0.0, 0.0])
                 self.applied_action = np.array([0.0, 0.0])
+                self.applied_control = np.array([0.0, 0.0, 0.0])
 
                 self.time_step = 0
                 # Traffic Manager
@@ -356,7 +365,7 @@ class CarlaEnv(gym.Env):
                 self.isSpecialSpeed = False
                 
                 #self._collect_data()
-                for _ in range(3):
+                for _ in range(max(3, self.physics_ticks_per_step)):
                     frame = self.world.tick()
                     if self._wait_for_sensor_frame(frame):
                         break
@@ -489,6 +498,36 @@ class CarlaEnv(gym.Env):
         self.applied_action = (1.0 - alpha) * self.applied_action + alpha * limited_action
         return self.applied_action.copy()
 
+    def _action_to_control(self, action):
+        accel, steer = action
+        if accel > 0:
+            throttle = np.clip(accel / 3, 0, 1)
+            brake = 0.0
+        elif accel < -self.brake_deadband:
+            throttle = 0.0
+            brake = np.clip((-accel - self.brake_deadband) / (3 - self.brake_deadband), 0, self.max_brake)
+        else:
+            throttle = 0.0
+            brake = 0.0
+
+        target_control = np.array([throttle, brake, steer], dtype=np.float32)
+        if target_control[1] > 0 and self.applied_control[0] > 0.02:
+            target_control[1] = 0.0
+        if target_control[0] > 0 and self.applied_control[1] > 0.02:
+            target_control[0] = 0.0
+
+        max_delta = np.array([
+            self.max_throttle_delta,
+            self.max_brake_delta,
+            self.max_steer_control_delta], dtype=np.float32)
+        self.applied_control = self.applied_control + np.clip(
+            target_control - self.applied_control, -max_delta, max_delta)
+        throttle, brake, steer = self.applied_control
+        return carla.VehicleControl(
+            throttle=float(np.clip(throttle, 0, 1)),
+            steer=float(np.clip(steer, -1, 1)),
+            brake=float(np.clip(brake, 0, 1)))
+
     def _wait_for_sensor_frame(self, frame):
         sensor_managers = [
             getattr(self, "camera_left", None),
@@ -590,25 +629,18 @@ class CarlaEnv(gym.Env):
             self.last_action = self.current_action
             current_action = self._smooth_action(action)
             self.current_action = current_action
-            accel, steer = current_action
-
-            if accel > 0:
-                throttle = np.clip(accel / 3, 0, 1)
-                brake = 0
-            else:
-                throttle = 0
-                brake = np.clip(-accel / 3, 0, 1)
-
-            act = carla.VehicleControl(
-                throttle=float(throttle),
-                steer=float(steer),
-                brake=float(brake))
+            act = self._action_to_control(current_action)
             #==================================================================#
 
-            self.ego.apply_control(act)
-
-            frame = self.world.tick()
-            self._wait_for_sensor_frame(frame)
+            for substep in range(self.physics_ticks_per_step):
+                self.ego.apply_control(act)
+                frame = self.world.tick()
+                self._wait_for_sensor_frame(frame)
+                if self.enable_display and substep < self.physics_ticks_per_step - 1:
+                    self.local_birdeye_render.waypoints = self.local_waypoints
+                    self.local_birdeye_render.render()
+                    self.lidar.birdeye = self.local_birdeye_render.data
+                    self.display_manager.render()
 
             self.local_birdeye_render.waypoints = self.local_waypoints
 
