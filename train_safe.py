@@ -27,7 +27,7 @@ from slac.trainer import Trainer, TrainerSettings
 # ========================= 用户可直接修改的核心训练配置 =========================
 # NPC 车辆数量：环岛训练中的周围车辆数量；
 # 适当增加可提高交通密度，但过大将明显拖慢 CARLA。
-USER_NPC_VEHICLES = 30
+USER_NPC_VEHICLES = 50
 
 # 环境信息采集阶段总步数：
 # 训练正式开始前，使用路线引导策略采集经验并写入 replay buffer。
@@ -56,6 +56,11 @@ USER_CHECKPOINT_INTERVAL = 0
 
 # 每个阶段保留多少个模型快照；latest checkpoint 始终保留用于续训。
 USER_CHECKPOINT_KEEP = 5
+
+# 是否显示整个训练过程中的所有可视化页面，默认关闭以提高训练速度。
+# False：CARLA 离屏渲染，不显示 pygame 传感器窗口，不显示 OpenCV 回放窗口。
+# True：显示 CARLA UE4 主窗口、pygame 传感器窗口和 OpenCV 回放窗口。
+USER_SHOW_ALL_VISUALIZATION_PAGES = False
 
 # 是否在 CARLA 主界面画出 ego 当前点到终点的实时全局规划蓝线。
 USER_DRAW_GLOBAL_ROUTE_BLUE_LINE = True
@@ -147,7 +152,7 @@ params = {
     # NOTE Task3:Intersection
     # 'start': [-35.0,-135.0, 0.6, 0.0, 0.0, 0.0],
     # 'destination': [10.7,-178, 0.6, 0.0, 0.0, -90.0],
-    "enable_display": False,  # disable extra pygame display; keep only the CARLA UE4 window by default
+    "enable_display": USER_SHOW_ALL_VISUALIZATION_PAGES,  # 是否显示 pygame 传感器窗口。
 }
 
 
@@ -202,6 +207,15 @@ def _configure_training_performance(args):
     )
 
 
+def _apply_visualization_defaults(args):
+    if args.enable_display is None:
+        args.enable_display = args.show_all_visualization_pages
+    if args.show_opencv_display is None:
+        args.show_opencv_display = args.show_all_visualization_pages
+    if args.carla_render_offscreen is None:
+        args.carla_render_offscreen = not args.show_all_visualization_pages
+
+
 def _scenario_names(args):
     if args.scenario == "all":
         if not args.play:
@@ -251,8 +265,12 @@ def _make_env_params(args, scenario):
     env_params["route_guided_replan_distance"] = args.route_guided_replan_distance
     env_params["route_guided_strict_control"] = args.route_guided_strict_control
     env_params["draw_global_route_blue_line"] = args.draw_global_route_blue_line
-    env_params["global_route_blue_line_life_time"] = args.global_route_blue_line_life_time
-    env_params["global_route_blue_line_thickness"] = args.global_route_blue_line_thickness
+    env_params["global_route_blue_line_life_time"] = (
+        args.global_route_blue_line_life_time
+    )
+    env_params["global_route_blue_line_thickness"] = (
+        args.global_route_blue_line_thickness
+    )
     env_params["terminate_on_offroad"] = args.terminate_on_offroad
     return env_params
 
@@ -274,7 +292,11 @@ def _make_config(args):
 
 def _make_training_log_dir(args, scenario):
     run_name = args.run_name.strip() or USER_TRAINING_RUN_NAME
-    if not args.resume_training and run_name == USER_TRAINING_RUN_NAME and not args.play:
+    if (
+        not args.resume_training
+        and run_name == USER_TRAINING_RUN_NAME
+        and not args.play
+    ):
         run_name = f"{run_name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
     return os.path.join(args.output_root, scenario, run_name)
 
@@ -368,12 +390,11 @@ def _run_scenario(args, scenario, device):
 
 
 def main(args):
+    _apply_visualization_defaults(args)
     scenarios = _scenario_names(args)
     _configure_training_performance(args)
     device = _require_gpu_device(args)
     render_offscreen = args.carla_render_offscreen
-    if render_offscreen is None:
-        render_offscreen = False
     carla_quality_level = args.carla_quality_level
     if carla_quality_level is None:
         carla_quality_level = "Epic"
@@ -691,15 +712,21 @@ if __name__ == "__main__":
         help="End the episode as soon as ego leaves drivable road",
     )
     parser.add_argument(
+        "--show-all-visualization-pages",
+        action=argparse.BooleanOptionalAction,
+        default=USER_SHOW_ALL_VISUALIZATION_PAGES,
+        help="Show CARLA UE4, pygame sensor, and OpenCV playback windows",
+    )
+    parser.add_argument(
         "--enable-display",
         action=argparse.BooleanOptionalAction,
-        default=params["enable_display"],
+        default=None,
         help="Enable the extra pygame sensor display window",
     )
     parser.add_argument(
         "--show-opencv-display",
         action=argparse.BooleanOptionalAction,
-        default=False,
+        default=None,
         help="Enable the extra OpenCV Playback window",
     )
     parser.add_argument(
@@ -736,7 +763,7 @@ if __name__ == "__main__":
         "--carla-render-offscreen",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="Force CARLA offscreen rendering",
+        help="Force CARLA offscreen rendering; defaults to the inverse of --show-all-visualization-pages",
     )
     parser.add_argument(
         "--carla-sound", action="store_true", help="Start CARLA without -nosound"
