@@ -1,6 +1,12 @@
 {
   "python.defaultInterpreterPath": "/home/li/桌面/safe_e2e_env/bin/python",
   "python.terminal.activateEnvironment": true,
+  "terminal.integrated.env.linux": {
+    "VIRTUAL_ENV": "/home/li/桌面/safe_e2e_env",
+    "PATH": "/home/li/桌面/safe_e2e_env/bin:${env:PATH}",
+    "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
+    "CUDA_VISIBLE_DEVICES": "0"
+  },
   "ruff.importStrategy": "useBundled",
   "ruff.interpreter": [
     "/home/li/桌面/safe_e2e_env/bin/python"

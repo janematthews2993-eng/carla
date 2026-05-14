@@ -1,0 +1,36 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Train Safe Roundabout",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/train_safe.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "python": "/home/li/桌面/safe_e2e_env/bin/python",
+      "env": {
+        "VIRTUAL_ENV": "/home/li/桌面/safe_e2e_env",
+        "PATH": "/home/li/桌面/safe_e2e_env/bin:${env:PATH}",
+        "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
+        "CUDA_VISIBLE_DEVICES": "0"
+      },
+      "args": []
+    },
+    {
+      "name": "Run Current Python File",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${file}",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "python": "/home/li/桌面/safe_e2e_env/bin/python",
+      "env": {
+        "VIRTUAL_ENV": "/home/li/桌面/safe_e2e_env",
+        "PATH": "/home/li/桌面/safe_e2e_env/bin:${env:PATH}",
+        "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
+        "CUDA_VISIBLE_DEVICES": "0"
+      }
+    }
+  ]
+}
