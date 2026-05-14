@@ -15,7 +15,7 @@ import json
 from configuration import get_default_config
 
 params = {
-    'number_of_vehicles': 30,# number of surounding vehicles
+    'number_of_vehicles': 20,# number of surounding vehicles
     'number_of_walkers': 0,# number of surounding walkers
     'town': 'Town03', # which town to simulate
     'dt': 0.1, # time interval between two frames
@@ -34,20 +34,25 @@ params = {
     'obs_range':40, # obs_range (meter)
     'd_behind': 8, # distance behind the ego vehicle (meter)
     'distances_from_start': 20, # norm distance from start to destination (m)
-    'tm_distance': 4.0,
+    'tm_distance': 3.0,
     'tm_hybrid_physics': True,
     'tm_hybrid_radius': 70.0,
-    'tm_speed_difference': -10.0,
+    'tm_speed_difference': -20.0,
     'tm_disable_auto_lane_change': True,
-    'control_smoothing_alpha': 0.45,
+    'control_smoothing_alpha': 0.55,
     'max_accel_delta': 0.9,
     'max_steer_delta': 0.12,
-    'brake_deadband': 0.35,
-    'max_brake': 0.45,
-    'max_throttle_delta': 0.08,
-    'max_brake_delta': 0.10,
-    'max_steer_control_delta': 0.06,
-    'physics_ticks_per_step': 2,
+    'brake_deadband': 0.75,
+    'max_brake': 0.25,
+    'max_throttle_delta': 0.18,
+    'max_brake_delta': 0.06,
+    'max_steer_control_delta': 0.05,
+    'min_ego_speed': 5.0,
+    'anti_stall_speed': 2.0,
+    'min_moving_throttle': 0.45,
+    'anti_stall_throttle': 0.85,
+    'reset_start_speed': 3.0,
+    'physics_ticks_per_step': 5,
     'sensor_wait_timeout': 1.0,
     
     # NOTE Task1:Roundabout
@@ -147,6 +152,11 @@ def _make_env_params(args, scenario):
     env_params["max_throttle_delta"] = args.max_throttle_delta
     env_params["max_brake_delta"] = args.max_brake_delta
     env_params["max_steer_control_delta"] = args.max_steer_control_delta
+    env_params["min_ego_speed"] = args.min_ego_speed
+    env_params["anti_stall_speed"] = args.anti_stall_speed
+    env_params["min_moving_throttle"] = args.min_moving_throttle
+    env_params["anti_stall_throttle"] = args.anti_stall_throttle
+    env_params["reset_start_speed"] = args.reset_start_speed
     env_params["physics_ticks_per_step"] = args.physics_ticks_per_step
     env_params["sensor_wait_timeout"] = args.sensor_wait_timeout
     return env_params
@@ -311,6 +321,11 @@ if __name__ == "__main__":
     parser.add_argument("--max-throttle-delta", type=float, default=params["max_throttle_delta"], help="Maximum throttle command change per physics tick")
     parser.add_argument("--max-brake-delta", type=float, default=params["max_brake_delta"], help="Maximum brake command change per physics tick")
     parser.add_argument("--max-steer-control-delta", type=float, default=params["max_steer_control_delta"], help="Maximum steer command change per physics tick")
+    parser.add_argument("--min-ego-speed", type=float, default=params["min_ego_speed"], help="Minimum free-flow ego speed target in m/s")
+    parser.add_argument("--anti-stall-speed", type=float, default=params["anti_stall_speed"], help="Speed threshold in m/s that forces anti-stall throttle")
+    parser.add_argument("--min-moving-throttle", type=float, default=params["min_moving_throttle"], help="Minimum throttle when ego is below free-flow speed")
+    parser.add_argument("--anti-stall-throttle", type=float, default=params["anti_stall_throttle"], help="Throttle forced when ego is near standstill")
+    parser.add_argument("--reset-start-speed", type=float, default=params["reset_start_speed"], help="Initial forward speed in m/s applied after reset to avoid spawn-time standstill")
     parser.add_argument("--physics-ticks-per-step", type=int, default=params["physics_ticks_per_step"], help="CARLA physics ticks per environment step")
     parser.add_argument("--sensor-wait-timeout", type=float, default=params["sensor_wait_timeout"], help="Seconds to wait for current-frame camera/LiDAR data")
     parser.add_argument("--enable-display", action=argparse.BooleanOptionalAction, default=params["enable_display"], help="Enable pygame display manager")

@@ -66,6 +66,11 @@ class CarlaEnv(gym.Env):
         self.max_throttle_delta = params.get('max_throttle_delta', 0.08)
         self.max_brake_delta = params.get('max_brake_delta', 0.10)
         self.max_steer_control_delta = params.get('max_steer_control_delta', 0.06)
+        self.min_ego_speed = params.get('min_ego_speed', 5.0)
+        self.anti_stall_speed = params.get('anti_stall_speed', 2.0)
+        self.min_moving_throttle = params.get('min_moving_throttle', 0.45)
+        self.anti_stall_throttle = params.get('anti_stall_throttle', 0.85)
+        self.reset_start_speed = params.get('reset_start_speed', 0.0)
         self.sensor_wait_timeout = params.get('sensor_wait_timeout', 1.0)
 
         # action and observation space
@@ -132,6 +137,7 @@ class CarlaEnv(gym.Env):
         self.current_action = np.array([0.0, 0.0])
         self.applied_action = np.array([0.0, 0.0])
         self.applied_control = np.array([0.0, 0.0, 0.0])
+        self.low_speed_steps = 0
 
         # A dict used for storing info
         self.info = {}
@@ -199,6 +205,7 @@ class CarlaEnv(gym.Env):
                 self.current_action = np.array([0.0, 0.0])
                 self.applied_action = np.array([0.0, 0.0])
                 self.applied_control = np.array([0.0, 0.0, 0.0])
+                self.low_speed_steps = 0
 
                 self.time_step = 0
                 # Traffic Manager
@@ -363,6 +370,7 @@ class CarlaEnv(gym.Env):
                 self.isOutOfLane = False
                 self.isOutOfRoute = False
                 self.isSpecialSpeed = False
+                self._set_ego_forward_speed(self.reset_start_speed)
                 
                 #self._collect_data()
                 for _ in range(max(3, self.physics_ticks_per_step)):
@@ -468,6 +476,17 @@ class CarlaEnv(gym.Env):
             carla.Location(z=50),
             carla.Rotation(yaw=180,pitch=-90)))
 
+    def _set_ego_forward_speed(self, speed):
+        if self.ego is None or speed <= 0:
+            return
+        yaw = np.deg2rad(self.ego.get_transform().rotation.yaw)
+        velocity = carla.Vector3D(
+            x=float(speed * np.cos(yaw)),
+            y=float(speed * np.sin(yaw)),
+            z=0.0)
+        self.ego.set_target_velocity(velocity)
+        self.applied_control[0] = max(self.applied_control[0], self.min_moving_throttle)
+
     def _try_spawn_ego_vehicle_at(self, transform):
         """
         Try to spawn the ego vehicle at specific transform.
@@ -510,16 +529,39 @@ class CarlaEnv(gym.Env):
             throttle = 0.0
             brake = 0.0
 
+        speed = get_speed(self.ego) / 3.6
+        blocked = bool(getattr(self, 'front_vehicle', False))
+        if speed < self.anti_stall_speed:
+            self.low_speed_steps += 1
+        else:
+            self.low_speed_steps = 0
+
         target_control = np.array([throttle, brake, steer], dtype=np.float32)
+        force_drive = False
+        if not blocked:
+            if speed < self.anti_stall_speed or self.low_speed_steps >= 2:
+                target_control[0] = max(target_control[0], self.anti_stall_throttle)
+                target_control[1] = 0.0
+                force_drive = True
+            elif speed < self.min_ego_speed:
+                target_control[0] = max(target_control[0], self.min_moving_throttle)
+                target_control[1] = 0.0
+                force_drive = True
         if target_control[1] > 0 and self.applied_control[0] > 0.02:
             target_control[1] = 0.0
         if target_control[0] > 0 and self.applied_control[1] > 0.02:
-            target_control[0] = 0.0
+            if force_drive:
+                self.applied_control[1] = 0.0
+            else:
+                target_control[0] = 0.0
 
         max_delta = np.array([
             self.max_throttle_delta,
             self.max_brake_delta,
             self.max_steer_control_delta], dtype=np.float32)
+        if force_drive:
+            max_delta[0] = max(max_delta[0], self.anti_stall_throttle)
+            max_delta[1] = max(max_delta[1], self.max_brake)
         self.applied_control = self.applied_control + np.clip(
             target_control - self.applied_control, -max_delta, max_delta)
         throttle, brake, steer = self.applied_control
@@ -554,7 +596,11 @@ class CarlaEnv(gym.Env):
         vehicle = self.world.try_spawn_actor(blueprint, transform)
         if vehicle is not None:
             vehicle.set_autopilot(True,self.traffic_manager.get_port())
-            self.traffic_manager.ignore_lights_percentage(vehicle, 80)
+            self.traffic_manager.ignore_lights_percentage(vehicle, 100)
+            if hasattr(self.traffic_manager, 'ignore_signs_percentage'):
+                self.traffic_manager.ignore_signs_percentage(vehicle, 100)
+            if hasattr(self.traffic_manager, 'distance_to_leading_vehicle'):
+                self.traffic_manager.distance_to_leading_vehicle(vehicle, float(self.tm_distance))
             if self.tm_disable_auto_lane_change:
                 self.traffic_manager.auto_lane_change(vehicle, False)
             self.traffic_manager.vehicle_percentage_speed_difference(vehicle, float(self.tm_speed_difference))

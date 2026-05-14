@@ -642,7 +642,7 @@ class SafetyCriticSlacAlgorithm:
         self.record_interval = record_interval
         self.random_action = np.zeros(action_shape, dtype=np.float32)
         if len(self.random_action) > 0:
-            self.random_action[0] = 0.35
+            self.random_action[0] = 0.65
 
         self.epoch_costreturns = []
         self.epoch_rewardreturns = []
@@ -981,7 +981,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.record_interval = record_interval
         self.random_action = np.zeros(action_shape, dtype=np.float32)
         if len(self.random_action) > 0:
-            self.random_action[0] = 0.35
+            self.random_action[0] = 0.65
 
         self.epoch_costreturns = []
         self.epoch_rewardreturns = []
@@ -998,17 +998,19 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
     def _reset_random_action(self):
         self.random_action = np.zeros(self.action_shape, dtype=np.float32)
         if len(self.random_action) > 0:
-            self.random_action[0] = 0.35
+            self.random_action[0] = 0.65
 
     def _sample_smooth_random_action(self, env):
         bias = np.zeros(self.action_shape, dtype=np.float32)
         if len(bias) > 0:
-            bias[0] = 0.35
-        noise_scale = np.full(self.action_shape, 0.18, dtype=np.float32)
+            bias[0] = 0.65
+        noise_scale = np.full(self.action_shape, 0.10, dtype=np.float32)
         if len(noise_scale) > 0:
-            noise_scale[0] = 0.22
+            noise_scale[0] = 0.08
         noise = np.random.normal(loc=0.0, scale=noise_scale).astype(np.float32)
-        self.random_action = 0.88 * self.random_action + 0.12 * bias + noise
+        self.random_action = 0.92 * self.random_action + 0.08 * bias + noise
+        if len(self.random_action) > 0:
+            self.random_action[0] = max(self.random_action[0], 0.25)
         return np.clip(self.random_action, env.action_space.low, env.action_space.high)
     
     def preprocess(self, ob):
