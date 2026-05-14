@@ -1015,6 +1015,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
 
     def _sample_collection_action(self, env):
         route_guided = getattr(env, "sample_route_guided_action", None)
+        if route_guided is None:
+            route_guided = getattr(env, "route_guided_action", None)
         if getattr(env, "route_guided_collection", False) and route_guided is not None:
             action = route_guided()
             if action is not None:

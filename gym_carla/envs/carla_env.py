@@ -77,6 +77,7 @@ class CarlaEnv(gym.Env):
         self.route_guided_lookahead = max(0, int(params.get('route_guided_lookahead', 5)))
         self.route_guided_replan_interval = max(1, int(params.get('route_guided_replan_interval', 1)))
         self.route_guided_replan_distance = max(0.0, float(params.get('route_guided_replan_distance', 0.25)))
+        self.route_guided_strict_control = bool(params.get('route_guided_strict_control', True))
         self.draw_global_route_blue_line = bool(params.get('draw_global_route_blue_line', True))
         self.global_route_blue_line_life_time = max(0.05, float(params.get('global_route_blue_line_life_time', 1.0)))
         self.global_route_blue_line_thickness = max(0.01, float(params.get('global_route_blue_line_thickness', 0.15)))
@@ -151,6 +152,7 @@ class CarlaEnv(gym.Env):
         self.applied_action = np.array([0.0, 0.0])
         self.applied_control = np.array([0.0, 0.0, 0.0])
         self.low_speed_steps = 0
+        self._route_guided_control_pending = None
 
         # A dict used for storing info
         self.info = {}
@@ -221,6 +223,7 @@ class CarlaEnv(gym.Env):
                 self.applied_action = np.array([0.0, 0.0])
                 self.applied_control = np.array([0.0, 0.0, 0.0])
                 self.low_speed_steps = 0
+                self._route_guided_control_pending = None
 
                 self.time_step = 0
                 # Traffic Manager
@@ -374,7 +377,10 @@ class CarlaEnv(gym.Env):
                 for _ in range(max(3, self.physics_ticks_per_step)):
                     if self.route_guided_collection:
                         warmup_action = self.route_guided_action()
-                        if warmup_action is not None:
+                        warmup_control = self._consume_route_guided_control(warmup_action)
+                        if warmup_control is not None:
+                            self.ego.apply_control(warmup_control)
+                        elif warmup_action is not None:
                             self.ego.apply_control(self._action_to_control(warmup_action))
                     else:
                         self._set_ego_forward_speed(self.reset_start_speed)
@@ -695,6 +701,30 @@ class CarlaEnv(gym.Env):
         action = np.array([accel, float(control.steer)], dtype=np.float32)
         return np.clip(action, self.action_space.low, self.action_space.high)
 
+    def _consume_route_guided_control(self, action):
+        control = self._route_guided_control_pending
+        self._route_guided_control_pending = None
+        if not self.route_guided_strict_control or control is None:
+            return None
+
+        if action is None:
+            action = self._control_to_action(control)
+        current_action = np.clip(np.asarray(action, dtype=np.float32), self.action_space.low, self.action_space.high)
+        self.applied_action = current_action.copy()
+        self.current_action = current_action.copy()
+        self.applied_control = np.array(
+            [float(control.throttle), float(control.brake), float(control.steer)],
+            dtype=np.float32)
+        return control
+
+    def _step_control_from_action(self, action):
+        route_control = self._consume_route_guided_control(action)
+        if route_control is not None:
+            return self.current_action.copy(), route_control
+
+        current_action = self._smooth_action(action)
+        return current_action, self._action_to_control(current_action)
+
     def _route_guided_target_waypoint(self):
         if not self.local_waypoints:
             return None
@@ -712,6 +742,12 @@ class CarlaEnv(gym.Env):
         if getattr(self, 'front_vehicle', False):
             control.throttle = 0.0
             control.brake = max(float(control.brake), float(self.max_brake))
+        control.throttle = float(np.clip(control.throttle, 0.0, 1.0))
+        control.brake = float(np.clip(control.brake, 0.0, self.max_brake))
+        control.steer = float(np.clip(
+            control.steer,
+            float(self.action_space.low[1]),
+            float(self.action_space.high[1])))
         return control
 
     def route_guided_action(self):
@@ -719,8 +755,16 @@ class CarlaEnv(gym.Env):
         self._draw_global_route_blue_line()
         control = self._route_guided_control()
         if control is None:
+            self._route_guided_control_pending = None
             return None
+        if self.route_guided_strict_control:
+            self._route_guided_control_pending = control
+        else:
+            self._route_guided_control_pending = None
         return self._control_to_action(control)
+
+    def sample_route_guided_action(self):
+        return self.route_guided_action()
 
     def _wait_for_sensor_frame(self, frame):
         sensor_managers = [
@@ -827,9 +871,8 @@ class CarlaEnv(gym.Env):
             #==================================================================#
             
             self.last_action = self.current_action
-            current_action = self._smooth_action(action)
+            current_action, act = self._step_control_from_action(action)
             self.current_action = current_action
-            act = self._action_to_control(current_action)
             #==================================================================#
 
             for substep in range(self.physics_ticks_per_step):

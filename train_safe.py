@@ -60,6 +60,9 @@ USER_CHECKPOINT_KEEP = 5
 # 是否在 CARLA 主界面画出 ego 当前点到终点的实时全局规划蓝线。
 USER_DRAW_GLOBAL_ROUTE_BLUE_LINE = True
 
+# 环境采集阶段是否严格直接执行全局路线 PID 控制，避免再次动作平滑导致转向滞后。
+USER_ROUTE_GUIDED_STRICT_CONTROL = True
+
 # 蓝线保留时间：每次采集动作都会重画；时间太短会闪烁，太长会残留旧路线。
 USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME = 1.0
 
@@ -130,6 +133,7 @@ params = {
     "route_guided_lookahead": 5,
     "route_guided_replan_interval": 1,
     "route_guided_replan_distance": 0.25,
+    "route_guided_strict_control": USER_ROUTE_GUIDED_STRICT_CONTROL,
     "draw_global_route_blue_line": USER_DRAW_GLOBAL_ROUTE_BLUE_LINE,
     "global_route_blue_line_life_time": USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME,
     "global_route_blue_line_thickness": USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS,
@@ -245,6 +249,7 @@ def _make_env_params(args, scenario):
     env_params["route_guided_lookahead"] = args.route_guided_lookahead
     env_params["route_guided_replan_interval"] = args.route_guided_replan_interval
     env_params["route_guided_replan_distance"] = args.route_guided_replan_distance
+    env_params["route_guided_strict_control"] = args.route_guided_strict_control
     env_params["draw_global_route_blue_line"] = args.draw_global_route_blue_line
     env_params["global_route_blue_line_life_time"] = args.global_route_blue_line_life_time
     env_params["global_route_blue_line_thickness"] = args.global_route_blue_line_thickness
@@ -654,6 +659,12 @@ if __name__ == "__main__":
         type=float,
         default=params["route_guided_replan_distance"],
         help="Minimum ego movement in meters before refreshing the current-position route",
+    )
+    parser.add_argument(
+        "--route-guided-strict-control",
+        action=argparse.BooleanOptionalAction,
+        default=params["route_guided_strict_control"],
+        help="Apply route-guided PID control directly during initial environment collection",
     )
     parser.add_argument(
         "--draw-global-route-blue-line",
