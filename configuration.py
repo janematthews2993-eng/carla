@@ -3,7 +3,7 @@
 def get_default_config():
     cfg = {
             "domain_name": "Carla",
-            "task_name": "Birdeye",
+            "task_name": "Sensors",
             "action_repeat": 4,
             "image_size": 64,
             "image_noise": 0.4, 
@@ -22,9 +22,9 @@ def get_default_config():
             "start_alpha": 4e-3, 
             "start_lagrange": 0.02,
             "budget":75, 
-            "num_steps": 2e6,
-            "initial_learning_steps": 3 * 10 ** 4,
-            "initial_collection_steps": 3 * 10 ** 4,
+            "num_steps": 300000,
+            "initial_learning_steps": 10000,
+            "initial_collection_steps": 5000,
             "collect_with_policy": False,
             "eval_interval": 25 * 10 ** 3,
             "record_interval": 10**3,

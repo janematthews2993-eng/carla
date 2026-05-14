@@ -16,7 +16,7 @@ import json
 from configuration import get_default_config
 
 params = {
-    'number_of_vehicles': 100,# number of surounding vehicles
+    'number_of_vehicles': 50,# number of surounding vehicles
     'number_of_walkers': 0,# number of surounding walkers
     'town': 'Town03', # which town to simulate
     'dt': 0.1, # time interval between two frames
@@ -234,17 +234,18 @@ def main(args):
             _run_scenario(args, scenario, device)
 
 if __name__ == "__main__":
+    default_config = get_default_config()
     parser = argparse.ArgumentParser()
-    parser.add_argument("--domain_name", type=str, default="Carla", help="Name of the domain")
-    parser.add_argument("--task_name", type=str, default="Sensors", help="Name of the task")
-    parser.add_argument("--initial_collection_steps", type=int, default=5 * 10 **4, help="Number of initial collection steps")#4
-    parser.add_argument("--initial_learning_steps", type=int, default=1 * 10 ** 4, help="Number of initial learning steps")#4
-    parser.add_argument("--num_steps", type=int, default=3 * 10 ** 5, help="Number of training steps")
-    parser.add_argument("--eval_interval", type=int, default=25 * 10 ** 3, help="Evaluate interval steps")#3
-    parser.add_argument("--record_interval", type=int, default=1 * 10 ** 3, help="Record interval steps")#3
-    parser.add_argument("--num_eval_episodes", type=int, default= 3, help="Number of evaluate episodes")
-    parser.add_argument("--seed", type=int, default=0, help="Random seed")
-    parser.add_argument("--buffer_size", type=int, default=get_default_config()["buffer_size"], help="Replay buffer size")
+    parser.add_argument("--domain_name", type=str, default=default_config["domain_name"], help="Name of the domain")
+    parser.add_argument("--task_name", type=str, default=default_config["task_name"], help="Name of the task")
+    parser.add_argument("--initial_collection_steps", type=int, default=default_config["initial_collection_steps"], help="Number of initial collection steps")
+    parser.add_argument("--initial_learning_steps", type=int, default=default_config["initial_learning_steps"], help="Number of initial learning steps")
+    parser.add_argument("--num_steps", type=int, default=default_config["num_steps"], help="Number of training steps")
+    parser.add_argument("--eval_interval", type=int, default=default_config["eval_interval"], help="Evaluate interval steps")
+    parser.add_argument("--record_interval", type=int, default=default_config["record_interval"], help="Record interval steps")
+    parser.add_argument("--num_eval_episodes", type=int, default=default_config["num_eval_episodes"], help="Number of evaluate episodes")
+    parser.add_argument("--seed", type=int, default=default_config["seed"], help="Random seed")
+    parser.add_argument("--buffer_size", type=int, default=default_config["buffer_size"], help="Replay buffer size")
     parser.add_argument("--cuda", action=argparse.BooleanOptionalAction, default=True, help="Require CUDA GPU; CPU fallback is disabled")
     parser.add_argument("--play", action="store_true", help="Load a model and evaluate instead of training")
     parser.add_argument("--play_episodes", type=int, default=50, help="Number of evaluation episodes for --play")

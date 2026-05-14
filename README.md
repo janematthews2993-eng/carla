@@ -46,13 +46,15 @@ Equivalent manual command:
 
 Single scenarios use `--scenario roundabout`, `--scenario merge`, or `--scenario intersection`. Each scenario automatically selects the matching route and pretrained directory under `models/`.
 
-## Train
+## Train Roundabout From Scratch
 
 ```bash
+cd /home/li/桌面/safe-e2e-driving-main
+source /home/li/桌面/safe_e2e_env/bin/activate
 ./scripts/train_safe.sh
 ```
 
-`train_safe.py` and `train_comparison.py` default to real training. Use `--play` only for model evaluation.
+This runs the paper-style roundabout training flow from scratch: random sensor-data collection, latent model warm-up, then joint latent/policy/reward-critic/safety-critic training. Do not pass `--play` when training.
 
 Useful overrides:
 
