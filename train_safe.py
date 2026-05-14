@@ -4,6 +4,9 @@ from datetime import datetime
 
 os.environ.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
+_CPU_THREADS = str(os.cpu_count() or 1)
+for _THREAD_ENV in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
+    os.environ.setdefault(_THREAD_ENV, _CPU_THREADS)
 
 import torch
 
@@ -60,6 +63,7 @@ params = {
     'reset_start_speed': 3.0,
     'physics_ticks_per_step': 5,
     'sensor_wait_timeout': 1.0,
+    'route_guided_collection': True,
     
     # NOTE Task1:Roundabout
     'start': ROUNDABOUT_START.copy(),# start waypoint
@@ -165,6 +169,7 @@ def _make_env_params(args, scenario):
     env_params["reset_start_speed"] = args.reset_start_speed
     env_params["physics_ticks_per_step"] = args.physics_ticks_per_step
     env_params["sensor_wait_timeout"] = args.sensor_wait_timeout
+    env_params["route_guided_collection"] = args.route_guided_collection
     return env_params
 
 
@@ -277,7 +282,7 @@ def main(args):
         render_offscreen = False
     carla_quality_level = args.carla_quality_level
     if carla_quality_level is None:
-        carla_quality_level = "Epic"
+        carla_quality_level = "Low"
 
     with managed_carla_server(
         carla_root=args.carla_root,
@@ -335,6 +340,7 @@ if __name__ == "__main__":
     parser.add_argument("--reset-start-speed", type=float, default=params["reset_start_speed"], help="Initial forward speed in m/s applied after reset to avoid spawn-time standstill")
     parser.add_argument("--physics-ticks-per-step", type=int, default=params["physics_ticks_per_step"], help="CARLA physics ticks per environment step")
     parser.add_argument("--sensor-wait-timeout", type=float, default=params["sensor_wait_timeout"], help="Seconds to wait for current-frame camera/LiDAR data")
+    parser.add_argument("--route-guided-collection", action=argparse.BooleanOptionalAction, default=params["route_guided_collection"], help="Use the planned start-to-destination route for initial environment collection")
     parser.add_argument("--enable-display", action=argparse.BooleanOptionalAction, default=params["enable_display"], help="Enable the extra pygame sensor display window")
     parser.add_argument("--show-opencv-display", action=argparse.BooleanOptionalAction, default=False, help="Enable the extra OpenCV Playback window")
     parser.add_argument("--carla-root", type=str, default=str(DEFAULT_CARLA_ROOT), help="CARLA 0.9.16 root")

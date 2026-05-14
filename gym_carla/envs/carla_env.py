@@ -73,6 +73,7 @@ class CarlaEnv(gym.Env):
         self.anti_stall_throttle = params.get('anti_stall_throttle', 0.85)
         self.reset_start_speed = params.get('reset_start_speed', 0.0)
         self.sensor_wait_timeout = params.get('sensor_wait_timeout', 1.0)
+        self.route_guided_collection = bool(params.get('route_guided_collection', True))
 
         # action and observation space
         self.action_space = spaces.Box(
@@ -315,11 +316,9 @@ class CarlaEnv(gym.Env):
                 start_transform = self.ego.get_transform()
     
                 self.dest_transform = vec2carla_transform(self.destination)
-                while True:
-                    self.dest = random.choice(self.vehicle_spawn_points)
-                    self.dest = self.dest_transform
-                    if start_transform.location.distance(self.dest.location) > self.distances_from_start:
-                        break
+                self.dest = self.dest_transform
+                if start_transform.location.distance(self.dest.location) <= self.distances_from_start:
+                    raise ValueError("Destination is too close to the configured start point.")
 
                 # route_planer
                 route = self.global_route_planer.trace_route(
@@ -594,6 +593,23 @@ class CarlaEnv(gym.Env):
             throttle=float(np.clip(throttle, 0, 1)),
             steer=float(np.clip(steer, -1, 1)),
             brake=float(np.clip(brake, 0, 1)))
+
+    def _control_to_action(self, control):
+        if control.brake > 0:
+            accel = -self.brake_deadband - float(control.brake) * (3.0 - self.brake_deadband)
+        else:
+            accel = float(control.throttle) * 3.0
+        action = np.array([accel, float(control.steer)], dtype=np.float32)
+        return np.clip(action, self.action_space.low, self.action_space.high)
+
+    def route_guided_action(self):
+        if not self.route_guided_collection or self.controller is None or self.target_waypoint is None:
+            return None
+        control = self.controller.run_step(self.desired_speed, self.target_waypoint)
+        if getattr(self, 'front_vehicle', False):
+            control.throttle = 0.0
+            control.brake = max(float(control.brake), float(self.max_brake))
+        return self._control_to_action(control)
 
     def _wait_for_sensor_frame(self, frame):
         sensor_managers = [

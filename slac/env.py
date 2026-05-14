@@ -25,6 +25,24 @@ class CarlaWrapper(gym.Wrapper):
         action = np.clip(action, self.low, self.high)
         return action
 
+    def _normalize_action(self, action):
+        action = np.asarray(action, dtype=np.float32)
+        action = 2.0 * (action - self.low) / (self.high - self.low) - 1.0
+        return np.clip(action, self.action_space.low, self.action_space.high)
+
+    @property
+    def route_guided_collection(self):
+        return bool(getattr(self.env, "route_guided_collection", False))
+
+    def sample_route_guided_action(self):
+        route_guided_action = getattr(self.env, "route_guided_action", None)
+        if route_guided_action is None:
+            return None
+        action = route_guided_action()
+        if action is None:
+            return None
+        return self._normalize_action(action)
+
     def step(self, action):
         action = self._action(action)
         total_reward = 0

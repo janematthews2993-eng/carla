@@ -1012,6 +1012,15 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         if len(self.random_action) > 0:
             self.random_action[0] = max(self.random_action[0], 0.25)
         return np.clip(self.random_action, env.action_space.low, env.action_space.high)
+
+    def _sample_collection_action(self, env):
+        route_guided = getattr(env, "sample_route_guided_action", None)
+        if getattr(env, "route_guided_collection", False) and route_guided is not None:
+            action = route_guided()
+            if action is not None:
+                self.random_action = np.asarray(action, dtype=np.float32)
+                return np.clip(self.random_action, env.action_space.low, env.action_space.high)
+        return self._sample_smooth_random_action(env)
     
     def preprocess(self, ob):
        
@@ -1057,7 +1066,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         t += 1
 
         if is_random:
-            action = self._sample_smooth_random_action(env)
+            action = self._sample_collection_action(env)
         else:
             action = self.explore(ob)
 

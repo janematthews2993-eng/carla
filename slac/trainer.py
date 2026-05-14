@@ -145,11 +145,13 @@ class Trainer:
         self.ob.reset_episode(state)
         self.algo.buffer.reset_episode(state)
 
-        # Collect trajectories using random policy.
-        print("# Collect trajectories using random policy.")
+        collection_policy = "policy" if self.collect_with_policy else "route-guided policy"
+        if not self.collect_with_policy and not getattr(self.env, "route_guided_collection", False):
+            collection_policy = "random policy"
+        print(f"# Collect trajectories using {collection_policy}.")
         bar = tqdm(range(1, self.initial_collection_steps + 1))
         for step in bar:
-            bar.set_description("Collect trajectories using random policy.")
+            bar.set_description(f"Collect trajectories using {collection_policy}.")
             t = self.algo.step(self.env, self.ob, t, (not self.collect_with_policy) and step <= self.initial_collection_steps, self.writer)
         
         # Update latent variable model first so that SLAC can learn well using (learned) latent dynamics.
