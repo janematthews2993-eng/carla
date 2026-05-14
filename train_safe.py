@@ -22,13 +22,16 @@ from configuration import get_default_config
 # NPC 车辆数量：环岛训练中的周围车辆数量；适当增加可提高交通密度，但过大将明显拖慢 CARLA。
 USER_NPC_VEHICLES = 30
 
-# 环境信息采集总步数：训练正式开始前，使用路线引导策略采集经验的总步数。
+# 环境信息采集阶段总步数：训练正式开始前，使用路线引导策略采集经验并写入 replay buffer。
 USER_INITIAL_COLLECTION_STEPS = 5000
+
+# 潜变量模型预训练阶段更新步数：不继续运行 CARLA，只用已采集数据训练 SLAC latent model。
+USER_INITIAL_LEARNING_STEPS = 10000
 
 # 单回合最大步数：一个 episode 最多运行多少个环境步，达到后强制结束并进入下一回合。
 USER_MAX_TIME_EPISODE = 500
 
-# 总训练步数：环境采集结束后，完整训练流程最多执行的总步数。
+# 正式强化学习训练阶段总环境步数：actor、critic、safety critic、lagrange、latent model 一起更新。
 USER_NUM_STEPS = 300000
 
 # User-editable roundabout route from Town03 spawn points.
@@ -328,7 +331,7 @@ if __name__ == "__main__":
     parser.add_argument("--domain_name", type=str, default=default_config["domain_name"], help="Name of the domain")
     parser.add_argument("--task_name", type=str, default=default_config["task_name"], help="Name of the task")
     parser.add_argument("--initial_collection_steps", type=int, default=USER_INITIAL_COLLECTION_STEPS, help="Number of initial collection steps")
-    parser.add_argument("--initial_learning_steps", type=int, default=default_config["initial_learning_steps"], help="Number of initial learning steps")
+    parser.add_argument("--initial_learning_steps", type=int, default=USER_INITIAL_LEARNING_STEPS, help="Number of initial learning steps")
     parser.add_argument("--num_steps", type=int, default=USER_NUM_STEPS, help="Number of training steps")
     parser.add_argument("--eval_interval", type=int, default=default_config["eval_interval"], help="Evaluate interval steps")
     parser.add_argument("--record_interval", type=int, default=default_config["record_interval"], help="Record interval steps")
