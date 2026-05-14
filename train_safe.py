@@ -18,6 +18,19 @@ from slac.trainer import Trainer
 import json
 from configuration import get_default_config
 
+# ========================= 用户可直接修改的核心训练配置 =========================
+# NPC 车辆数量：环岛训练中的周围车辆数量；适当增加可提高交通密度，但过大将明显拖慢 CARLA。
+USER_NPC_VEHICLES = 30
+
+# 环境信息采集总步数：训练正式开始前，使用路线引导策略采集经验的总步数。
+USER_INITIAL_COLLECTION_STEPS = 5000
+
+# 单回合最大步数：一个 episode 最多运行多少个环境步，达到后强制结束并进入下一回合。
+USER_MAX_TIME_EPISODE = 500
+
+# 总训练步数：环境采集结束后，完整训练流程最多执行的总步数。
+USER_NUM_STEPS = 300000
+
 # User-editable roundabout route from Town03 spawn points.
 # Format: [x, y, z, pitch, roll, yaw]. Keep yaw aligned with the CARLA spawn
 # point direction; setting yaw to 0 makes the ego vehicle face the wrong way.
@@ -25,7 +38,7 @@ ROUNDABOUT_START = [35.548183, -7.843905, 0.275307, 0.0, 0.0, -179.144165]  # sp
 ROUNDABOUT_DESTINATION = [-6.573557, 43.506363, 0.275307, 0.0, 0.0, 89.637466]  # spawn_points[213]
 
 params = {
-    'number_of_vehicles': 20,# number of surounding vehicles
+    'number_of_vehicles': USER_NPC_VEHICLES,# number of surounding vehicles
     'number_of_walkers': 0,# number of surounding walkers
     'town': 'Town03', # which town to simulate
     'dt': 0.1, # time interval between two frames
@@ -34,7 +47,7 @@ params = {
     'ego_vehicle_filter': 'vehicle.lincoln*', # filter for defining ego vehicle
     'port': 2000, # CARLA service's port
     'env_mode': 'train', # mode of env (collect/train/evaluate)
-    'max_time_episode': 500, # maximum timesteps per episode
+    'max_time_episode': USER_MAX_TIME_EPISODE, # maximum timesteps per episode
     'max_past_step': 1,
     'desired_speed': 20, # desired speed (m/s)
     'max_ego_spawn_times': 10, # maximum times to spawn ego vehicle
@@ -314,9 +327,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--domain_name", type=str, default=default_config["domain_name"], help="Name of the domain")
     parser.add_argument("--task_name", type=str, default=default_config["task_name"], help="Name of the task")
-    parser.add_argument("--initial_collection_steps", type=int, default=default_config["initial_collection_steps"], help="Number of initial collection steps")
+    parser.add_argument("--initial_collection_steps", type=int, default=USER_INITIAL_COLLECTION_STEPS, help="Number of initial collection steps")
     parser.add_argument("--initial_learning_steps", type=int, default=default_config["initial_learning_steps"], help="Number of initial learning steps")
-    parser.add_argument("--num_steps", type=int, default=default_config["num_steps"], help="Number of training steps")
+    parser.add_argument("--num_steps", type=int, default=USER_NUM_STEPS, help="Number of training steps")
     parser.add_argument("--eval_interval", type=int, default=default_config["eval_interval"], help="Evaluate interval steps")
     parser.add_argument("--record_interval", type=int, default=default_config["record_interval"], help="Record interval steps")
     parser.add_argument("--num_eval_episodes", type=int, default=default_config["num_eval_episodes"], help="Number of evaluate episodes")
