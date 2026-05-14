@@ -16,7 +16,7 @@ import json
 from configuration import get_default_config
 
 params = {
-    'number_of_vehicles': 50,# number of surounding vehicles
+    'number_of_vehicles': 30,# number of surounding vehicles
     'number_of_walkers': 0,# number of surounding walkers
     'town': 'Town03', # which town to simulate
     'dt': 0.1, # time interval between two frames
@@ -35,6 +35,11 @@ params = {
     'obs_range':40, # obs_range (meter)
     'd_behind': 8, # distance behind the ego vehicle (meter)
     'distances_from_start': 20, # norm distance from start to destination (m)
+    'tm_distance': 4.0,
+    'tm_hybrid_physics': True,
+    'tm_hybrid_radius': 70.0,
+    'tm_speed_difference': -10.0,
+    'tm_disable_auto_lane_change': True,
     
     # NOTE Task1:Roundabout
     'start': [52.1 , -4.2, 0.6, 0.0, 0.0, 178.66],# start waypoint
@@ -83,6 +88,20 @@ def _require_gpu_device(args):
     return torch.device("cuda:0")
 
 
+def _configure_training_performance(args):
+    threads = args.cpu_threads or os.cpu_count() or 1
+    torch.set_num_threads(max(1, threads))
+    try:
+        torch.set_num_interop_threads(max(1, min(4, threads)))
+    except RuntimeError:
+        pass
+    torch.backends.cudnn.benchmark = True
+    torch.backends.cuda.matmul.allow_tf32 = True
+    torch.backends.cudnn.allow_tf32 = True
+    torch.set_float32_matmul_precision("high")
+    print(f"Training performance: cpu_threads={torch.get_num_threads()}, cudnn_benchmark=True, matmul_precision=high")
+
+
 def _scenario_names(args):
     if args.scenario == "all":
         if not args.play:
@@ -105,6 +124,12 @@ def _make_env_params(args, scenario):
     env_params["town"] = args.town
     env_params["enable_display"] = args.enable_display
     env_params["env_mode"] = "evaluate" if args.play else "train"
+    env_params["number_of_vehicles"] = args.num_vehicles
+    env_params["tm_distance"] = args.tm_distance
+    env_params["tm_hybrid_physics"] = args.tm_hybrid_physics
+    env_params["tm_hybrid_radius"] = args.tm_hybrid_radius
+    env_params["tm_speed_difference"] = params["tm_speed_difference"]
+    env_params["tm_disable_auto_lane_change"] = params["tm_disable_auto_lane_change"]
     return env_params
 
 
@@ -209,6 +234,7 @@ def _run_scenario(args, scenario, device):
 
 def main(args):
     scenarios = _scenario_names(args)
+    _configure_training_performance(args)
     device = _require_gpu_device(args)
     render_offscreen = args.carla_render_offscreen
     if render_offscreen is None:
@@ -246,6 +272,7 @@ if __name__ == "__main__":
     parser.add_argument("--num_eval_episodes", type=int, default=default_config["num_eval_episodes"], help="Number of evaluate episodes")
     parser.add_argument("--seed", type=int, default=default_config["seed"], help="Random seed")
     parser.add_argument("--buffer_size", type=int, default=default_config["buffer_size"], help="Replay buffer size")
+    parser.add_argument("--cpu-threads", type=int, default=None, help="CPU worker threads for PyTorch; default uses os.cpu_count()")
     parser.add_argument("--cuda", action=argparse.BooleanOptionalAction, default=True, help="Require CUDA GPU; CPU fallback is disabled")
     parser.add_argument("--play", action="store_true", help="Load a model and evaluate instead of training")
     parser.add_argument("--play_episodes", type=int, default=50, help="Number of evaluation episodes for --play")
@@ -253,6 +280,10 @@ if __name__ == "__main__":
     parser.add_argument("--model_dir", type=str, default=None, help="Override model directory for --play")
     parser.add_argument("--port", type=int, default=params["port"], help="CARLA RPC port")
     parser.add_argument("--town", type=str, default=params["town"], help="CARLA town")
+    parser.add_argument("--num-vehicles", type=int, default=params["number_of_vehicles"], help="NPC vehicles for roundabout training")
+    parser.add_argument("--tm-distance", type=float, default=params["tm_distance"], help="Traffic Manager leading-vehicle distance")
+    parser.add_argument("--tm-hybrid-physics", action=argparse.BooleanOptionalAction, default=params["tm_hybrid_physics"], help="Use CARLA Traffic Manager hybrid physics")
+    parser.add_argument("--tm-hybrid-radius", type=float, default=params["tm_hybrid_radius"], help="Traffic Manager hybrid physics radius around ego")
     parser.add_argument("--enable-display", action=argparse.BooleanOptionalAction, default=params["enable_display"], help="Enable pygame display manager")
     parser.add_argument("--carla-root", type=str, default=str(DEFAULT_CARLA_ROOT), help="CARLA 0.9.16 root")
     parser.add_argument("--auto-start-carla", action=argparse.BooleanOptionalAction, default=True, help="Start CARLA server automatically")

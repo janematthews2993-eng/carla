@@ -51,6 +51,11 @@ class CarlaEnv(gym.Env):
         self.enable_display = params['enable_display']
         self.start = params['start']
         self.destination = params['destination']
+        self.tm_distance = params.get('tm_distance', 4.0)
+        self.tm_hybrid_physics = params.get('tm_hybrid_physics', True)
+        self.tm_hybrid_radius = params.get('tm_hybrid_radius', 70.0)
+        self.tm_speed_difference = params.get('tm_speed_difference', -10.0)
+        self.tm_disable_auto_lane_change = params.get('tm_disable_auto_lane_change', True)
 
         # action and observation space
         self.action_space = spaces.Box(
@@ -173,9 +178,6 @@ class CarlaEnv(gym.Env):
                 self.camera_right = None
                 self.lidar = None
 
-                # Disable sync mode
-                self._set_synchronous_mode(False)
-
                 # Action info update
                 self.last_action = np.array([0.0, 0.0])
                 self.current_action = np.array([0.0, 0.0])
@@ -197,7 +199,7 @@ class CarlaEnv(gym.Env):
                     else:
                         print("Spawn vehicle Again!")
                         ego_spawn_times += 1
-                        time.sleep(1)
+                        time.sleep(0.1)
 
                 # Spawn surrounding vehicles
                 random.shuffle(self.vehicle_spawn_points)
@@ -345,7 +347,7 @@ class CarlaEnv(gym.Env):
                 self.isSpecialSpeed = False
                 
                 #self._collect_data()
-                # self.world.tick()
+                self.world.tick()
                 # local birdeye render first in order to have bev data
                 
                 self.local_birdeye_render.render()
@@ -379,8 +381,8 @@ class CarlaEnv(gym.Env):
                 # self.world.set_weather(carla.WeatherParameters.ClearNoon)
                 break
             except Exception:
-                print("Fail to connect to carla-server...sleeping for 2")
-                time.sleep(2)
+                print("Fail to connect to carla-server...sleeping for 0.5")
+                time.sleep(0.5)
         print("=====Connecting sucess !!=====")
     
     def _set_traffic_manager(self):
@@ -388,9 +390,16 @@ class CarlaEnv(gym.Env):
         Set up traffic manager.
         """
         self.traffic_manager.set_synchronous_mode(True)
-        self.traffic_manager.set_global_distance_to_leading_vehicle(2.0)
+        self.traffic_manager.set_global_distance_to_leading_vehicle(float(self.tm_distance))
         self.traffic_manager.set_respawn_dormant_vehicles(True)
         self.traffic_manager.set_random_device_seed(0)
+        self.traffic_manager.global_percentage_speed_difference(float(self.tm_speed_difference))
+        self.traffic_manager.set_hybrid_physics_mode(bool(self.tm_hybrid_physics))
+        if self.tm_hybrid_physics:
+            if hasattr(self.traffic_manager, 'set_hybrid_physics_radius'):
+                self.traffic_manager.set_hybrid_physics_radius(float(self.tm_hybrid_radius))
+            elif hasattr(self.traffic_manager, 'set_hybrid_mode_radius'):
+                self.traffic_manager.set_hybrid_mode_radius(float(self.tm_hybrid_radius))
 
     def _create_vehicle_bluepprint(self,
                                    actor_filter,
@@ -423,6 +432,8 @@ class CarlaEnv(gym.Env):
         """
         Set whether to use the synchronous mode.
         """
+        if self.settings.synchronous_mode == synchronous:
+            return
         self.settings.synchronous_mode = synchronous
         self.world.apply_settings(self.settings)
     
@@ -469,6 +480,9 @@ class CarlaEnv(gym.Env):
         if vehicle is not None:
             vehicle.set_autopilot(True,self.traffic_manager.get_port())
             self.traffic_manager.ignore_lights_percentage(vehicle, 80)
+            if self.tm_disable_auto_lane_change:
+                self.traffic_manager.auto_lane_change(vehicle, False)
+            self.traffic_manager.vehicle_percentage_speed_difference(vehicle, float(self.tm_speed_difference))
             self.vehicle_list.append(vehicle)
             return True
         return False
@@ -579,7 +593,7 @@ class CarlaEnv(gym.Env):
             return (obs, current_reward, isDone, False, copy.deepcopy(self.info))
         except:
             print('Env step() error')
-            time.sleep(2)
+            time.sleep(0.1)
             return (self._get_obs(), 0.0, True, True, copy.deepcopy(self.info))
     
     def _get_obs(self):

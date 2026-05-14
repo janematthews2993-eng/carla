@@ -183,8 +183,9 @@ class Trainer:
                 self.algo.epoch_costreturns = [0]
                 self.algo.epoch_rewardreturns = [0]
 
-        # Wait for logging to be finished.
-        sleep(10)
+        # Wait briefly for logging to be finished.
+        self.writer.flush()
+        sleep(1)
     
     def debug_save_obs(self, state, name, step=0):
         self.writer.add_image(f"observation_{name}", state.astype(np.uint8), global_step=step)
