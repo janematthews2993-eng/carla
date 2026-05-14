@@ -14,9 +14,11 @@ from slac.trainer import Trainer
 import json
 from configuration import get_default_config
 
-# User-editable roundabout route: [x, y, z, pitch, roll, yaw].
-ROUNDABOUT_START = [35.548183, -7.843905, 0.6, 0.0, 0.0, 0.0]
-ROUNDABOUT_DESTINATION = [-6.573557, 43.506363, 0.6, 0.0, 0.0, 0.0]
+# User-editable roundabout route from Town03 spawn points.
+# Format: [x, y, z, pitch, roll, yaw]. Keep yaw aligned with the CARLA spawn
+# point direction; setting yaw to 0 makes the ego vehicle face the wrong way.
+ROUNDABOUT_START = [35.548183, -7.843905, 0.275307, 0.0, 0.0, -179.144165]  # spawn_points[247]
+ROUNDABOUT_DESTINATION = [-6.573557, 43.506363, 0.275307, 0.0, 0.0, 89.637466]  # spawn_points[213]
 
 params = {
     'number_of_vehicles': 20,# number of surounding vehicles
