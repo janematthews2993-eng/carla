@@ -287,7 +287,7 @@ def main(args):
         render_offscreen = False
     carla_quality_level = args.carla_quality_level
     if carla_quality_level is None:
-        carla_quality_level = "Low"
+        carla_quality_level = "Epic"
 
     with managed_carla_server(
         carla_root=args.carla_root,

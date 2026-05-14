@@ -111,6 +111,8 @@ class CarlaEnv(gym.Env):
         self.local_route_planer = None
         self.global_route_planer = GlobalRoutePlanner(
             self.map, sampling_resolution=1.0)
+        self._route_cache_key = None
+        self._route_cache = None
             
         # Controller
         self.controller = None
@@ -323,8 +325,7 @@ class CarlaEnv(gym.Env):
                     raise ValueError("Destination is too close to the configured start point.")
 
                 # route_planer
-                route = self.global_route_planer.trace_route(
-                    start_transform.location, self.dest.location)
+                route = self._trace_route(start_transform.location, self.dest.location)
                 
                 self.global_waypoints = []
                 self.path = []
@@ -364,9 +365,6 @@ class CarlaEnv(gym.Env):
                 self.time_step = 1
                 self.reset_step += 1
 
-                # Enable sync mode
-                self._set_synchronous_mode(True)
-                
                 self.isCollided = False
                 self.isTimeOut = False
                 self.isSuccess = False
@@ -517,6 +515,17 @@ class CarlaEnv(gym.Env):
         self.ego.set_target_velocity(velocity)
         self.applied_control[0] = max(self.applied_control[0], self.min_moving_throttle)
 
+    def _trace_route(self, start_location, dest_location):
+        key = (
+            round(start_location.x, 3),
+            round(start_location.y, 3),
+            round(dest_location.x, 3),
+            round(dest_location.y, 3))
+        if self._route_cache_key != key or self._route_cache is None:
+            self._route_cache = self.global_route_planer.trace_route(start_location, dest_location)
+            self._route_cache_key = key
+        return self._route_cache
+
     def _try_spawn_ego_vehicle_at(self, transform):
         """
         Try to spawn the ego vehicle at specific transform.
@@ -643,11 +652,13 @@ class CarlaEnv(gym.Env):
             getattr(self, "camera_right", None),
             getattr(self, "lidar", None),
         ]
-        all_ready = True
-        for sensor_manager in sensor_managers:
-            if sensor_manager is not None:
-                all_ready = sensor_manager.wait_for_frame(frame, self.sensor_wait_timeout) and all_ready
-        return all_ready
+        sensor_managers = [sensor_manager for sensor_manager in sensor_managers if sensor_manager is not None]
+        deadline = time.monotonic() + self.sensor_wait_timeout
+        while time.monotonic() < deadline:
+            if all(sensor_manager.frame is not None and sensor_manager.frame >= frame for sensor_manager in sensor_managers):
+                return True
+            time.sleep(0.001)
+        return all(sensor_manager.frame is not None and sensor_manager.frame >= frame for sensor_manager in sensor_managers)
     
     def _try_spawn_random_vehicle_at(self, transform, number_of_wheels=[4]):
         """

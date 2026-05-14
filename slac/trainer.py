@@ -115,7 +115,7 @@ class Trainer:
         self.csv_path = os.path.join(log_dir, "log.csv")
         self.log_dir = log_dir
         self.summary_dir = os.path.join(log_dir, "summary")
-        self.writer = SummaryWriter(log_dir=self.summary_dir, flush_secs=10)
+        self.writer = SummaryWriter(log_dir=self.summary_dir, flush_secs=60)
         self.model_dir = os.path.join(log_dir, "model")
         if not os.path.exists(self.model_dir):
             os.makedirs(self.model_dir)
@@ -149,16 +149,14 @@ class Trainer:
         if not self.collect_with_policy and not getattr(self.env, "route_guided_collection", False):
             collection_policy = "random policy"
         print(f"# Collect trajectories using {collection_policy}.")
-        bar = tqdm(range(1, self.initial_collection_steps + 1))
+        bar = tqdm(range(1, self.initial_collection_steps + 1), desc=f"Collect trajectories using {collection_policy}.")
         for step in bar:
-            bar.set_description(f"Collect trajectories using {collection_policy}.")
             t = self.algo.step(self.env, self.ob, t, (not self.collect_with_policy) and step <= self.initial_collection_steps, self.writer)
         
         # Update latent variable model first so that SLAC can learn well using (learned) latent dynamics.
         print("# Updating latent variable model.")
-        bar = tqdm(range(self.initial_learning_steps))
+        bar = tqdm(range(self.initial_learning_steps), desc="Updating latent variable model.")
         for _ in bar:
-            bar.set_description("Updating latent variable model.")
             self.algo.update_latent(self.writer)
        
         # Iterate collection, update and evaluation.

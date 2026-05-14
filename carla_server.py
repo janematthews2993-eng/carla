@@ -12,6 +12,7 @@ DEFAULT_CARLA_ROOT = Path("/home/li/桌面/CARLA_0.9.16")
 DEFAULT_HOST = "127.0.0.1"
 EXPECTED_CARLA_VERSION = "0.9.16"
 NVIDIA_VULKAN_ICD = Path("/usr/share/vulkan/icd.d/nvidia_icd.json")
+CARLA_READY_POLL_SECONDS = 0.5
 
 
 def _port_is_open(host, port):
@@ -72,7 +73,7 @@ def wait_for_carla(host=DEFAULT_HOST, port=2000, timeout=180, town=None):
             return version
         except Exception as exc:
             last_error = exc
-            time.sleep(2.0)
+            time.sleep(CARLA_READY_POLL_SECONDS)
     raise TimeoutError(f"CARLA did not become ready on {host}:{port}: {last_error}")
 
 
@@ -107,7 +108,7 @@ def wait_for_carla_process(host=DEFAULT_HOST, port=2000, timeout=180, town=None,
             return version
         except Exception as exc:
             last_error = exc
-            time.sleep(2.0)
+            time.sleep(CARLA_READY_POLL_SECONDS)
     raise TimeoutError(f"CARLA did not become ready on {host}:{port}: {last_error}")
 
 
@@ -158,8 +159,8 @@ def start_carla_server(
         if attempt not in attempts:
             attempts.append(attempt)
 
-    if render_offscreen and quality_level == "Low":
-        add_attempt(("Epic", True))
+    if quality_level == "Low":
+        add_attempt(("Epic", render_offscreen))
     else:
         add_attempt((quality_level, render_offscreen))
     if render_offscreen:
