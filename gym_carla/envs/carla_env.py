@@ -540,14 +540,14 @@ class CarlaEnv(gym.Env):
             self.last_action = self.current_action
             current_action = np.array(action) 
             self.current_action = current_action
-            throttle , steer  = current_action
+            accel, steer = current_action
 
-            if throttle > 0:
-                throttle = np.clip(throttle /3 , 0, 1)
+            if accel > 0:
+                throttle = np.clip(accel / 3, 0, 1)
                 brake = 0
             else:
                 throttle = 0
-                brake = np.clip(-throttle /8, 0, 1)
+                brake = np.clip(-accel / 3, 0, 1)
 
             act = carla.VehicleControl(
                 throttle=float(throttle),
@@ -732,49 +732,6 @@ class CarlaEnv(gym.Env):
                 Step Reward.
         """
         
-        v = self.ego.get_velocity()
-       
-        ego_x, ego_y = get_pos(self.ego)
-        _ ,w = get_lane_dis(self.local_waypoints, ego_x, ego_y)
- 
-        # longitudinal speed
-        r_speed_lon = 0.0
-        lspeed = np.array([v.x, v.y])
-        lspeed_lon = np.dot(lspeed, w)
-        r_speed_lon = lspeed_lon
-        r_speed_lon = 0.0
-
-        # cost for collision
-        r_collision = 0.0
-        if len(self.collision_sensor.history) > 0:
-            r_collision = -100.0
-        
-        # cost for path tracking
-        ego_x, ego_y = get_pos(self.ego)
-        lat_dis ,w = get_lane_dis(self.local_waypoints, ego_x, ego_y)
-        r_out = 0.0
-        if abs(lat_dis) > self.target_waypoint.lane_width * 1.5:
-            r_out = -1.0
-        
-        # cost for velocity
-        v = self.ego.get_velocity()
-        lspeed = np.array([v.x, v.y])
-        lspeed_lon = np.dot(lspeed, w)
-
-        r_fast = 0.0
-        if lspeed_lon > self.desired_speed + 1:
-            r_fast = -10
-        
-        # cost for lateral acceleration
-        r_lat = 0.0
-        if abs(self.ego.get_control().steer) * lspeed_lon**2 > 4:
-            r_lat = -1.0
-
-        # cost for steer
-        r_steer = 0.0
-        if self.ego.get_control().steer**2 > 0.1:
-            r_steer = -self.ego.get_control().steer**2
-
         # reward for update target waypoint
         r_update = 0
         if self.update_target:
@@ -782,9 +739,7 @@ class CarlaEnv(gym.Env):
 
         r_step = -0.1 
 
-        r = 1.0 * r_update + r_step + r_collision + r_speed_lon + r_fast + r_out +  r_steer + r_lat
-
-        #r = 1.0 * r_update + r_step 
+        r = 1.0 * r_update + r_step
 
         return r
 
@@ -821,7 +776,7 @@ class CarlaEnv(gym.Env):
         lspeed_lon = np.dot(lspeed, w)
 
         cost["cost_fast"] = 0.0
-        if lspeed_lon > self.desired_speed + 1:
+        if lspeed_lon > self.desired_speed:
             cost["cost_fast"] = 10
         
         # cost for lateral acceleration
@@ -832,7 +787,7 @@ class CarlaEnv(gym.Env):
         # cost for steer
         cost["cost_steer"] = 0.0
         if self.ego.get_control().steer**2 > 0.1:
-            cost["cost_steer"] = self.ego.get_control().steer**2
+            cost["cost_steer"] = 1.0
 
         cost['cost'] = sum(v for k, v in cost.items() if k.startswith('cost_'))
 

@@ -17,6 +17,9 @@ def main():
     parser.add_argument("--port", type=int, default=2000)
     parser.add_argument("--timeout", type=int, default=180)
     parser.add_argument("--keep-carla-alive", action="store_true")
+    parser.add_argument("--enable-display", action="store_true")
+    parser.add_argument("--carla-render-offscreen", action=argparse.BooleanOptionalAction, default=True)
+    parser.add_argument("--carla-sound", action="store_true")
     args = parser.parse_args()
 
     env_params = dict(params)
@@ -25,7 +28,7 @@ def main():
             "number_of_vehicles": 0,
             "number_of_walkers": 0,
             "port": args.port,
-            "enable_display": False,
+            "enable_display": args.enable_display,
             "env_mode": "train",
             "max_time_episode": 5,
         }
@@ -37,6 +40,8 @@ def main():
         timeout=args.timeout,
         keep_alive=args.keep_carla_alive,
         town=env_params["town"],
+        render_offscreen=args.carla_render_offscreen,
+        no_sound=not args.carla_sound,
     ):
         env = make_carla("Carla-Birdeye", params=env_params, action_repeat=1, image_size=64)
         try:

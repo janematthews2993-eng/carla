@@ -1,4 +1,5 @@
 import os
+import shlex
 import signal
 import socket
 import subprocess
@@ -99,6 +100,8 @@ def start_carla_server(
     timeout=180,
     quality_level="Low",
     town=None,
+    render_offscreen=True,
+    no_sound=True,
 ):
     carla_root, launcher = _check_carla_root(carla_root)
     stream_port = port + 1
@@ -123,12 +126,16 @@ def start_carla_server(
     cmd = [
         str(launcher),
         "-preferNvidia",
-        "-RenderOffScreen",
         f"-quality-level={quality_level}",
-        "-nosound",
         f"-carla-rpc-port={port}",
         f"-carla-streaming-port={stream_port}",
     ]
+    if render_offscreen:
+        cmd.insert(2, "-RenderOffScreen")
+    if no_sound:
+        cmd.insert(3 if render_offscreen else 2, "-nosound")
+    log_file.write(f"command: {shlex.join(cmd)}\n".encode("utf-8"))
+    log_file.write(f"cwd: {carla_root}\n".encode("utf-8"))
     proc = subprocess.Popen(
         cmd,
         cwd=str(carla_root),
@@ -173,6 +180,8 @@ def managed_carla_server(
     timeout=180,
     quality_level="Low",
     town=None,
+    render_offscreen=True,
+    no_sound=True,
 ):
     proc = None
     if auto_start:
@@ -183,6 +192,8 @@ def managed_carla_server(
             timeout=timeout,
             quality_level=quality_level,
             town=town,
+            render_offscreen=render_offscreen,
+            no_sound=no_sound,
         )
     try:
         yield

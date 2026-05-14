@@ -28,7 +28,23 @@ CARLA is started automatically with:
 /home/li/桌面/CARLA_0.9.16/CarlaUE4.sh -preferNvidia -RenderOffScreen -quality-level=Low -nosound -carla-rpc-port=2000
 ```
 
-The launcher also forces the NVIDIA Vulkan ICD when available. The process is stopped when the command exits unless `--keep-carla-alive` is used.
+The launcher also forces the NVIDIA Vulkan ICD when available. The process is stopped when the command exits unless `--keep-carla-alive` is used. For visible playback, `train_safe.py --play --enable-display` starts CARLA without `-RenderOffScreen`.
+
+## Play Trained Models
+
+Run all paper scenarios without training:
+
+```bash
+./scripts/play_safe.sh --play_episodes 1
+```
+
+Equivalent manual command:
+
+```bash
+./scripts/train_safe.sh --play --scenario all --enable-display --no-carla-render-offscreen
+```
+
+Single scenarios use `--scenario roundabout`, `--scenario merge`, or `--scenario intersection`. Each scenario automatically selects the matching route and pretrained directory under `models/`.
 
 ## Train
 
@@ -42,7 +58,7 @@ Useful overrides:
 
 ```bash
 ./scripts/train_safe.sh --port 2000 --carla-root /home/li/桌面/CARLA_0.9.16
-./scripts/train_safe.sh --play --model_dir ./models/model_merge
+./scripts/train_safe.sh --play --scenario merge
 ```
 
 ## Git Rule
