@@ -4,6 +4,11 @@ import numpy as np
 import torch
 
 
+def _seeded_rng_from_numpy_state():
+    seed_state = np.random.get_state()[1].astype(np.uint32)
+    return np.random.default_rng(np.random.SeedSequence(seed_state))
+
+
 class LazyFrames:
     """
     Stacked frames which never allocate memory to the same frame.
@@ -105,11 +110,11 @@ class ReplayBuffer:
         self.done_ = torch.empty(buffer_size, num_sequences, 1, device=device)
         # Buffer to store a sequence of trajectories.
         self.buff = SequenceBuffer(num_sequences=num_sequences)
-        self.rng = np.random.default_rng()
+        self.rng = None
 
     def _sample_indices(self, batch_size):
-        if not hasattr(self, "rng"):
-            self.rng = np.random.default_rng()
+        if not hasattr(self, "rng") or self.rng is None:
+            self.rng = _seeded_rng_from_numpy_state()
         return self.rng.integers(low=0, high=self._n, size=batch_size)
 
     def reset_episode(self, state):
@@ -274,11 +279,11 @@ class CostReplayBuffer:
         self.cost_ = torch.empty(buffer_size, num_sequences, 1, device=device)
         # Buffer to store a sequence of trajectories.
         self.buff = CostSequenceBuffer(num_sequences=num_sequences)
-        self.rng = np.random.default_rng()
+        self.rng = None
 
     def _sample_indices(self, batch_size):
-        if not hasattr(self, "rng"):
-            self.rng = np.random.default_rng()
+        if not hasattr(self, "rng") or self.rng is None:
+            self.rng = _seeded_rng_from_numpy_state()
         return self.rng.integers(low=0, high=self._n, size=batch_size)
 
     def reset_episode(self, state):
