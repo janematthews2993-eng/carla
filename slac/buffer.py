@@ -105,6 +105,12 @@ class ReplayBuffer:
         self.done_ = torch.empty(buffer_size, num_sequences, 1, device=device)
         # Buffer to store a sequence of trajectories.
         self.buff = SequenceBuffer(num_sequences=num_sequences)
+        self.rng = np.random.default_rng()
+
+    def _sample_indices(self, batch_size):
+        if not hasattr(self, "rng"):
+            self.rng = np.random.default_rng()
+        return self.rng.integers(low=0, high=self._n, size=batch_size)
 
     def reset_episode(self, state):
         """
@@ -142,7 +148,7 @@ class ReplayBuffer:
         """
         Sample trajectories for updating latent variable model.
         """
-        idxes = np.random.randint(low=0, high=self._n, size=batch_size)
+        idxes = self._sample_indices(batch_size)
         state_ = {}
         state_['camera'] = np.empty((batch_size, self.num_sequences + 1, *self.state_shape), dtype=np.uint8)
         state_['lidar'] = np.empty((batch_size, self.num_sequences + 1, *self.state_shape), dtype=np.uint8)
@@ -160,7 +166,7 @@ class ReplayBuffer:
         """
         Sample trajectories for updating SAC.
         """
-        idxes = np.random.randint(low=0, high=self._n, size=batch_size)
+        idxes = self._sample_indices(batch_size)
         state_ = {}
         state_['camera'] = np.empty((batch_size, self.num_sequences + 1, *self.state_shape), dtype=np.uint8)
         state_['lidar'] = np.empty((batch_size, self.num_sequences + 1, *self.state_shape), dtype=np.uint8)
@@ -268,6 +274,12 @@ class CostReplayBuffer:
         self.cost_ = torch.empty(buffer_size, num_sequences, 1, device=device)
         # Buffer to store a sequence of trajectories.
         self.buff = CostSequenceBuffer(num_sequences=num_sequences)
+        self.rng = np.random.default_rng()
+
+    def _sample_indices(self, batch_size):
+        if not hasattr(self, "rng"):
+            self.rng = np.random.default_rng()
+        return self.rng.integers(low=0, high=self._n, size=batch_size)
 
     def reset_episode(self, state):
         """
@@ -306,7 +318,7 @@ class CostReplayBuffer:
         """
         Sample trajectories for updating latent variable model.
         """
-        idxes = np.random.randint(low=0, high=self._n, size=batch_size)
+        idxes = self._sample_indices(batch_size)
         state_ = {}
         state_['camera'] = np.empty((batch_size, self.num_sequences + 1, *self.state_shape), dtype=np.uint8)
         state_['lidar'] = np.empty((batch_size, self.num_sequences + 1, *self.state_shape), dtype=np.uint8)
@@ -324,7 +336,7 @@ class CostReplayBuffer:
         """
         Sample trajectories for updating SAC.
         """
-        idxes = np.random.randint(low=0, high=self._n, size=batch_size)
+        idxes = self._sample_indices(batch_size)
         state_ = {}
         state_['camera'] = np.empty((batch_size, self.num_sequences + 1, *self.state_shape), dtype=np.uint8)
         state_['lidar'] = np.empty((batch_size, self.num_sequences + 1, *self.state_shape), dtype=np.uint8)

@@ -140,12 +140,14 @@ class Trainer:
         self.model_root_dir = os.path.join(log_dir, "models")
         self.model_dir = os.path.join(self.model_root_dir, "latest")
         self.checkpoint_dir = os.path.join(log_dir, "checkpoints")
+        self.checkpoint_archive_dir = os.path.join(self.checkpoint_dir, "archive")
         for path in (
             self.log_dir,
             self.summary_dir,
             self.results_dir,
             self.model_dir,
             self.checkpoint_dir,
+            self.checkpoint_archive_dir,
         ):
             os.makedirs(path, exist_ok=True)
         self.csv_path = os.path.join(self.results_dir, "log.csv")
@@ -192,8 +194,17 @@ class Trainer:
             raise ValueError(f"Unexpected checkpoint file: {self.checkpoint_path}")
         return checkpoint_path
 
-    def _torch_load(self):
-        path = self._trusted_checkpoint_path()
+    def _safe_checkpoint_path(self, path):
+        checkpoint_root = os.path.realpath(self.checkpoint_dir)
+        checkpoint_path = os.path.realpath(path)
+        if os.path.commonpath([checkpoint_root, checkpoint_path]) != checkpoint_root:
+            raise ValueError(f"Unexpected checkpoint path: {path}")
+        if not checkpoint_path.endswith(".pt"):
+            raise ValueError(f"Unexpected checkpoint file: {path}")
+        return checkpoint_path
+
+    def _torch_load_path(self, path):
+        path = self._safe_checkpoint_path(path)
         try:
             return torch.load(  # NOSONAR
                 path,
@@ -202,6 +213,9 @@ class Trainer:
             )
         except TypeError:
             return torch.load(path, map_location=self.algo.device)  # NOSONAR
+
+    def _torch_load(self):
+        return self._torch_load_path(self._trusted_checkpoint_path())
 
     def _atomic_torch_save(self, payload, path):
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -355,10 +369,58 @@ class Trainer:
         if torch.cuda.is_available() and cuda_states:
             torch.cuda.set_rng_state_all([state.cpu() for state in cuda_states])
 
+    def _checkpoint_replay_samples(self, payload):
+        buffer = payload.get("algo", {}).get("buffer")
+        if buffer is None:
+            return 0
+        return int(getattr(buffer, "_n", 0))
+
+    def _checkpoint_needs_replay_samples(self, payload):
+        final_train_step = self.num_steps // self.action_repeat
+        collection_step = int(payload.get("collection_step", 0))
+        latent_pretrain_step = int(payload.get("latent_pretrain_step", 0))
+        train_step = int(payload.get("train_step", self.initial_collection_steps))
+        collection_done = collection_step >= self.initial_collection_steps
+        latent_done = latent_pretrain_step >= self.initial_learning_steps
+        train_done = train_step >= final_train_step
+        return collection_done and (not latent_done or not train_done)
+
+    def _checkpoint_is_usable(self, payload):
+        if not self._checkpoint_needs_replay_samples(payload):
+            return True
+        return self._checkpoint_replay_samples(payload) > 0
+
+    def _checkpoint_archive_candidates(self):
+        candidates = [self.checkpoint_path]
+        for root, _, files in os.walk(self.checkpoint_archive_dir):
+            for name in files:
+                if name.endswith(".pt"):
+                    candidates.append(os.path.join(root, name))
+        candidates = [path for path in candidates if os.path.exists(path)]
+        candidates.sort(key=os.path.getmtime, reverse=True)
+        return candidates
+
     def _load_checkpoint_if_available(self):
-        if not self.resume_training or not os.path.exists(self.checkpoint_path):
+        if not self.resume_training:
             return None
-        payload = self._torch_load()
+        candidates = self._checkpoint_archive_candidates()
+        if not candidates:
+            return None
+        payload = None
+        for path in candidates:
+            candidate = self._torch_load_path(path)
+            if self._checkpoint_is_usable(candidate):
+                payload = candidate
+                if path != self.checkpoint_path:
+                    shutil.copy2(path, self.checkpoint_path)
+                break
+            print(
+                "Skip unusable checkpoint: "
+                f"{path} replay_samples={self._checkpoint_replay_samples(candidate)}"
+            )
+        if payload is None:
+            print("No usable checkpoint with replay samples was found; restarting collection.")
+            return None
         self._restore_algo_state(payload["algo"])
         self._restore_random_state(payload)
         self.log = payload.get("log", self.log)
@@ -382,6 +444,29 @@ class Trainer:
         for suffix in ("_complete", "_exception"):
             phase = phase.replace(suffix, "")
         return phase
+
+    def _checkpoint_archive_path(self, phase, collection_step, latent_pretrain_step, train_step):
+        progress_value = self._phase_progress_value(
+            phase,
+            collection_step,
+            latent_pretrain_step,
+            train_step,
+        )
+        filename = f"{self._phase_folder(phase)}_step_{int(progress_value):08d}.pt"
+        return os.path.join(self.checkpoint_archive_dir, filename)
+
+    def _prune_checkpoint_archives(self):
+        paths = [
+            os.path.join(self.checkpoint_archive_dir, name)
+            for name in os.listdir(self.checkpoint_archive_dir)
+            if name.endswith(".pt")
+        ]
+        paths.sort(key=os.path.getmtime)
+        for path in paths[:-self.checkpoint_keep]:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
 
     def _checkpoint_every(self, total_steps):
         if self.checkpoint_interval and self.checkpoint_interval > 0:
@@ -444,6 +529,14 @@ class Trainer:
             else None,
         }
         self._atomic_torch_save(payload, self.checkpoint_path)
+        archive_path = self._checkpoint_archive_path(
+            phase,
+            collection_step,
+            latent_pretrain_step,
+            train_step,
+        )
+        shutil.copy2(self.checkpoint_path, archive_path)
+        self._prune_checkpoint_archives()
         self.algo.save_model(self.model_dir)
 
         progress_value = self._phase_progress_value(
