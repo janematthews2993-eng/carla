@@ -515,7 +515,6 @@ class Trainer:
             total=self.initial_collection_steps,
         )
         for step in bar:
-            collection_step = step
             self._remember_progress(
                 "environment_collection",
                 collection_step,
@@ -529,6 +528,14 @@ class Trainer:
                 t,
                 (not self.collect_with_policy) and step <= self.initial_collection_steps,
                 self.writer,
+            )
+            collection_step = step
+            self._remember_progress(
+                "environment_collection",
+                collection_step,
+                latent_pretrain_step,
+                train_step,
+                t,
             )
             if self._checkpoint_due(collection_step, self.initial_collection_steps):
                 self._save_checkpoint(
@@ -564,7 +571,6 @@ class Trainer:
             total=self.initial_learning_steps,
         )
         for step in bar:
-            latent_pretrain_step = step
             self._remember_progress(
                 "latent_pretraining",
                 collection_step,
@@ -573,6 +579,14 @@ class Trainer:
                 t,
             )
             self.algo.update_latent(self.writer)
+            latent_pretrain_step = step
+            self._remember_progress(
+                "latent_pretraining",
+                collection_step,
+                latent_pretrain_step,
+                train_step,
+                t,
+            )
             if self._checkpoint_due(latent_pretrain_step, self.initial_learning_steps):
                 self._save_checkpoint(
                     "latent_pretraining",
@@ -617,7 +631,6 @@ class Trainer:
         print("# Updating latent, actor, critic, safe critic, model.")
         train_total = max(1, final_train_step * self.action_repeat)
         for step in range(train_step + 1, final_train_step + 1):
-            train_step = step
             self._remember_progress(
                 "formal_rl_training",
                 collection_step,
@@ -630,6 +643,14 @@ class Trainer:
             self.algo.update_latent(self.writer)
             self.algo.update_sac(self.writer)
 
+            train_step = step
+            self._remember_progress(
+                "formal_rl_training",
+                collection_step,
+                latent_pretrain_step,
+                train_step,
+                t,
+            )
             step_env = step * self.action_repeat
             if step_env % self.eval_interval == 0:
                 self.evaluate(step_env)
@@ -676,7 +697,7 @@ class Trainer:
             checkpoint,
             final_train_step,
         )
-        t = self._reset_training_episode()
+        t = int(checkpoint.get("episode_t", 0)) if checkpoint else 0
         self._remember_progress(
             "environment_collection",
             collection_step,
@@ -686,25 +707,43 @@ class Trainer:
         )
 
         try:
-            collection_step, t = self._run_collection_phase(
-                collection_step,
-                latent_pretrain_step,
-                train_step,
-                t,
-            )
+            if collection_step < self.initial_collection_steps:
+                t = self._reset_training_episode()
+                self._remember_progress(
+                    "environment_collection",
+                    collection_step,
+                    latent_pretrain_step,
+                    train_step,
+                    t,
+                )
+                collection_step, t = self._run_collection_phase(
+                    collection_step,
+                    latent_pretrain_step,
+                    train_step,
+                    t,
+                )
             latent_pretrain_step = self._run_latent_pretraining_phase(
                 collection_step,
                 latent_pretrain_step,
                 train_step,
                 t,
             )
-            self._run_formal_rl_phase(
-                collection_step,
-                latent_pretrain_step,
-                train_step,
-                final_train_step,
-                t,
-            )
+            if train_step < final_train_step:
+                t = self._reset_training_episode()
+                self._remember_progress(
+                    "formal_rl_training",
+                    collection_step,
+                    latent_pretrain_step,
+                    train_step,
+                    t,
+                )
+                self._run_formal_rl_phase(
+                    collection_step,
+                    latent_pretrain_step,
+                    train_step,
+                    final_train_step,
+                    t,
+                )
         except Exception:
             try:
                 self._save_emergency_checkpoint()
