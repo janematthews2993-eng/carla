@@ -29,6 +29,14 @@ from slac.trainer import Trainer, TrainerSettings
 # 适当增加可提高交通密度，但过大将明显拖慢 CARLA。
 USER_NPC_VEHICLES = 50
 
+# ego 路线引导 PID 目标速度：单位 km/h。
+# 当前控制器 VehiclePIDController 按 km/h 解释该值；提高后环境采集阶段 ego 会更快。
+USER_EGO_TARGET_SPEED_KMH = 36.0
+
+# NPC Traffic Manager 速度差百分比：负数表示超过道路限速，数值越负 NPC 越快。
+# 例如 -40 表示目标速度约为当前道路限速的 140%。
+USER_TRAFFIC_MANAGER_SPEED_DIFFERENCE = -40.0
+
 # 环境信息采集阶段总步数：
 # 训练正式开始前，使用路线引导策略采集经验并写入 replay buffer。
 USER_INITIAL_COLLECTION_STEPS = 10000
@@ -106,7 +114,7 @@ params = {
     "env_mode": "train",  # mode of env (collect/train/evaluate)
     "max_time_episode": USER_MAX_TIME_EPISODE,  # maximum timesteps per episode
     "max_past_step": 1,
-    "desired_speed": 20,  # desired speed (m/s)
+    "desired_speed": USER_EGO_TARGET_SPEED_KMH,  # ego route-guided PID target speed (km/h)
     "max_ego_spawn_times": 10,  # maximum times to spawn ego vehicle
     "spectator": True,  # spectator
     "obs_size": 256,  # obs size pixel: [256 * 3, 256 * 2]
@@ -117,7 +125,7 @@ params = {
     "tm_distance": 3.0,
     "tm_hybrid_physics": False,
     "tm_hybrid_radius": 70.0,
-    "tm_speed_difference": -20.0,
+    "tm_speed_difference": USER_TRAFFIC_MANAGER_SPEED_DIFFERENCE,
     "tm_disable_auto_lane_change": True,
     "control_smoothing_alpha": 0.55,
     "max_accel_delta": 0.9,
@@ -242,8 +250,9 @@ def _make_env_params(args, scenario):
     env_params["tm_distance"] = args.tm_distance
     env_params["tm_hybrid_physics"] = args.tm_hybrid_physics
     env_params["tm_hybrid_radius"] = args.tm_hybrid_radius
-    env_params["tm_speed_difference"] = params["tm_speed_difference"]
+    env_params["tm_speed_difference"] = args.tm_speed_difference
     env_params["tm_disable_auto_lane_change"] = params["tm_disable_auto_lane_change"]
+    env_params["desired_speed"] = args.desired_speed
     env_params["control_smoothing_alpha"] = args.control_smoothing_alpha
     env_params["max_accel_delta"] = args.max_accel_delta
     env_params["max_steer_delta"] = args.max_steer_delta
@@ -566,6 +575,18 @@ if __name__ == "__main__":
         type=float,
         default=params["tm_hybrid_radius"],
         help="Traffic Manager hybrid physics radius around ego",
+    )
+    parser.add_argument(
+        "--tm-speed-difference",
+        type=float,
+        default=params["tm_speed_difference"],
+        help="Traffic Manager speed percentage difference; negative values make NPC vehicles faster",
+    )
+    parser.add_argument(
+        "--desired-speed",
+        type=float,
+        default=params["desired_speed"],
+        help="Ego route-guided PID target speed in km/h",
     )
     parser.add_argument(
         "--control-smoothing-alpha",
