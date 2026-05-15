@@ -141,6 +141,8 @@ class Trainer:
         self.model_dir = os.path.join(self.model_root_dir, "latest")
         self.checkpoint_dir = os.path.join(log_dir, "checkpoints")
         self.checkpoint_archive_dir = os.path.join(self.checkpoint_dir, "archive")
+        self.replay_buffer_dir = os.path.join(log_dir, "replay_buffer")
+        self.replay_buffer_archive_dir = os.path.join(self.replay_buffer_dir, "archive")
         for path in (
             self.log_dir,
             self.summary_dir,
@@ -148,11 +150,14 @@ class Trainer:
             self.model_dir,
             self.checkpoint_dir,
             self.checkpoint_archive_dir,
+            self.replay_buffer_dir,
+            self.replay_buffer_archive_dir,
         ):
             os.makedirs(path, exist_ok=True)
         self.csv_path = os.path.join(self.results_dir, "log.csv")
         self.progress_path = os.path.join(self.results_dir, "progress.json")
         self.checkpoint_path = os.path.join(self.checkpoint_dir, "latest.pt")
+        self.replay_buffer_path = os.path.join(self.replay_buffer_dir, "latest.pt")
         self.writer = SummaryWriter(log_dir=self.summary_dir, flush_secs=60)
         self.algo.sample_dir = os.path.join(self.results_dir, "latent_samples")
         self._load_existing_log()
@@ -203,6 +208,15 @@ class Trainer:
             raise ValueError(f"Unexpected checkpoint file: {path}")
         return checkpoint_path
 
+    def _safe_replay_buffer_path(self, path):
+        replay_buffer_root = os.path.realpath(self.replay_buffer_dir)
+        replay_buffer_path = os.path.realpath(path)
+        if os.path.commonpath([replay_buffer_root, replay_buffer_path]) != replay_buffer_root:
+            raise ValueError(f"Unexpected replay buffer path: {path}")
+        if not replay_buffer_path.endswith(".pt"):
+            raise ValueError(f"Unexpected replay buffer file: {path}")
+        return replay_buffer_path
+
     def _torch_load_path(self, path):
         path = self._safe_checkpoint_path(path)
         try:
@@ -216,6 +230,17 @@ class Trainer:
 
     def _torch_load(self):
         return self._torch_load_path(self._trusted_checkpoint_path())
+
+    def _torch_load_replay_buffer_path(self, path):
+        path = self._safe_replay_buffer_path(path)
+        try:
+            return torch.load(  # NOSONAR
+                path,
+                map_location=self.algo.device,
+                weights_only=False,
+            )
+        except TypeError:
+            return torch.load(path, map_location=self.algo.device)  # NOSONAR
 
     def _atomic_torch_save(self, payload, path):
         os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -375,6 +400,9 @@ class Trainer:
             return 0
         return int(getattr(buffer, "_n", 0))
 
+    def _current_replay_samples(self):
+        return int(getattr(self.algo.buffer, "_n", 0))
+
     def _checkpoint_needs_replay_samples(self, payload):
         final_train_step = self.num_steps // self.action_repeat
         collection_step = int(payload.get("collection_step", 0))
@@ -388,7 +416,54 @@ class Trainer:
     def _checkpoint_is_usable(self, payload):
         if not self._checkpoint_needs_replay_samples(payload):
             return True
-        return self._checkpoint_replay_samples(payload) > 0
+        if self._checkpoint_replay_samples(payload) > 0:
+            return True
+        return self._hydrate_checkpoint_replay_buffer(payload)
+
+    def _replay_buffer_samples(self, payload):
+        buffer = payload.get("buffer")
+        if buffer is None:
+            return int(payload.get("replay_samples", 0))
+        return int(getattr(buffer, "_n", 0))
+
+    def _replay_buffer_archive_candidates(self):
+        candidates = [self.replay_buffer_path]
+        for root, _, files in os.walk(self.replay_buffer_archive_dir):
+            for name in files:
+                if name.endswith(".pt"):
+                    candidates.append(os.path.join(root, name))
+        candidates = [path for path in candidates if os.path.exists(path)]
+        candidates.sort(key=os.path.getmtime, reverse=True)
+        return candidates
+
+    def _replay_buffer_satisfies_checkpoint(self, buffer_payload, checkpoint_payload):
+        if self._replay_buffer_samples(buffer_payload) <= 0:
+            return False
+        required_collection = min(
+            int(checkpoint_payload.get("collection_step", 0)),
+            self.initial_collection_steps,
+        )
+        buffer_collection = int(buffer_payload.get("collection_step", 0))
+        if required_collection >= self.initial_collection_steps:
+            return buffer_collection >= self.initial_collection_steps
+        return buffer_collection >= required_collection
+
+    def _hydrate_checkpoint_replay_buffer(self, payload):
+        if self._checkpoint_replay_samples(payload) > 0:
+            return True
+        if not self._checkpoint_needs_replay_samples(payload):
+            return True
+        for path in self._replay_buffer_archive_candidates():
+            buffer_payload = self._torch_load_replay_buffer_path(path)
+            if not self._replay_buffer_satisfies_checkpoint(buffer_payload, payload):
+                continue
+            payload.setdefault("algo", {})["buffer"] = buffer_payload["buffer"]
+            payload["replay_buffer_samples"] = self._replay_buffer_samples(buffer_payload)
+            payload["replay_buffer_path"] = path
+            payload.setdefault("progress", {})["latest_replay_buffer"] = path
+            print(f"Restore replay buffer snapshot: {path}")
+            return True
+        return False
 
     def _checkpoint_archive_candidates(self):
         candidates = [self.checkpoint_path]
@@ -455,6 +530,16 @@ class Trainer:
         filename = f"{self._phase_folder(phase)}_step_{int(progress_value):08d}.pt"
         return os.path.join(self.checkpoint_archive_dir, filename)
 
+    def _replay_buffer_archive_path(self, phase, collection_step, latent_pretrain_step, train_step):
+        progress_value = self._phase_progress_value(
+            phase,
+            collection_step,
+            latent_pretrain_step,
+            train_step,
+        )
+        filename = f"{self._phase_folder(phase)}_step_{int(progress_value):08d}.pt"
+        return os.path.join(self.replay_buffer_archive_dir, filename)
+
     def _prune_checkpoint_archives(self):
         paths = [
             os.path.join(self.checkpoint_archive_dir, name)
@@ -467,6 +552,43 @@ class Trainer:
                 os.remove(path)
             except OSError:
                 pass
+
+    def _prune_replay_buffer_archives(self):
+        paths = [
+            os.path.join(self.replay_buffer_archive_dir, name)
+            for name in os.listdir(self.replay_buffer_archive_dir)
+            if name.endswith(".pt")
+        ]
+        paths.sort(key=os.path.getmtime)
+        for path in paths[:-self.checkpoint_keep]:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
+    def _save_replay_buffer_snapshot(self, phase, collection_step, latent_pretrain_step, train_step):
+        replay_samples = self._current_replay_samples()
+        if replay_samples <= 0:
+            return None
+        payload = {
+            "version": 1,
+            "phase": phase,
+            "collection_step": int(collection_step),
+            "latent_pretrain_step": int(latent_pretrain_step),
+            "train_step": int(train_step),
+            "replay_samples": replay_samples,
+            "buffer": self.algo.buffer,
+        }
+        self._atomic_torch_save(payload, self.replay_buffer_path)
+        archive_path = self._replay_buffer_archive_path(
+            phase,
+            collection_step,
+            latent_pretrain_step,
+            train_step,
+        )
+        shutil.copy2(self.replay_buffer_path, archive_path)
+        self._prune_replay_buffer_archives()
+        return self.replay_buffer_path
 
     def _checkpoint_every(self, total_steps):
         if self.checkpoint_interval and self.checkpoint_interval > 0:
@@ -490,6 +612,8 @@ class Trainer:
             "episode_t": int(episode_t),
             "action_repeat": int(self.action_repeat),
             "latest_checkpoint": self.checkpoint_path,
+            "latest_replay_buffer": self.replay_buffer_path,
+            "replay_buffer_samples": self._current_replay_samples(),
             "latest_model_dir": self.model_dir,
             "result_log": self.csv_path,
         }
@@ -511,6 +635,12 @@ class Trainer:
 
     def _save_checkpoint(self, phase, collection_step, latent_pretrain_step, train_step, episode_t):
         self._remember_progress(phase, collection_step, latent_pretrain_step, train_step, episode_t)
+        replay_buffer_path = self._save_replay_buffer_snapshot(
+            phase,
+            collection_step,
+            latent_pretrain_step,
+            train_step,
+        )
         progress = self._write_progress(phase, collection_step, latent_pretrain_step, train_step, episode_t)
         payload = {
             "version": 1,
@@ -522,12 +652,16 @@ class Trainer:
             "log": self.log,
             "progress": progress,
             "algo": self._algo_checkpoint_state(),
+            "replay_buffer_path": replay_buffer_path,
+            "replay_buffer_samples": self._current_replay_samples(),
             "np_random_state": np.random.get_state(),
             "torch_random_state": torch.get_rng_state(),
             "torch_cuda_random_state_all": torch.cuda.get_rng_state_all()
             if torch.cuda.is_available()
             else None,
         }
+        if self._checkpoint_needs_replay_samples(payload) and self._checkpoint_replay_samples(payload) <= 0:
+            raise RuntimeError("Refuse to save checkpoint without replay buffer after collection.")
         self._atomic_torch_save(payload, self.checkpoint_path)
         archive_path = self._checkpoint_archive_path(
             phase,
