@@ -69,6 +69,12 @@ USER_CHECKPOINT_INTERVAL = 0
 # 每个阶段保留多少个模型快照；latest checkpoint 始终保留用于续训。
 USER_CHECKPOINT_KEEP = 5
 
+# 是否在训练正常结束后，把 TensorBoard 事件文件中的图像、曲线和直方图导出为 PNG/JPG。
+# 该后处理不参与环境交互、ego 控制、replay buffer 或网络参数更新。
+USER_EXPORT_TENSORBOARD_IMAGES = True
+USER_TENSORBOARD_IMAGE_FORMAT = "png"
+USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
+
 # 是否显示整个训练过程中的所有可视化页面，默认关闭以提高训练速度。
 # False：CARLA 离屏渲染，不显示 pygame 传感器窗口，不显示 OpenCV 回放窗口。
 # True：显示 CARLA UE4 主窗口、pygame 传感器窗口和 OpenCV 回放窗口。
@@ -316,6 +322,31 @@ def _make_training_log_dir(args, scenario):
     return os.path.join(args.output_root, scenario, run_name)
 
 
+def _export_tensorboard_images_after_training(args, log_dir):
+    if not args.export_tensorboard_images:
+        return
+    summary_dir = os.path.join(log_dir, "summary")
+    output_dir = os.path.join(log_dir, args.tensorboard_image_dir_name)
+    try:
+        from scripts.export_tensorboard_images import export_tensorboard_images
+
+        counts = export_tensorboard_images(
+            summary_dir,
+            output_dir,
+            image_format=args.tensorboard_image_format,
+        )
+    except Exception as exc:
+        print(f"TensorBoard image export skipped: {exc}")
+        return
+    print(
+        "TensorBoard images exported: "
+        f"images={counts['images']} "
+        f"scalar_plots={counts['scalar_plots']} "
+        f"histogram_plots={counts['histogram_plots']} "
+        f"dir={output_dir}"
+    )
+
+
 def _run_scenario(args, scenario, device):
     env_params = _make_env_params(args, scenario)
     config = _make_config(args)
@@ -386,6 +417,7 @@ def _run_scenario(args, scenario, device):
     trainer.writer.add_text("algo_config", json.dumps(config), 0)
     trainer.writer.add_text("env_parms", json.dumps(env_params), 0)
 
+    completed_training = False
     try:
         if args.play:
             model_dir = args.model_dir or os.path.join(log_dir, "models", "latest")
@@ -397,11 +429,14 @@ def _run_scenario(args, scenario, device):
             trainer.play(args.play_episodes)
         else:
             trainer.train()
+            completed_training = True
     finally:
         trainer.env.close()
         if trainer.env_test is not trainer.env:
             trainer.env_test.close()
         trainer.writer.close()
+    if completed_training:
+        _export_tensorboard_images_after_training(args, log_dir)
 
 
 def main(args):
@@ -553,6 +588,25 @@ if __name__ == "__main__":
         type=int,
         default=USER_CHECKPOINT_KEEP,
         help="Model snapshots kept per training phase",
+    )
+    parser.add_argument(
+        "--export-tensorboard-images",
+        action=argparse.BooleanOptionalAction,
+        default=USER_EXPORT_TENSORBOARD_IMAGES,
+        help="Export TensorBoard event images, scalar plots, and histogram plots to PNG/JPG after successful training",
+    )
+    parser.add_argument(
+        "--tensorboard-image-format",
+        type=str,
+        default=USER_TENSORBOARD_IMAGE_FORMAT,
+        choices=["png", "jpg"],
+        help="Image format for exported TensorBoard plots",
+    )
+    parser.add_argument(
+        "--tensorboard-image-dir-name",
+        type=str,
+        default=USER_TENSORBOARD_IMAGE_DIR_NAME,
+        help="Folder name under each training run for exported TensorBoard images",
     )
     parser.add_argument(
         "--port", type=int, default=params["port"], help="CARLA RPC port"
