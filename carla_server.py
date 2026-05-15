@@ -159,20 +159,18 @@ def start_carla_server(
         if attempt not in attempts:
             attempts.append(attempt)
 
-    if quality_level == "Low":
-        add_attempt(("Epic", render_offscreen))
-    else:
-        add_attempt((quality_level, render_offscreen))
+    add_attempt((quality_level, render_offscreen))
     if render_offscreen:
-        add_attempt(("Epic", True))
-    add_attempt(("Epic", False))
-    add_attempt(("Low", False))
+        add_attempt(("Low", True))
+        if quality_level != "Epic":
+            add_attempt(("Epic", True))
+    else:
+        add_attempt(("Epic", False))
+        add_attempt(("Low", False))
 
     last_error = None
     for attempt, (attempt_quality, attempt_offscreen) in enumerate(attempts, start=1):
         cmd = [str(launcher)]
-        if town:
-            cmd.append(str(town))
         cmd.extend(
             [
                 "-preferNvidia",
