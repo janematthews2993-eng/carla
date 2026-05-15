@@ -1,4 +1,5 @@
 #!/usr/bin/env python
+# ruff: noqa: E711,E722,F403,F405,F841
 
 # Copyright (c) 2023: Changmeng Hou (houchangmeng@gmail.edu).
 #
@@ -78,6 +79,7 @@ class CarlaEnv(gym.Env):
         self.route_guided_replan_interval = max(1, int(params.get('route_guided_replan_interval', 1)))
         self.route_guided_replan_distance = max(0.0, float(params.get('route_guided_replan_distance', 0.25)))
         self.route_guided_strict_control = bool(params.get('route_guided_strict_control', True))
+        self.force_route_guided_pid_control = bool(params.get('force_route_guided_pid_control', False))
         self.draw_global_route_blue_line = bool(params.get('draw_global_route_blue_line', True))
         self.global_route_blue_line_life_time = max(0.05, float(params.get('global_route_blue_line_life_time', 1.0)))
         self.global_route_blue_line_thickness = max(0.01, float(params.get('global_route_blue_line_thickness', 0.15)))
@@ -701,10 +703,10 @@ class CarlaEnv(gym.Env):
         action = np.array([accel, float(control.steer)], dtype=np.float32)
         return np.clip(action, self.action_space.low, self.action_space.high)
 
-    def _consume_route_guided_control(self, action):
+    def _consume_route_guided_control(self, action, force_strict=False):
         control = self._route_guided_control_pending
         self._route_guided_control_pending = None
-        if not self.route_guided_strict_control or control is None:
+        if (not self.route_guided_strict_control and not force_strict) or control is None:
             return None
 
         if action is None:
@@ -718,6 +720,12 @@ class CarlaEnv(gym.Env):
         return control
 
     def _step_control_from_action(self, action):
+        if self.force_route_guided_pid_control:
+            route_action = self.route_guided_action()
+            route_control = self._consume_route_guided_control(route_action, force_strict=True)
+            if route_control is not None:
+                return self.current_action.copy(), route_control
+
         route_control = self._consume_route_guided_control(action)
         if route_control is not None:
             return self.current_action.copy(), route_control
@@ -757,7 +765,7 @@ class CarlaEnv(gym.Env):
         if control is None:
             self._route_guided_control_pending = None
             return None
-        if self.route_guided_strict_control:
+        if self.route_guided_strict_control or self.force_route_guided_pid_control:
             self._route_guided_control_pending = control
         else:
             self._route_guided_control_pending = None

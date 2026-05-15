@@ -30,12 +30,16 @@ from slac.trainer import Trainer, TrainerSettings
 USER_NPC_VEHICLES = 50
 
 # ego 路线引导 PID 目标速度：单位 km/h。
-# 当前控制器 VehiclePIDController 按 km/h 解释该值；提高后环境采集阶段 ego 会更快。
+# 当前控制器 VehiclePIDController 按 km/h 解释该值；提高后环境采集和训练阶段 ego 会更快。
 USER_EGO_TARGET_SPEED_KMH = 36.0
 
 # NPC Traffic Manager 速度差百分比：负数表示超过道路限速，数值越负 NPC 越快。
 # 例如 -40 表示目标速度约为当前道路限速的 140%。
 USER_TRAFFIC_MANAGER_SPEED_DIFFERENCE = -40.0
+
+# 是否在整个训练过程中强制 ego 使用“当前点到终点实时全局规划 + PID”控制。
+# True：环境采集和正式训练都优先按路线 PID 执行，避免策略动作导致随机乱跑。
+USER_FORCE_ROUTE_GUIDED_PID_CONTROL = True
 
 # 环境信息采集阶段总步数：
 # 训练正式开始前，使用路线引导策略采集经验并写入 replay buffer。
@@ -147,6 +151,7 @@ params = {
     "route_guided_replan_interval": 1,
     "route_guided_replan_distance": 0.25,
     "route_guided_strict_control": USER_ROUTE_GUIDED_STRICT_CONTROL,
+    "force_route_guided_pid_control": USER_FORCE_ROUTE_GUIDED_PID_CONTROL,
     "draw_global_route_blue_line": USER_DRAW_GLOBAL_ROUTE_BLUE_LINE,
     "global_route_blue_line_life_time": USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME,
     "global_route_blue_line_thickness": USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS,
@@ -273,6 +278,7 @@ def _make_env_params(args, scenario):
     env_params["route_guided_replan_interval"] = args.route_guided_replan_interval
     env_params["route_guided_replan_distance"] = args.route_guided_replan_distance
     env_params["route_guided_strict_control"] = args.route_guided_strict_control
+    env_params["force_route_guided_pid_control"] = args.force_route_guided_pid_control
     env_params["draw_global_route_blue_line"] = args.draw_global_route_blue_line
     env_params["global_route_blue_line_life_time"] = (
         args.global_route_blue_line_life_time
@@ -707,6 +713,12 @@ if __name__ == "__main__":
         action=argparse.BooleanOptionalAction,
         default=params["route_guided_strict_control"],
         help="Apply route-guided PID control directly during initial environment collection",
+    )
+    parser.add_argument(
+        "--force-route-guided-pid-control",
+        action=argparse.BooleanOptionalAction,
+        default=params["force_route_guided_pid_control"],
+        help="Force ego to follow the live global route with PID control in every training phase",
     )
     parser.add_argument(
         "--draw-global-route-blue-line",
