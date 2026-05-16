@@ -109,21 +109,11 @@ class LocalRoutePlanner():
         vehicle_speed = get_speed(self._vehicle) / 3.6
         self._min_distance = self._base_min_distance + 0.1 *vehicle_speed
 
-        num_waypoint_removed = 0
-        for i, (waypoint, _) in enumerate(self._waypoints_queue):
-            if len(self._waypoints_queue) - num_waypoint_removed == 1:
-                min_distance = 1  # Don't remove the last waypoint until very close by
-            else:
-                min_distance = self._min_distance
-            if veh_location.distance(waypoint.transform.location) < min_distance:
-                #num_waypoint_removed += 1
-                num_waypoint_removed = i
-            else:
-                #break
-                pass
-        if num_waypoint_removed > 0:
-            for _ in range(num_waypoint_removed):
-                self._waypoints_queue.popleft()
+        while len(self._waypoints_queue) > 1:
+            waypoint, _ = self._waypoints_queue[0]
+            if veh_location.distance(waypoint.transform.location) >= self._min_distance:
+                break
+            self._waypoints_queue.popleft()
 
         self._waypoint_buffer.clear()
         for i in range(min(self._buffer_size,len(self._waypoints_queue))):

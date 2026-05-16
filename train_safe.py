@@ -180,7 +180,7 @@ params = {
     "route_guided_collection": True,
     "route_guided_lookahead": 5,
     "route_guided_replan_interval": 1,
-    "route_guided_replan_distance": 0.25,
+    "route_guided_replan_distance": 0.0,
     "route_guided_strict_control": USER_ROUTE_GUIDED_STRICT_CONTROL,
     "force_route_guided_pid_control": USER_FORCE_ROUTE_GUIDED_PID_CONTROL,
     "collection_pid_noise": USER_COLLECTION_PID_NOISE,

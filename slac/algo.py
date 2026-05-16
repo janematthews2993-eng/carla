@@ -1066,12 +1066,14 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         if (
             getattr(env, "collection_mode", False)
             and getattr(env, "route_guided_collection", False)
-            and route_guided is not None
         ):
+            if route_guided is None:
+                raise RuntimeError("Route-guided collection is enabled but no route action provider exists.")
             action = route_guided()
             if action is not None:
                 self.random_action = np.asarray(action, dtype=np.float32)
                 return np.clip(self.random_action, env.action_space.low, env.action_space.high)
+            raise RuntimeError("Route-guided collection failed to produce an action.")
         return self._sample_smooth_random_action(env)
     
     def preprocess(self, ob):

@@ -744,15 +744,15 @@ class CarlaEnv(gym.Env):
             current_action = self._smooth_action(action)
             return current_action, self._action_to_control(current_action), False
 
-        if self.force_route_guided_pid_control:
+        route_control = self._consume_route_guided_control(action)
+        if route_control is not None:
+            return self.current_action.copy(), route_control, True
+
+        if self.route_guided_strict_control or self.force_route_guided_pid_control:
             route_action = self.route_guided_action()
             route_control = self._consume_route_guided_control(route_action, force_strict=True)
             if route_control is not None:
                 return self.current_action.copy(), route_control, True
-
-        route_control = self._consume_route_guided_control(action)
-        if route_control is not None:
-            return self.current_action.copy(), route_control, True
 
         current_action = self._smooth_action(action)
         return current_action, self._action_to_control(current_action), False
@@ -822,7 +822,7 @@ class CarlaEnv(gym.Env):
         if not self._route_guided_pid_enabled():
             self._route_guided_control_pending = None
             return None
-        self._refresh_route_from_current_position()
+        self._refresh_route_from_current_position(force=True)
         self._draw_global_route_blue_line()
         control = self._route_guided_control()
         if control is None:
