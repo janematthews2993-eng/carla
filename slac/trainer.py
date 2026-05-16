@@ -1016,6 +1016,13 @@ class Trainer:
                     final_train_step,
                     t,
                 )
+            else:
+                print(
+                    "Checkpoint already complete: "
+                    f"formal_rl_step={train_step}/{final_train_step} "
+                    f"env_step={train_step * self.action_repeat}/{self.num_steps}. "
+                    "No remaining training steps."
+                )
         except Exception:
             try:
                 self._save_emergency_checkpoint()

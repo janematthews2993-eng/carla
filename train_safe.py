@@ -63,8 +63,13 @@ USER_TRAINING_OUTPUT_ROOT = "training_runs"  # 训练结果、模型和断点的
 # 训练运行名称：默认 active 会固定写入 training_runs/<场景>/active，便于下次自动续训。
 USER_TRAINING_RUN_NAME = "active"
 
-# 是否自动断点续训：同一输出目录下发现 checkpoints/latest.pt 时，从未完成进度继续。
-USER_RESUME_TRAINING = True
+# 训练启动模式：
+# "resume_latest"：默认，读取当前 run 最新 checkpoint，并只继续剩余训练步数。
+# "restart_from_collection"：新建一个 restart run，从 initial collection 重新跑完整流程。
+USER_TRAINING_START_MODE = "resume_latest"
+
+# 旧开关保留给 CLI/兼容代码；实际默认值由 USER_TRAINING_START_MODE 决定。
+USER_RESUME_TRAINING = USER_TRAINING_START_MODE == "resume_latest"
 
 # 断点保存间隔：0 表示按当前阶段总步数自动切分；需要更密集保存可改成具体步数。
 USER_CHECKPOINT_INTERVAL = 0
@@ -357,8 +362,30 @@ def _make_config(args):
     return config
 
 
+def _apply_training_start_mode(args):
+    if args.play:
+        return
+    if args.resume_training is not None:
+        args.training_start_mode = (
+            "resume_latest" if args.resume_training else "restart_from_collection"
+        )
+        return
+    if args.training_start_mode == "resume_latest":
+        args.resume_training = True
+    elif args.training_start_mode == "restart_from_collection":
+        args.resume_training = False
+    else:
+        raise ValueError(f"Unknown training start mode: {args.training_start_mode}")
+
+
 def _make_training_log_dir(args, scenario):
     run_name = args.run_name.strip() or USER_TRAINING_RUN_NAME
+    if args.training_start_mode == "restart_from_collection" and not args.play:
+        return os.path.join(
+            args.output_root,
+            scenario,
+            f"{run_name}-restart-{datetime.now().strftime('%Y%m%d-%H%M%S')}",
+        )
     if (
         not args.resume_training
         and run_name == USER_TRAINING_RUN_NAME
@@ -407,6 +434,13 @@ def _run_scenario(args, scenario, device):
     env_test = env
 
     log_dir = _make_training_log_dir(args, scenario)
+    if not args.play:
+        print(
+            "Training start mode: "
+            f"{args.training_start_mode} "
+            f"resume_training={args.resume_training} "
+            f"log_dir={log_dir}"
+        )
 
     algo = LatentPolicySafetyCriticSlac(
         state_shape=env.observation_space.shape,
@@ -488,6 +522,7 @@ def _run_scenario(args, scenario, device):
 
 def main(args):
     _apply_visualization_defaults(args)
+    _apply_training_start_mode(args)
     scenarios = _scenario_names(args)
     _configure_training_performance(args)
     device = _require_gpu_device(args)
@@ -619,10 +654,20 @@ if __name__ == "__main__":
         help="Training run folder name under output-root/scenario",
     )
     parser.add_argument(
+        "--training-start-mode",
+        type=str,
+        default=USER_TRAINING_START_MODE,
+        choices=["resume_latest", "restart_from_collection"],
+        help=(
+            "resume_latest resumes the latest checkpoint; "
+            "restart_from_collection starts a fresh run from initial collection"
+        ),
+    )
+    parser.add_argument(
         "--resume-training",
         action=argparse.BooleanOptionalAction,
-        default=USER_RESUME_TRAINING,
-        help="Resume from checkpoints/latest.pt when it exists",
+        default=None,
+        help="Legacy compatibility flag; when set, overrides training-start-mode",
     )
     parser.add_argument(
         "--checkpoint-interval",
