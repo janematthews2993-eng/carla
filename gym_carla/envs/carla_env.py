@@ -88,10 +88,15 @@ class CarlaEnv(gym.Env):
         self.reset_start_speed = params.get('reset_start_speed', 0.0)
         self.sensor_wait_timeout = params.get('sensor_wait_timeout', 1.0)
         self.carla_no_rendering_mode = bool(params.get('carla_no_rendering_mode', False))
+        self.npc_spawn_exclusion_radius = max(0.0, float(params.get('npc_spawn_exclusion_radius', 25.0)))
         self.route_guided_collection = bool(params.get('route_guided_collection', True))
         self.route_guided_lookahead = max(0, int(params.get('route_guided_lookahead', 5)))
+        self.route_guided_target_distance = max(0.0, float(params.get('route_guided_target_distance', 8.0)))
         self.route_guided_replan_interval = max(1, int(params.get('route_guided_replan_interval', 1)))
         self.route_guided_replan_distance = max(0.0, float(params.get('route_guided_replan_distance', 0.25)))
+        self.route_guided_max_steer = min(1.0, max(0.0, float(params.get('route_guided_max_steer', 0.85))))
+        self.route_guided_min_start_throttle = min(1.0, max(0.0, float(params.get('route_guided_min_start_throttle', 0.55))))
+        self.route_guided_reset_warmup_ticks = max(0, int(params.get('route_guided_reset_warmup_ticks', 10)))
         self.route_guided_strict_control = bool(params.get('route_guided_strict_control', True))
         self.force_route_guided_pid_control = bool(params.get('force_route_guided_pid_control', False))
         self.collection_mode = False
@@ -281,16 +286,25 @@ class CarlaEnv(gym.Env):
                 # Spawn surrounding vehicles
                 random.shuffle(self.vehicle_spawn_points)
                 count = min(self.number_of_vehicles, len(self.vehicle_spawn_points)) - 1
+                vehicle_spawn_candidates = [
+                    spawn_point
+                    for spawn_point in self.vehicle_spawn_points
+                    if spawn_point.location.distance(self.start_transform.location)
+                    >= self.npc_spawn_exclusion_radius
+                ]
                 if count > 0:
-                    for spawn_point in self.vehicle_spawn_points:
+                    for spawn_point in vehicle_spawn_candidates:
                         if spawn_point.location.distance(self.start_transform.location) < 100:
                             if self._try_spawn_random_vehicle_at(spawn_point, number_of_wheels=[4]):
                                 count -= 1
                             if count <= 0:
                                 break
-                while count > 0:
+                spawn_attempts = 0
+                max_spawn_attempts = max(10, len(vehicle_spawn_candidates) * 2)
+                while count > 0 and vehicle_spawn_candidates and spawn_attempts < max_spawn_attempts:
+                    spawn_attempts += 1
                     if self._try_spawn_random_vehicle_at(
-                        random.choice(self.vehicle_spawn_points), number_of_wheels=[4]):
+                        random.choice(vehicle_spawn_candidates), number_of_wheels=[4]):
                         count -= 1
 
                 # Spawn pedestrians
@@ -376,7 +390,10 @@ class CarlaEnv(gym.Env):
                 self.controller = VehiclePIDController(
                     vehicle = self.ego,
                     args_lateral=args_lat_city_dict,
-                    args_longitudinal=args_long_city_dict)
+                    args_longitudinal=args_long_city_dict,
+                    max_throttle=max(0.75, self.route_guided_min_start_throttle),
+                    max_brake=self.max_brake,
+                    max_steering=self.route_guided_max_steer)
                 
                 # Update timesteps
                 self.time_step = 1
@@ -393,7 +410,10 @@ class CarlaEnv(gym.Env):
                 self.isOutOfLane = False
                 self.isOutOfRoute = False
                 self.isSpecialSpeed = False
-                for _ in range(max(3, self.physics_ticks_per_step)):
+                warmup_ticks = max(3, self.physics_ticks_per_step)
+                if self._route_guided_pid_enabled():
+                    warmup_ticks = max(warmup_ticks, self.route_guided_reset_warmup_ticks)
+                for _ in range(warmup_ticks):
                     if self._route_guided_pid_enabled():
                         warmup_action = self.route_guided_action()
                         warmup_control = self._consume_route_guided_control(warmup_action)
@@ -405,8 +425,7 @@ class CarlaEnv(gym.Env):
                         self._set_ego_forward_speed(self.reset_start_speed)
                     frame = self.world.tick()
                     self._set_spectator()
-                    if self._wait_for_sensor_frame(frame):
-                        break
+                    self._wait_for_sensor_frame(frame)
                 # local birdeye render first in order to have bev data
                 
                 self.local_birdeye_render.render()
@@ -760,6 +779,11 @@ class CarlaEnv(gym.Env):
     def _route_guided_target_waypoint(self):
         if not self.local_waypoints:
             return None
+        if self.ego is not None and self.route_guided_target_distance > 0.0:
+            ego_location = self.ego.get_location()
+            for waypoint in self.local_waypoints:
+                if ego_location.distance(waypoint.transform.location) >= self.route_guided_target_distance:
+                    return waypoint
         index = min(self.route_guided_lookahead, len(self.local_waypoints) - 1)
         return self.local_waypoints[index]
 
@@ -774,12 +798,15 @@ class CarlaEnv(gym.Env):
         if getattr(self, 'front_vehicle', False):
             control.throttle = 0.0
             control.brake = max(float(control.brake), float(self.max_brake))
+        elif get_speed(self.ego) / 3.6 < self.anti_stall_speed:
+            control.throttle = max(float(control.throttle), self.route_guided_min_start_throttle)
+            control.brake = 0.0
         control.throttle = float(np.clip(control.throttle, 0.0, 1.0))
         control.brake = float(np.clip(control.brake, 0.0, self.max_brake))
         control.steer = float(np.clip(
             control.steer,
-            float(self.action_space.low[1]),
-            float(self.action_space.high[1])))
+            -self.route_guided_max_steer,
+            self.route_guided_max_steer))
         control = self._apply_collection_pid_noise(control)
         return control
 
@@ -814,8 +841,8 @@ class CarlaEnv(gym.Env):
         control.brake = float(np.clip(control.brake, 0.0, 1.0))
         control.steer = float(np.clip(
             float(control.steer) + steer_noise,
-            float(self.action_space.low[1]),
-            float(self.action_space.high[1])))
+            -self.route_guided_max_steer,
+            self.route_guided_max_steer))
         return control
 
     def route_guided_action(self):

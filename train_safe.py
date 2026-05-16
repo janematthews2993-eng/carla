@@ -59,6 +59,7 @@ USER_MAX_TIME_EPISODE = 500
 USER_NUM_STEPS = 300000
 
 USER_TRAINING_OUTPUT_ROOT = "training_runs"  # 训练结果、模型和断点的保存根目录。
+USER_ENV_MODEL_DIR = "envmodel"  # 环境 latent model 训练完成后的固定保存目录。
 
 # 训练运行名称：默认 active 会固定写入 training_runs/<场景>/active，便于下次自动续训。
 USER_TRAINING_RUN_NAME = "active"
@@ -102,6 +103,11 @@ USER_PHYSICS_TICKS_PER_STEP = 2
 
 # 环境采集阶段是否严格直接执行全局路线 PID 控制，避免再次动作平滑导致转向滞后。
 USER_ROUTE_GUIDED_STRICT_CONTROL = True
+USER_ROUTE_GUIDED_TARGET_DISTANCE = 8.0
+USER_ROUTE_GUIDED_MAX_STEER = 0.85
+USER_ROUTE_GUIDED_MIN_START_THROTTLE = 0.55
+USER_ROUTE_GUIDED_RESET_WARMUP_TICKS = 10
+USER_NPC_SPAWN_EXCLUSION_RADIUS = 25.0
 
 USER_COLLECTION_PID_NOISE = True
 USER_COLLECTION_STEER_NOISE_STD = 0.03
@@ -177,10 +183,15 @@ params = {
     "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
     "sensor_wait_timeout": 1.0,
     "carla_no_rendering_mode": USER_CARLA_NO_RENDERING_MODE,
+    "npc_spawn_exclusion_radius": USER_NPC_SPAWN_EXCLUSION_RADIUS,
     "route_guided_collection": True,
     "route_guided_lookahead": 5,
+    "route_guided_target_distance": USER_ROUTE_GUIDED_TARGET_DISTANCE,
     "route_guided_replan_interval": 1,
     "route_guided_replan_distance": 0.0,
+    "route_guided_max_steer": USER_ROUTE_GUIDED_MAX_STEER,
+    "route_guided_min_start_throttle": USER_ROUTE_GUIDED_MIN_START_THROTTLE,
+    "route_guided_reset_warmup_ticks": USER_ROUTE_GUIDED_RESET_WARMUP_TICKS,
     "route_guided_strict_control": USER_ROUTE_GUIDED_STRICT_CONTROL,
     "force_route_guided_pid_control": USER_FORCE_ROUTE_GUIDED_PID_CONTROL,
     "collection_pid_noise": USER_COLLECTION_PID_NOISE,
@@ -326,10 +337,15 @@ def _make_env_params(args, scenario):
     env_params["physics_ticks_per_step"] = args.physics_ticks_per_step
     env_params["sensor_wait_timeout"] = args.sensor_wait_timeout
     env_params["carla_no_rendering_mode"] = args.carla_no_rendering_mode
+    env_params["npc_spawn_exclusion_radius"] = args.npc_spawn_exclusion_radius
     env_params["route_guided_collection"] = args.route_guided_collection
     env_params["route_guided_lookahead"] = args.route_guided_lookahead
+    env_params["route_guided_target_distance"] = args.route_guided_target_distance
     env_params["route_guided_replan_interval"] = args.route_guided_replan_interval
     env_params["route_guided_replan_distance"] = args.route_guided_replan_distance
+    env_params["route_guided_max_steer"] = args.route_guided_max_steer
+    env_params["route_guided_min_start_throttle"] = args.route_guided_min_start_throttle
+    env_params["route_guided_reset_warmup_ticks"] = args.route_guided_reset_warmup_ticks
     env_params["route_guided_strict_control"] = args.route_guided_strict_control
     env_params["force_route_guided_pid_control"] = args.force_route_guided_pid_control
     env_params["collection_pid_noise"] = args.collection_pid_noise
@@ -490,6 +506,7 @@ def _run_scenario(args, scenario, device):
             resume_training=args.resume_training and not args.play,
             checkpoint_interval=args.checkpoint_interval,
             checkpoint_keep=args.checkpoint_keep,
+            env_model_dir=args.env_model_dir,
         ),
     )
 
@@ -646,6 +663,12 @@ if __name__ == "__main__":
         type=str,
         default=USER_TRAINING_OUTPUT_ROOT,
         help="Root folder for results, models, TensorBoard logs, and checkpoints",
+    )
+    parser.add_argument(
+        "--env-model-dir",
+        type=str,
+        default=USER_ENV_MODEL_DIR,
+        help="Project-level directory for the trained environment latent model",
     )
     parser.add_argument(
         "--run-name",
@@ -843,6 +866,12 @@ if __name__ == "__main__":
         help="Enable CARLA WorldSettings.no_rendering_mode for fastest training; GPU camera sensors return empty images",
     )
     parser.add_argument(
+        "--npc-spawn-exclusion-radius",
+        type=float,
+        default=params["npc_spawn_exclusion_radius"],
+        help="Meters around ego start kept free of spawned NPC vehicles",
+    )
+    parser.add_argument(
         "--route-guided-collection",
         action=argparse.BooleanOptionalAction,
         default=params["route_guided_collection"],
@@ -855,6 +884,12 @@ if __name__ == "__main__":
         help="Forward waypoint index used by the route-guided collection controller",
     )
     parser.add_argument(
+        "--route-guided-target-distance",
+        type=float,
+        default=params["route_guided_target_distance"],
+        help="Target waypoint distance in meters for route-guided PID collection",
+    )
+    parser.add_argument(
         "--route-guided-replan-interval",
         type=int,
         default=params["route_guided_replan_interval"],
@@ -865,6 +900,24 @@ if __name__ == "__main__":
         type=float,
         default=params["route_guided_replan_distance"],
         help="Minimum ego movement in meters before refreshing the current-position route",
+    )
+    parser.add_argument(
+        "--route-guided-max-steer",
+        type=float,
+        default=params["route_guided_max_steer"],
+        help="Maximum actual VehicleControl steer used by route-guided PID collection",
+    )
+    parser.add_argument(
+        "--route-guided-min-start-throttle",
+        type=float,
+        default=params["route_guided_min_start_throttle"],
+        help="Minimum route-guided throttle while ego is starting from near standstill",
+    )
+    parser.add_argument(
+        "--route-guided-reset-warmup-ticks",
+        type=int,
+        default=params["route_guided_reset_warmup_ticks"],
+        help="Route-guided PID ticks applied before returning the initial collection observation",
     )
     parser.add_argument(
         "--route-guided-strict-control",

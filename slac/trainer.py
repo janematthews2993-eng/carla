@@ -89,6 +89,7 @@ class TrainerSettings:
     resume_training: bool = True
     checkpoint_interval: int = 0
     checkpoint_keep: int = 5
+    env_model_dir: str = "envmodel"
 
 
 class Trainer:
@@ -139,6 +140,7 @@ class Trainer:
         self.results_dir = os.path.join(log_dir, "results")
         self.model_root_dir = os.path.join(log_dir, "models")
         self.model_dir = os.path.join(self.model_root_dir, "latest")
+        self.env_model_dir = settings.env_model_dir
         self.checkpoint_dir = os.path.join(log_dir, "checkpoints")
         self.checkpoint_archive_dir = os.path.join(self.checkpoint_dir, "archive")
         self.replay_buffer_dir = os.path.join(log_dir, "replay_buffer")
@@ -148,6 +150,7 @@ class Trainer:
             self.summary_dir,
             self.results_dir,
             self.model_dir,
+            self.env_model_dir,
             self.checkpoint_dir,
             self.checkpoint_archive_dir,
             self.replay_buffer_dir,
@@ -413,7 +416,7 @@ class Trainer:
         final_train_step = self.num_steps // self.action_repeat
         collection_step = int(payload.get("collection_step", 0))
         latent_pretrain_step = int(payload.get("latent_pretrain_step", 0))
-        train_step = int(payload.get("train_step", self.initial_collection_steps))
+        train_step = int(payload.get("train_step", 0))
         collection_done = collection_step >= self.initial_collection_steps
         latent_done = latent_pretrain_step >= self.initial_learning_steps
         train_done = train_step >= final_train_step
@@ -621,10 +624,24 @@ class Trainer:
             "latest_replay_buffer": self.replay_buffer_path,
             "replay_buffer_samples": self._current_replay_samples(),
             "latest_model_dir": self.model_dir,
+            "latest_env_model_dir": self.env_model_dir,
             "result_log": self.csv_path,
         }
         self._atomic_json_save(progress, self.progress_path)
         return progress
+
+    def _save_environment_model(self, phase, collection_step, latent_pretrain_step, train_step):
+        os.makedirs(self.env_model_dir, exist_ok=True)
+        torch.save(self.algo.latent.state_dict(), os.path.join(self.env_model_dir, "latent.pth"))
+        metadata = {
+            "phase": phase,
+            "collection_step": int(collection_step),
+            "latent_pretrain_step": int(latent_pretrain_step),
+            "train_step": int(train_step),
+            "source_log_dir": self.log_dir,
+        }
+        self._atomic_json_save(metadata, os.path.join(self.env_model_dir, "metadata.json"))
+        print(f"Environment model saved: {self.env_model_dir}")
 
     def _prune_model_snapshots(self, phase):
         phase_dir = os.path.join(self.model_root_dir, self._phase_folder(phase))
@@ -712,7 +729,7 @@ class Trainer:
 
     def _initial_phase_steps(self, checkpoint, final_train_step):
         if checkpoint is None:
-            return 0, 0, self.initial_collection_steps
+            return 0, 0, 0
         collection_step = min(
             int(checkpoint.get("collection_step", 0)),
             self.initial_collection_steps,
@@ -721,13 +738,9 @@ class Trainer:
             int(checkpoint.get("latent_pretrain_step", 0)),
             self.initial_learning_steps,
         )
-        train_step = min(
-            max(
-                int(checkpoint.get("train_step", self.initial_collection_steps)),
-                self.initial_collection_steps,
-            ),
-            final_train_step,
-        )
+        phase = str(checkpoint.get("phase", ""))
+        train_step = int(checkpoint.get("train_step", 0)) if "formal" in phase else 0
+        train_step = min(max(train_step, 0), final_train_step)
         return collection_step, latent_pretrain_step, train_step
 
     def _collection_policy_name(self):
@@ -797,6 +810,12 @@ class Trainer:
     ):
         self._set_collection_mode(False)
         if latent_pretrain_step >= self.initial_learning_steps:
+            self._save_environment_model(
+                "latent_pretraining_complete",
+                collection_step,
+                latent_pretrain_step,
+                train_step,
+            )
             return latent_pretrain_step
         print("# Updating latent variable model.")
         bar = tqdm(
@@ -836,6 +855,12 @@ class Trainer:
             latent_pretrain_step,
             train_step,
             t,
+        )
+        self._save_environment_model(
+            "latent_pretraining_complete",
+            collection_step,
+            latent_pretrain_step,
+            train_step,
         )
         return latent_pretrain_step
 
