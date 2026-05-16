@@ -23,7 +23,15 @@ import gym
 import carla
 
 from gym import spaces
-from gym_carla.envs.misc import *
+from gym_carla.envs.misc import (
+    carla_control2vec,
+    carla_transform2vec,
+    get_lane_dis,
+    get_pos,
+    get_preview_lane_dis,
+    get_speed,
+    vec2carla_transform,
+)
 from gym_carla.envs.sensors_manger import DisplayManager, CameraManager, Cameras, CollisionSensor
 from gym_carla.envs.bev_render import BirdeyeRender
 from gym_carla.envs.global_route_planner import GlobalRoutePlanner
@@ -92,6 +100,7 @@ class CarlaEnv(gym.Env):
         self.collection_accel_noise_std = max(0.0, float(params.get('collection_accel_noise_std', 0.05)))
         self.collection_noise_decay_steps = max(0, int(params.get('collection_noise_decay_steps', 5000)))
         self.collection_noise_step = 0
+        self.rng = np.random.default_rng(int(np.random.get_state()[1][0]))
         self.draw_global_route_blue_line = bool(params.get('draw_global_route_blue_line', True))
         self.global_route_blue_line_life_time = max(0.05, float(params.get('global_route_blue_line_life_time', 1.0)))
         self.global_route_blue_line_thickness = max(0.01, float(params.get('global_route_blue_line_thickness', 0.15)))
@@ -214,12 +223,11 @@ class CarlaEnv(gym.Env):
             'pixels_ahead_vehicle': pixels_ahead_vehicle,
             'max_past_step':self.max_past_step}
 
-    def reset(self, seed=None, options=None):
+    def reset(self, seed=None, options=None):  # NOSONAR
         # We need the following line to seed self.np_random
         super().reset(seed=seed)
 
-        while True:
-            #try:
+        while True:  # NOSONAR
                 # Delete NPC
                 self._clear_all_actors()
                 self.sensor_list.clear()
@@ -261,7 +269,6 @@ class CarlaEnv(gym.Env):
                 ego_spawn_times = 0
                 while True:
                     self.start_transform = vec2carla_transform(self.start)
-                    #self.start_transform  = random.choice(self.vehicle_spawn_points)
                     if ego_spawn_times > self.max_ego_spawn_times:
                         self.reset()
                     if self._try_spawn_ego_vehicle_at(self.start_transform):
@@ -275,7 +282,6 @@ class CarlaEnv(gym.Env):
                 random.shuffle(self.vehicle_spawn_points)
                 count = min(self.number_of_vehicles, len(self.vehicle_spawn_points)) - 1
                 if count > 0:
-                    # count = random.randint(0, count)
                     for spawn_point in self.vehicle_spawn_points:
                         if spawn_point.location.distance(self.start_transform.location) < 100:
                             if self._try_spawn_random_vehicle_at(spawn_point, number_of_wheels=[4]):
@@ -367,18 +373,6 @@ class CarlaEnv(gym.Env):
                 if not self._set_route_plan(route):
                     raise RuntimeError("Global route planner returned an empty route.")
 
-                """
-                #================================================================#
-                #==================PID Controller for Collecting Dataset=========#
-                #================================================================#
-                #
-                # self.controller = VehiclePIDController(
-                #     vehicle = self.ego,
-                #     args_lateral=args_lat_city_dict,
-                #     args_longitudinal=args_long_city_dict)
-                #
-                #================================================================#
-                """
                 self.controller = VehiclePIDController(
                     vehicle = self.ego,
                     args_lateral=args_lat_city_dict,
@@ -399,7 +393,6 @@ class CarlaEnv(gym.Env):
                 self.isOutOfLane = False
                 self.isOutOfRoute = False
                 self.isSpecialSpeed = False
-                #self._collect_data()
                 for _ in range(max(3, self.physics_ticks_per_step)):
                     if self._route_guided_pid_enabled():
                         warmup_action = self.route_guided_action()
@@ -427,10 +420,6 @@ class CarlaEnv(gym.Env):
                 self._set_spectator()
                 
                 return obs, copy.deepcopy(self.info)
-            # except:
-            #     print("Env reset error!")
-            #     time.sleep(2)
-            #     self._make_carla_client('localhost', self.port)
                 
     def _make_carla_client(self,host,port):
         """
@@ -444,8 +433,6 @@ class CarlaEnv(gym.Env):
                 # Set map
                 self.world = self.client.load_world(self.town)
                 self.map = self.world.get_map()
-                ## Set weather
-                # self.world.set_weather(carla.WeatherParameters.ClearNoon)
                 break
             except Exception:
                 print("Fail to connect to carla-server...sleeping for 0.5")
@@ -650,7 +637,6 @@ class CarlaEnv(gym.Env):
             self.ego_bp_filter, color='49,4,4')
         blueprint.set_attribute('role_name', 'hero')
         vehicle = self.world.try_spawn_actor(blueprint, transform)
-        #self.traffic_manager.ignore_lights_percentage(vehicle, 100)
         if vehicle is not None:
             self.ego = vehicle
             self.vehicle_list.append(vehicle)
@@ -668,7 +654,7 @@ class CarlaEnv(gym.Env):
         self.applied_action = (1.0 - alpha) * self.applied_action + alpha * limited_action
         return self.applied_action.copy()
 
-    def _action_to_control(self, action):
+    def _action_to_control(self, action):  # NOSONAR
         accel, steer = action
         if accel > 0:
             throttle = np.clip(accel / 3, 0, 1)
@@ -816,8 +802,8 @@ class CarlaEnv(gym.Env):
         if scale <= 0.0:
             return control
 
-        accel_noise = float(np.random.normal(0.0, self.collection_accel_noise_std) * scale)
-        steer_noise = float(np.random.normal(0.0, self.collection_steer_noise_std) * scale)
+        accel_noise = float(self.rng.normal(0.0, self.collection_accel_noise_std) * scale)
+        steer_noise = float(self.rng.normal(0.0, self.collection_steer_noise_std) * scale)
         if accel_noise >= 0.0:
             control.throttle = float(control.throttle) + accel_noise
             control.brake = max(0.0, float(control.brake) - accel_noise)
@@ -939,30 +925,12 @@ class CarlaEnv(gym.Env):
         try:
             
             self.update_target = False
-            self.local_waypoints, red_light, self.front_vehicle , walker_state \
+            self.local_waypoints, _, self.front_vehicle, _ \
                 = self.local_route_planer.run_step()
             if self.local_waypoints[0] != self.target_waypoint:
                 self.target_waypoint = self.local_waypoints[0]
                 self.update_target = True
             self.current_waypoint = self.map.get_waypoint(self.ego.get_location())
-            
-            
-            #==================================================================#
-            #==================PID Controller for Collecting Dataset===========#
-            #==================================================================#
-            # control = self.controller.run_step(self.desired_speed , 
-            #                     self.target_waypoint)
-            # if np.random.uniform() > 0.8:
-            #     control.throttle = np.random.uniform()
-            #     control.steer = np.clip((np.random.uniform() - 0.5) * 2, -1, 1)
-            # # if red_light or self.front_vehicle or walker_state:
-            # #     control.steer = 0.0
-            # #     control.throttle = 0.0
-            # #     control.brake = 1.0
-            # #     control.hand_brake = False
-            # act = control
-            #==================================================================#
-            
             
             #==================================================================#
             #============================RL Agent==============================#
@@ -992,9 +960,8 @@ class CarlaEnv(gym.Env):
             self.display_manager.render()
 
             # Calculate return
-            #self._collect_data()
             obs = self._get_obs()
-            isDone = self._terminal()
+            is_done = self._terminal()
             current_reward = self._get_reward()
             self.info.update(self._get_cost())
             self.info.update(self._get_step_info(route_guided_used))
@@ -1002,8 +969,8 @@ class CarlaEnv(gym.Env):
             self.time_step += 1
             self._set_spectator()
 
-            return (obs, current_reward, isDone, False, copy.deepcopy(self.info))
-        except:
+            return (obs, current_reward, is_done, False, copy.deepcopy(self.info))
+        except Exception:
             print('Env step() error')
             time.sleep(0.1)
             self.info.update(self._get_step_info(False))
@@ -1018,8 +985,6 @@ class CarlaEnv(gym.Env):
         else:
             bev_image = bev_image.astype(np.uint8, copy=True)
         lidar_image[:,:,2] = (bev_image[:,:,0] <= 10) * (bev_image[:,:,1] <= 10) * (bev_image[:,:,2] >= 240) * 255
-        instruction = self.local_route_planer._target_road_option
-        high_level_command  = command2vector(instruction)
         state = self._get_state()
         obs = {
             'camera':camera_image.astype(np.uint8),
@@ -1044,7 +1009,6 @@ class CarlaEnv(gym.Env):
         lidar_image  = self.lidar.data  # np.unit 8 
         bev_image = self.local_birdeye_render.data  # np.unit 8 
 
-        # self.time_step
         self.info = {
             'current_transform':current_transform,
             'vehicle_control':vehicle_control,
@@ -1055,7 +1019,6 @@ class CarlaEnv(gym.Env):
             'lidar_image':lidar_image,
             'bev_image':bev_image
         }
-        # draw_waypoints(self.world,[target_waypoint])
 
     def _get_state(self):
         """
@@ -1069,12 +1032,12 @@ class CarlaEnv(gym.Env):
         delta_yaw = np.arcsin(np.cross(w, 
             np.array(np.array([np.cos(ego_yaw), np.sin(ego_yaw)]))))
         speed = get_speed(self.ego) / 3.6
-        acc = get_acceleration(self.ego)
         state = np.array([lat_dis, -delta_yaw , speed , self.front_vehicle],dtype=np.float32)
 
         return state
 
     def render(self, mode='human'):
+        # Rendering is handled by DisplayManager during reset/step.
         pass
 
     def close(self):
@@ -1115,7 +1078,7 @@ class CarlaEnv(gym.Env):
         except Exception:
             return None
 
-    def _clear_all_actors(self):
+    def _clear_all_actors(self):  # NOSONAR
         """
         Clear all created actors.
         """
