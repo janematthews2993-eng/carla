@@ -1130,6 +1130,8 @@ class Trainer:
             steps_until_dump_obs -= 1
 
             state, reward, done, trunc, info = self.env_test.step(action)
+            if info.get("route_guided_used", False):
+                raise RuntimeError("Evaluation used route-guided PID despite actor-only mode.")
             last_info = info
             cost = info["cost"]
             self.ob_test.append(state, action)
@@ -1234,7 +1236,9 @@ class Trainer:
             while True:
                 
                 action = self.algo.exploit(self.ob_test) #exploit
-                state, _, done, trunc, _ = self.env_test.step(action)
+                state, _, done, trunc, info = self.env_test.step(action)
+                if info.get("route_guided_used", False):
+                    raise RuntimeError("Playback used route-guided PID despite actor-only mode.")
                 self.ob_test.append(state, action)
                 if self._show_playback_frame(self._playback_frame(state)):
                     break

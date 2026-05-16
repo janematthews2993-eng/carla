@@ -1121,9 +1121,13 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         if is_random:
             action = self._sample_collection_action(env)
         else:
+            if hasattr(env, "set_collection_mode"):
+                env.set_collection_mode(False)
             action = self.explore(ob)
 
         state, reward, done, _, info = env.step(action)
+        if not is_random and info.get("route_guided_used", False):
+            raise RuntimeError("Formal RL step used route-guided PID despite actor-only mode.")
         self.last_info = dict(info)
         self.last_episode_summary = None
         cost = info["cost"]
