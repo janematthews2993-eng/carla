@@ -1,4 +1,5 @@
 import inspect
+import math
 import os
 
 import numpy as np
@@ -30,6 +31,12 @@ CRITIC_MODEL_FILE = "critic.pth"
 SAFETY_CRITIC_MODEL_FILE = "safety_critic.pth"
 MODEL_DIR_MISSING = "There are no model dir."
 TORCH_LOAD_SUPPORTS_WEIGHTS_ONLY = "weights_only" in inspect.signature(torch.load).parameters
+
+
+def _episode_horizon_from_config(action_repeat, episode_horizon):
+    if episode_horizon is None:
+        return int(math.ceil(1000.0 / float(action_repeat)))
+    return max(1, int(math.ceil(float(episode_horizon))))
 
 
 def _load_model_state(path, device):
@@ -587,7 +594,8 @@ class SafetyCriticSlacAlgorithm:
         grad_clip_norm=10.0,
         image_noise=0.1,
         budget = 25,
-        record_interval = 1*10**3
+        record_interval = 1*10**3,
+        episode_horizon=None,
     ):
         np.random.seed(seed)
         self.rng = np.random.default_rng(seed)
@@ -595,8 +603,8 @@ class SafetyCriticSlacAlgorithm:
         torch.cuda.manual_seed(seed)
 
         self.budget_undiscounted = budget
-        self.steps = 1000/action_repeat
-        self.budget = budget*(1 - gamma_c ** (1000/action_repeat)) / (1 - gamma_c)/(1000/action_repeat)
+        self.steps = _episode_horizon_from_config(action_repeat, episode_horizon)
+        self.budget = budget * (1 - gamma_c ** self.steps) / (1 - gamma_c) / self.steps
 
         # Replay buffer.
         self.buffer = CostReplayBuffer(buffer_size, num_sequences, state_shape, action_shape, device)
@@ -675,6 +683,8 @@ class SafetyCriticSlacAlgorithm:
         self.epoch_rewardreturns = []
         self.episode_costreturn = 0
         self.episode_rewardreturn = 0
+        self.last_info = {}
+        self.last_episode_summary = None
         
         self.loss_averages = defaultdict(lambda : 0)
 
@@ -716,6 +726,8 @@ class SafetyCriticSlacAlgorithm:
             action = self.explore(ob)
        
         state, reward, done, _, info = env.step(action)
+        self.last_info = dict(info)
+        self.last_episode_summary = None
         cost = info["cost"]
         self.lastcost = cost
         self.episode_costreturn += cost
@@ -730,6 +742,13 @@ class SafetyCriticSlacAlgorithm:
                 self.last_costreturn = self.episode_costreturn
                 self.epoch_costreturns.append(self.episode_costreturn)
                 self.epoch_rewardreturns.append(self.episode_rewardreturn)
+                self.last_episode_summary = {
+                    "length": int(t),
+                    "success": float(info.get("is_success", False)),
+                    "collision": float(info.get("is_collision", False)),
+                    "timeout": float(info.get("is_timeout", False)),
+                    "offroad": float(info.get("is_offroad", False)),
+                }
             self.episode_costreturn = 0
             self.episode_rewardreturn = 0
             t = 0
@@ -924,7 +943,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         grad_clip_norm=10.0,
         image_noise=0.1,
         budget = 25,
-        record_interval = 1*10**3
+        record_interval = 1*10**3,
+        episode_horizon=None,
     ):
         np.random.seed(seed)
         self.rng = np.random.default_rng(seed)
@@ -932,8 +952,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         torch.cuda.manual_seed(seed)
 
         self.budget_undiscounted = budget
-        self.steps = 1000 / action_repeat
-        self.budget = budget*(1 - gamma_c ** (1000/action_repeat)) / (1 - gamma_c)/(1000/action_repeat)
+        self.steps = _episode_horizon_from_config(action_repeat, episode_horizon)
+        self.budget = budget * (1 - gamma_c ** self.steps) / (1 - gamma_c) / self.steps
 
         # Replay buffer.
         self.buffer = CostReplayBuffer(buffer_size, num_sequences, state_shape, action_shape, device)
@@ -1011,6 +1031,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.epoch_rewardreturns = []
         self.episode_costreturn = 0
         self.episode_rewardreturn = 0
+        self.last_info = {}
+        self.last_episode_summary = None
         
         self.loss_averages = defaultdict(lambda : 0)
 
@@ -1041,7 +1063,11 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         route_guided = getattr(env, "sample_route_guided_action", None)
         if route_guided is None:
             route_guided = getattr(env, "route_guided_action", None)
-        if getattr(env, "route_guided_collection", False) and route_guided is not None:
+        if (
+            getattr(env, "collection_mode", False)
+            and getattr(env, "route_guided_collection", False)
+            and route_guided is not None
+        ):
             action = route_guided()
             if action is not None:
                 self.random_action = np.asarray(action, dtype=np.float32)
@@ -1098,6 +1124,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             action = self.explore(ob)
 
         state, reward, done, _, info = env.step(action)
+        self.last_info = dict(info)
+        self.last_episode_summary = None
         cost = info["cost"]
         self.lastcost = cost
         self.episode_costreturn += cost
@@ -1113,6 +1141,13 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
                 
                 self.epoch_costreturns.append(self.episode_costreturn)
                 self.epoch_rewardreturns.append(self.episode_rewardreturn)
+                self.last_episode_summary = {
+                    "length": int(t),
+                    "success": float(info.get("is_success", False)),
+                    "collision": float(info.get("is_collision", False)),
+                    "timeout": float(info.get("is_timeout", False)),
+                    "offroad": float(info.get("is_offroad", False)),
+                }
 
             self.episode_costreturn = 0
             self.episode_rewardreturn = 0

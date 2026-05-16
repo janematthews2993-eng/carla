@@ -1,4 +1,6 @@
 # ruff: noqa: E402
+import math
+
 import numpy as np
 
 np.bool8 = np.bool_  # type: ignore[attr-defined]
@@ -20,6 +22,15 @@ class CarlaWrapper(gym.Wrapper):
         self.action_repeat = action_repeat
         self.image_size = image_size
         self.observation_space = Box(shape=(3, image_size, image_size), low=0, high=255,dtype=np.uint8)
+        self._max_episode_steps = self._resolve_max_episode_steps()
+
+    def _resolve_max_episode_steps(self):
+        max_time_episode = getattr(self.env, "max_time_episode", None)
+        if max_time_episode is None and hasattr(self.env, "unwrapped"):
+            max_time_episode = getattr(self.env.unwrapped, "max_time_episode", None)
+        if max_time_episode is None:
+            max_time_episode = 1000
+        return int(math.ceil(float(max_time_episode) / float(self.action_repeat)))
         
     def _action(self, action):
         """Map action space [-1, 1] of model output to new action space
@@ -38,6 +49,14 @@ class CarlaWrapper(gym.Wrapper):
     def route_guided_collection(self):
         return bool(getattr(self.env, "route_guided_collection", False))
 
+    @property
+    def collection_mode(self):
+        return bool(getattr(self.env, "collection_mode", False))
+
+    def set_collection_mode(self, enabled: bool):
+        if hasattr(self.env, "set_collection_mode"):
+            self.env.set_collection_mode(enabled)
+
     def sample_route_guided_action(self):
         route_guided_action = getattr(self.env, "route_guided_action", None)
         if route_guided_action is None:
@@ -52,14 +71,27 @@ class CarlaWrapper(gym.Wrapper):
         total_reward = 0
         done = False
         truncated = False
+        info = {}
+        cost_totals = {}
+        route_guided_used = False
+        actor_used = False
         for _ in range(self.action_repeat):
             next_observation, reward, done, truncated, info  = self.env.step(action)
             total_reward += reward
+            for key, value in info.items():
+                if key == "cost" or key.startswith("cost_"):
+                    cost_totals[key] = cost_totals.get(key, 0.0) + float(value)
+            route_guided_used = route_guided_used or bool(info.get("route_guided_used", False))
+            actor_used = actor_used or bool(info.get("actor_used", False))
             if done or truncated:
                 done = True
                 break
 
         state = self.parse_observation(next_observation)
+        info = dict(info)
+        info.update(cost_totals)
+        info["route_guided_used"] = route_guided_used
+        info["actor_used"] = actor_used
         
         return state, total_reward, done, truncated, info
     
@@ -92,5 +124,5 @@ def make_carla(env_name, params, action_repeat=4, image_size=64, seed =0):
         image_size=image_size)
     setattr(env, 'action_repeat', action_repeat)
     setattr(env, 'seed', seed)
-    setattr(env,'_max_episode_steps',1000 / action_repeat)
+    setattr(env, '_max_episode_steps', env._max_episode_steps)
     return env

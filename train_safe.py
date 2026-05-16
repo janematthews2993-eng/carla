@@ -29,17 +29,20 @@ from slac.trainer import Trainer, TrainerSettings
 # 适当增加可提高交通密度，但过大将明显拖慢 CARLA。
 USER_NPC_VEHICLES = 20
 
-# ego 路线引导 PID 目标速度：单位 km/h。
-# 当前控制器 VehiclePIDController 按 km/h 解释该值；提高后环境采集和训练阶段 ego 会更快。
+# ego 路线引导 PID 目标速度：单位 km/h，仅用于 initial collection。
+# 当前控制器 VehiclePIDController 按 km/h 解释该值。
 USER_EGO_TARGET_SPEED_KMH = 36.0
+
+# 安全 cost 的超速阈值：单位 m/s。
+USER_COST_DESIRED_SPEED_MPS = 20.0
 
 # NPC Traffic Manager 速度差百分比：负数表示超过道路限速，数值越负 NPC 越快。
 # 例如 -40 表示目标速度约为当前道路限速的 140%。
 USER_TRAFFIC_MANAGER_SPEED_DIFFERENCE = -40.0
 
-# 是否在整个训练过程中强制 ego 使用“当前点到终点实时全局规划 + PID”控制。
-# True：环境采集和正式训练都优先按路线 PID 执行，避免策略动作导致随机乱跑。
-USER_FORCE_ROUTE_GUIDED_PID_CONTROL = True
+# 调试开关：只允许在 collection_mode=True 时强制 route-guided PID。
+# formal RL/eval 阶段由 collection_mode 兜底禁止 PID 接管。
+USER_FORCE_ROUTE_GUIDED_PID_CONTROL = False
 
 # 环境信息采集阶段总步数：
 # 训练正式开始前，使用路线引导策略采集经验并写入 replay buffer；论文复现默认 5000。
@@ -95,6 +98,11 @@ USER_PHYSICS_TICKS_PER_STEP = 2
 # 环境采集阶段是否严格直接执行全局路线 PID 控制，避免再次动作平滑导致转向滞后。
 USER_ROUTE_GUIDED_STRICT_CONTROL = True
 
+USER_COLLECTION_PID_NOISE = True
+USER_COLLECTION_STEER_NOISE_STD = 0.03
+USER_COLLECTION_ACCEL_NOISE_STD = 0.05
+USER_COLLECTION_NOISE_DECAY_STEPS = 5000
+
 # 蓝线保留时间：每次采集动作都会重画；时间太短会闪烁，太长会残留旧路线。
 USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME = 1.0
 
@@ -133,7 +141,9 @@ params = {
     "env_mode": "train",  # mode of env (collect/train/evaluate)
     "max_time_episode": USER_MAX_TIME_EPISODE,  # maximum timesteps per episode
     "max_past_step": 1,
-    "desired_speed": USER_EGO_TARGET_SPEED_KMH,  # ego route-guided PID target speed (km/h)
+    "desired_speed": USER_EGO_TARGET_SPEED_KMH,  # backward-compatible PID target speed (km/h)
+    "pid_target_speed_kmh": USER_EGO_TARGET_SPEED_KMH,
+    "cost_desired_speed_mps": USER_COST_DESIRED_SPEED_MPS,
     "max_ego_spawn_times": 10,  # maximum times to spawn ego vehicle
     "spectator": True,  # spectator
     "obs_size": 256,  # obs size pixel: [256 * 3, 256 * 2]
@@ -168,6 +178,10 @@ params = {
     "route_guided_replan_distance": 0.25,
     "route_guided_strict_control": USER_ROUTE_GUIDED_STRICT_CONTROL,
     "force_route_guided_pid_control": USER_FORCE_ROUTE_GUIDED_PID_CONTROL,
+    "collection_pid_noise": USER_COLLECTION_PID_NOISE,
+    "collection_steer_noise_std": USER_COLLECTION_STEER_NOISE_STD,
+    "collection_accel_noise_std": USER_COLLECTION_ACCEL_NOISE_STD,
+    "collection_noise_decay_steps": USER_COLLECTION_NOISE_DECAY_STEPS,
     "draw_global_route_blue_line": USER_DRAW_GLOBAL_ROUTE_BLUE_LINE,
     "global_route_blue_line_life_time": USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME,
     "global_route_blue_line_thickness": USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS,
@@ -289,6 +303,8 @@ def _make_env_params(args, scenario):
     env_params["tm_speed_difference"] = args.tm_speed_difference
     env_params["tm_disable_auto_lane_change"] = params["tm_disable_auto_lane_change"]
     env_params["desired_speed"] = args.desired_speed
+    env_params["pid_target_speed_kmh"] = args.desired_speed
+    env_params["cost_desired_speed_mps"] = args.cost_desired_speed_mps
     env_params["control_smoothing_alpha"] = args.control_smoothing_alpha
     env_params["max_accel_delta"] = args.max_accel_delta
     env_params["max_steer_delta"] = args.max_steer_delta
@@ -311,6 +327,10 @@ def _make_env_params(args, scenario):
     env_params["route_guided_replan_distance"] = args.route_guided_replan_distance
     env_params["route_guided_strict_control"] = args.route_guided_strict_control
     env_params["force_route_guided_pid_control"] = args.force_route_guided_pid_control
+    env_params["collection_pid_noise"] = args.collection_pid_noise
+    env_params["collection_steer_noise_std"] = args.collection_steer_noise_std
+    env_params["collection_accel_noise_std"] = args.collection_accel_noise_std
+    env_params["collection_noise_decay_steps"] = args.collection_noise_decay_steps
     env_params["draw_global_route_blue_line"] = args.draw_global_route_blue_line
     env_params["global_route_blue_line_life_time"] = (
         args.global_route_blue_line_life_time
@@ -392,6 +412,7 @@ def _run_scenario(args, scenario, device):
         state_shape=env.observation_space.shape,
         action_shape=env.action_space.shape,
         action_repeat=config["action_repeat"],
+        episode_horizon=env._max_episode_steps,
         device=device,
         seed=config["seed"],
         gamma_c=config["gamma_c"],
@@ -675,6 +696,12 @@ if __name__ == "__main__":
         help="Ego route-guided PID target speed in km/h",
     )
     parser.add_argument(
+        "--cost-desired-speed-mps",
+        type=float,
+        default=params["cost_desired_speed_mps"],
+        help="Overspeed cost threshold in m/s",
+    )
+    parser.add_argument(
         "--control-smoothing-alpha",
         type=float,
         default=params["control_smoothing_alpha"],
@@ -804,7 +831,31 @@ if __name__ == "__main__":
         "--force-route-guided-pid-control",
         action=argparse.BooleanOptionalAction,
         default=params["force_route_guided_pid_control"],
-        help="Force ego to follow the live global route with PID control in every training phase",
+        help="Debug only: force route-guided PID while collection_mode is enabled",
+    )
+    parser.add_argument(
+        "--collection-pid-noise",
+        action=argparse.BooleanOptionalAction,
+        default=params["collection_pid_noise"],
+        help="Add small exploration noise to route-guided PID during initial collection",
+    )
+    parser.add_argument(
+        "--collection-steer-noise-std",
+        type=float,
+        default=params["collection_steer_noise_std"],
+        help="Steer noise std for route-guided PID collection control",
+    )
+    parser.add_argument(
+        "--collection-accel-noise-std",
+        type=float,
+        default=params["collection_accel_noise_std"],
+        help="Throttle/brake noise std for route-guided PID collection control",
+    )
+    parser.add_argument(
+        "--collection-noise-decay-steps",
+        type=int,
+        default=params["collection_noise_decay_steps"],
+        help="Linear decay steps for route-guided PID collection noise",
     )
     parser.add_argument(
         "--draw-global-route-blue-line",

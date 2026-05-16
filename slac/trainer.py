@@ -179,6 +179,12 @@ class Trainer:
         # Time to start training.
         self.start_time = time()
 
+    def _set_collection_mode(self, enabled):
+        if hasattr(self.env, "set_collection_mode"):
+            self.env.set_collection_mode(enabled)
+        if self.env_test is not self.env and hasattr(self.env_test, "set_collection_mode"):
+            self.env_test.set_collection_mode(enabled)
+
     def _load_existing_log(self):
         if not os.path.exists(self.csv_path):
             return
@@ -733,6 +739,7 @@ class Trainer:
     def _run_collection_phase(self, collection_step, latent_pretrain_step, train_step, t):
         if collection_step >= self.initial_collection_steps:
             return collection_step, t
+        self._set_collection_mode(True)
         collection_policy = self._collection_policy_name()
         print(f"# Collect trajectories using {collection_policy}.")
         bar = tqdm(
@@ -788,6 +795,7 @@ class Trainer:
         train_step,
         t,
     ):
+        self._set_collection_mode(False)
         if latent_pretrain_step >= self.initial_learning_steps:
             return latent_pretrain_step
         print("# Updating latent variable model.")
@@ -845,6 +853,27 @@ class Trainer:
         self.algo.epoch_costreturns = [0]
         self.algo.epoch_rewardreturns = [0]
 
+    def _record_train_step_info(self, step_env):
+        info = getattr(self.algo, "last_info", {}) or {}
+        self.writer.add_scalar(
+            "control/route_guided_used_train",
+            float(info.get("route_guided_used", False)),
+            step_env,
+        )
+        self.writer.add_scalar(
+            "control/actor_used_train",
+            float(info.get("actor_used", False)),
+            step_env,
+        )
+        episode_summary = getattr(self.algo, "last_episode_summary", None)
+        if not episode_summary:
+            return
+        self.writer.add_scalar("episode/length_train", episode_summary["length"], step_env)
+        self.writer.add_scalar("episode/success_train", episode_summary["success"], step_env)
+        self.writer.add_scalar("episode/collision_train", episode_summary["collision"], step_env)
+        self.writer.add_scalar("episode/timeout_train", episode_summary["timeout"], step_env)
+        self.writer.add_scalar("episode/offroad_train", episode_summary["offroad"], step_env)
+
     def _run_formal_rl_phase(
         self,
         collection_step,
@@ -855,6 +884,7 @@ class Trainer:
     ):
         if train_step >= final_train_step:
             return train_step, t
+        self._set_collection_mode(False)
         print("# Updating latent, actor, critic, safe critic, model.")
         train_total = max(1, final_train_step * self.action_repeat)
         bar = tqdm(
@@ -889,6 +919,7 @@ class Trainer:
                 t,
             )
             step_env = step * self.action_repeat
+            self._record_train_step_info(step_env)
             bar.set_postfix_str(f"env_step={step_env}", refresh=False)
             if step_env % self.eval_interval == 0:
                 self.evaluate(step_env)
@@ -946,6 +977,7 @@ class Trainer:
 
         try:
             if collection_step < self.initial_collection_steps:
+                self._set_collection_mode(True)
                 t = self._reset_training_episode()
                 self._remember_progress(
                     "environment_collection",
@@ -960,6 +992,7 @@ class Trainer:
                     train_step,
                     t,
                 )
+            self._set_collection_mode(False)
             latent_pretrain_step = self._run_latent_pretraining_phase(
                 collection_step,
                 latent_pretrain_step,
@@ -967,6 +1000,7 @@ class Trainer:
                 t,
             )
             if train_step < final_train_step:
+                self._set_collection_mode(False)
                 t = self._reset_training_episode()
                 self._remember_progress(
                     "formal_rl_training",
@@ -1065,12 +1099,17 @@ class Trainer:
         return cv2.waitKey(1) & 0xFF == ord('q')
 
     def _evaluate_episode(self, record_video, step_env, video_spf):
+        if hasattr(self.env_test, "set_collection_mode"):
+            self.env_test.set_collection_mode(False)
         self._reset_latent_state()
         state, _ = self.env_test.reset()
         self.ob_test.reset_episode(state)
         episode_return = 0.0
         cost_return = 0.0
         eval_step = 0
+        route_guided_steps = 0.0
+        actor_steps = 0.0
+        last_info = {}
         steps_until_dump_obs = 20
         obs_list = []
         recons_list = []
@@ -1084,17 +1123,31 @@ class Trainer:
             steps_until_dump_obs -= 1
 
             state, reward, done, trunc, info = self.env_test.step(action)
+            last_info = info
             cost = info["cost"]
             self.ob_test.append(state, action)
             episode_return += reward
             cost_return += cost
             eval_step += 1
+            route_guided_steps += float(info.get("route_guided_used", False))
+            actor_steps += float(info.get("actor_used", False))
 
             if self._show_playback_frame(self._playback_frame(state)):
                 break
-            if done or trunc or eval_step > self.env._max_episode_steps:
+            max_eval_steps = getattr(self.env_test, "_max_episode_steps", self.env._max_episode_steps)
+            if done or trunc or eval_step > max_eval_steps:
                 break
-        return episode_return, cost_return, obs_list, recons_list
+        episode_length = max(1, eval_step)
+        stats = {
+            "success": float(last_info.get("is_success", False)),
+            "collision": float(last_info.get("is_collision", False)),
+            "timeout": float(last_info.get("is_timeout", False)),
+            "offroad": float(last_info.get("is_offroad", False)),
+            "length": float(eval_step),
+            "route_guided_used_rate": route_guided_steps / episode_length,
+            "actor_used_rate": actor_steps / episode_length,
+        }
+        return episode_return, cost_return, obs_list, recons_list, stats
 
     def _write_eval_video(self, obs_list, recons_list, step_env, video_fps):
         if not obs_list or not recons_list:
@@ -1102,7 +1155,7 @@ class Trainer:
         video = np.concatenate([obs_list, recons_list], axis=2)
         self.writer.add_video("video/eval", [video], global_step=step_env, fps=video_fps)
 
-    def _log_evaluation(self, step_env, reward_returns, cost_returns):
+    def _log_evaluation(self, step_env, reward_returns, cost_returns, eval_stats):
         self.log["step"].append(step_env)
         mean_reward_return = np.mean(reward_returns)
         mean_cost_return = np.mean(cost_returns)
@@ -1118,14 +1171,27 @@ class Trainer:
         self.writer.add_scalar("cost/test", mean_cost_return, step_env)
         self.writer.add_scalar("cost/test_median", median_cost_return, step_env)
         self.writer.add_histogram("cost/test_hist", np.array(cost_returns), step_env)
+        self.writer.add_scalar("eval/success_rate", np.mean([s["success"] for s in eval_stats]), step_env)
+        self.writer.add_scalar("eval/collision_rate", np.mean([s["collision"] for s in eval_stats]), step_env)
+        self.writer.add_scalar("eval/timeout_rate", np.mean([s["timeout"] for s in eval_stats]), step_env)
+        self.writer.add_scalar("eval/offroad_rate", np.mean([s["offroad"] for s in eval_stats]), step_env)
+        self.writer.add_scalar("eval/avg_episode_length", np.mean([s["length"] for s in eval_stats]), step_env)
+        self.writer.add_scalar(
+            "eval/route_guided_used_rate",
+            np.mean([s["route_guided_used_rate"] for s in eval_stats]),
+            step_env,
+        )
         print(
             f"Steps: {step_env:<6}   Return: {mean_reward_return:<5.1f} "
             f"CostRet: {mean_cost_return:<5.1f}   Time: {self.time}"
         )
 
     def evaluate(self, step_env):
+        if hasattr(self.env_test, "set_collection_mode"):
+            self.env_test.set_collection_mode(False)
         reward_returns = []
         cost_returns = []
+        eval_stats = []
         obs_list = []
         recons_list = []
         video_spf = 4 // self.action_repeat
@@ -1133,20 +1199,23 @@ class Trainer:
 
         for episode_index in range(self.num_eval_episodes):
             result = self._evaluate_episode(episode_index == 0, step_env, video_spf)
-            episode_return, cost_return, episode_obs, episode_recons = result
+            episode_return, cost_return, episode_obs, episode_recons, stats = result
             if episode_index == 0:
                 obs_list = episode_obs
                 recons_list = episode_recons
             reward_returns.append(episode_return)
             cost_returns.append(cost_return)
+            eval_stats.append(stats)
 
         if self.show_opencv_display:
             cv2.destroyAllWindows()
         self._reset_latent_state()
         self._write_eval_video(obs_list, recons_list, step_env, video_fps)
-        self._log_evaluation(step_env, reward_returns, cost_returns)
+        self._log_evaluation(step_env, reward_returns, cost_returns, eval_stats)
 
     def play(self, num_play_episodes=1):
+        if hasattr(self.env_test, "set_collection_mode"):
+            self.env_test.set_collection_mode(False)
 
         for _ in range(num_play_episodes):
 

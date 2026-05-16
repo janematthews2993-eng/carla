@@ -54,7 +54,7 @@ class SequenceBuffer:
         self._reset_episode = True
         self.state_['camera'].append(state['camera'])
         self.state_['lidar'].append(state['lidar'])
-        self.state_['birdeye'].append(state['camera'])
+        self.state_['birdeye'].append(state['birdeye'])
 
     def append(self, action, reward, done, next_state):
         assert self._reset_episode
@@ -220,7 +220,7 @@ class CostSequenceBuffer:
         self._reset_episode = True
         self.state_['camera'].append(state['camera'])
         self.state_['lidar'].append(state['lidar'])
-        self.state_['birdeye'].append(state['camera'])
+        self.state_['birdeye'].append(state['birdeye'])
 
     def append(self, action, reward, done, next_state, cost):
         assert self._reset_episode

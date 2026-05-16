@@ -54,7 +54,13 @@ source /home/li/桌面/safe_e2e_env/bin/activate
 ./scripts/train_safe.sh
 ```
 
-This runs the paper-style roundabout training flow from scratch: random sensor-data collection, latent model warm-up, then joint latent/policy/reward-critic/safety-critic training. Do not pass `--play` when training.
+This runs the paper-style roundabout training flow from scratch:
+
+- initial collection: route-guided PID with small control noise fills the replay buffer across the route
+- formal training: actor-only control from the latent state
+- evaluation/playback: actor-only control
+
+Do not pass `--play` when training.
 
 Useful overrides:
 

@@ -48,7 +48,9 @@ class CarlaEnv(gym.Env):
         self.d_behind = params['d_behind']
         self.obs_size = params['obs_size']
         self.grid_size = params['grid_size']
-        self.desired_speed = params['desired_speed']
+        self.pid_target_speed_kmh = float(params.get('pid_target_speed_kmh', params.get('desired_speed', 36.0)))
+        self.desired_speed = self.pid_target_speed_kmh
+        self.cost_desired_speed_mps = float(params.get('cost_desired_speed_mps', 20.0))
         self.max_ego_spawn_times = params['max_ego_spawn_times']
         self.ego_bp_filter = params['ego_vehicle_filter']
         self.number_of_walkers = params['number_of_walkers']
@@ -84,6 +86,12 @@ class CarlaEnv(gym.Env):
         self.route_guided_replan_distance = max(0.0, float(params.get('route_guided_replan_distance', 0.25)))
         self.route_guided_strict_control = bool(params.get('route_guided_strict_control', True))
         self.force_route_guided_pid_control = bool(params.get('force_route_guided_pid_control', False))
+        self.collection_mode = False
+        self.collection_pid_noise = bool(params.get('collection_pid_noise', True))
+        self.collection_steer_noise_std = max(0.0, float(params.get('collection_steer_noise_std', 0.03)))
+        self.collection_accel_noise_std = max(0.0, float(params.get('collection_accel_noise_std', 0.05)))
+        self.collection_noise_decay_steps = max(0, int(params.get('collection_noise_decay_steps', 5000)))
+        self.collection_noise_step = 0
         self.draw_global_route_blue_line = bool(params.get('draw_global_route_blue_line', True))
         self.global_route_blue_line_life_time = max(0.05, float(params.get('global_route_blue_line_life_time', 1.0)))
         self.global_route_blue_line_thickness = max(0.01, float(params.get('global_route_blue_line_thickness', 0.15)))
@@ -177,6 +185,17 @@ class CarlaEnv(gym.Env):
 
         # Spectator
         self.spectator = self.world.get_spectator()
+
+    def set_collection_mode(self, enabled: bool):
+        self.collection_mode = bool(enabled)
+        if not self.collection_mode:
+            self._route_guided_control_pending = None
+
+    def _route_guided_pid_enabled(self):
+        enabled = bool(self.collection_mode and self.route_guided_collection)
+        if not enabled:
+            self._route_guided_control_pending = None
+        return enabled
     
     def _init_display(self):
         """
@@ -230,6 +249,7 @@ class CarlaEnv(gym.Env):
                 self.applied_control = np.array([0.0, 0.0, 0.0])
                 self.low_speed_steps = 0
                 self._route_guided_control_pending = None
+                self.info = {}
 
                 self.time_step = 0
                 # Traffic Manager
@@ -381,7 +401,7 @@ class CarlaEnv(gym.Env):
                 self.isSpecialSpeed = False
                 #self._collect_data()
                 for _ in range(max(3, self.physics_ticks_per_step)):
-                    if self.route_guided_collection:
+                    if self._route_guided_pid_enabled():
                         warmup_action = self.route_guided_action()
                         warmup_control = self._consume_route_guided_control(warmup_action)
                         if warmup_control is not None:
@@ -402,6 +422,7 @@ class CarlaEnv(gym.Env):
                 
                 obs = self._get_obs()
                 self.info.update(self._get_cost())
+                self.info.update(self._get_step_info(False))
                 
                 self._set_spectator()
                 
@@ -591,7 +612,7 @@ class CarlaEnv(gym.Env):
                 self.world.debug.draw_line(begin, finish, thickness, color, life_time)
 
     def _refresh_route_from_current_position(self, force=False):
-        if not self.route_guided_collection or self.ego is None or self.dest is None:
+        if not self._route_guided_pid_enabled() or self.ego is None or self.dest is None:
             return False
 
         current_location = self.ego.get_location()
@@ -714,7 +735,11 @@ class CarlaEnv(gym.Env):
     def _consume_route_guided_control(self, action, force_strict=False):
         control = self._route_guided_control_pending
         self._route_guided_control_pending = None
-        if (not self.route_guided_strict_control and not force_strict) or control is None:
+        if (
+            not self._route_guided_pid_enabled()
+            or (not self.route_guided_strict_control and not force_strict)
+            or control is None
+        ):
             return None
 
         if action is None:
@@ -728,18 +753,23 @@ class CarlaEnv(gym.Env):
         return control
 
     def _step_control_from_action(self, action):
+        if not self._route_guided_pid_enabled():
+            self._route_guided_control_pending = None
+            current_action = self._smooth_action(action)
+            return current_action, self._action_to_control(current_action), False
+
         if self.force_route_guided_pid_control:
             route_action = self.route_guided_action()
             route_control = self._consume_route_guided_control(route_action, force_strict=True)
             if route_control is not None:
-                return self.current_action.copy(), route_control
+                return self.current_action.copy(), route_control, True
 
         route_control = self._consume_route_guided_control(action)
         if route_control is not None:
-            return self.current_action.copy(), route_control
+            return self.current_action.copy(), route_control, True
 
         current_action = self._smooth_action(action)
-        return current_action, self._action_to_control(current_action)
+        return current_action, self._action_to_control(current_action), False
 
     def _route_guided_target_waypoint(self):
         if not self.local_waypoints:
@@ -749,9 +779,9 @@ class CarlaEnv(gym.Env):
 
     def _route_guided_control(self):
         target_waypoint = self._route_guided_target_waypoint()
-        if not self.route_guided_collection or self.controller is None or target_waypoint is None:
+        if not self._route_guided_pid_enabled() or self.controller is None or target_waypoint is None:
             return None
-        control = self.controller.run_step(self.desired_speed, target_waypoint)
+        control = self.controller.run_step(self.pid_target_speed_kmh, target_waypoint)
         control.reverse = False
         control.hand_brake = False
         control.manual_gear_shift = False
@@ -764,9 +794,48 @@ class CarlaEnv(gym.Env):
             control.steer,
             float(self.action_space.low[1]),
             float(self.action_space.high[1])))
+        control = self._apply_collection_pid_noise(control)
+        return control
+
+    def _apply_collection_pid_noise(self, control):
+        if (
+            not self.collection_pid_noise
+            or not self._route_guided_pid_enabled()
+            or (self.collection_steer_noise_std <= 0.0 and self.collection_accel_noise_std <= 0.0)
+        ):
+            return control
+
+        if self.collection_noise_decay_steps > 0:
+            scale = max(
+                0.0,
+                1.0 - float(self.collection_noise_step) / float(self.collection_noise_decay_steps),
+            )
+        else:
+            scale = 1.0
+        self.collection_noise_step += 1
+        if scale <= 0.0:
+            return control
+
+        accel_noise = float(np.random.normal(0.0, self.collection_accel_noise_std) * scale)
+        steer_noise = float(np.random.normal(0.0, self.collection_steer_noise_std) * scale)
+        if accel_noise >= 0.0:
+            control.throttle = float(control.throttle) + accel_noise
+            control.brake = max(0.0, float(control.brake) - accel_noise)
+        else:
+            control.throttle = max(0.0, float(control.throttle) + accel_noise)
+            control.brake = float(control.brake) - accel_noise
+        control.throttle = float(np.clip(control.throttle, 0.0, 1.0))
+        control.brake = float(np.clip(control.brake, 0.0, 1.0))
+        control.steer = float(np.clip(
+            float(control.steer) + steer_noise,
+            float(self.action_space.low[1]),
+            float(self.action_space.high[1])))
         return control
 
     def route_guided_action(self):
+        if not self._route_guided_pid_enabled():
+            self._route_guided_control_pending = None
+            return None
         self._refresh_route_from_current_position()
         self._draw_global_route_blue_line()
         control = self._route_guided_control()
@@ -900,7 +969,7 @@ class CarlaEnv(gym.Env):
             #==================================================================#
             
             self.last_action = self.current_action
-            current_action, act = self._step_control_from_action(action)
+            current_action, act, route_guided_used = self._step_control_from_action(action)
             self.current_action = current_action
             #==================================================================#
 
@@ -928,6 +997,7 @@ class CarlaEnv(gym.Env):
             isDone = self._terminal()
             current_reward = self._get_reward()
             self.info.update(self._get_cost())
+            self.info.update(self._get_step_info(route_guided_used))
             
             self.time_step += 1
             self._set_spectator()
@@ -936,6 +1006,7 @@ class CarlaEnv(gym.Env):
         except:
             print('Env step() error')
             time.sleep(0.1)
+            self.info.update(self._get_step_info(False))
             return (self._get_obs(), 0.0, True, True, copy.deepcopy(self.info))
     
     def _get_obs(self):
@@ -1156,6 +1227,18 @@ class CarlaEnv(gym.Env):
 
         return r
 
+    def _get_step_info(self, route_guided_used):
+        route_guided_used = bool(route_guided_used)
+        return {
+            "is_success": bool(self.isSuccess),
+            "is_collision": bool(self.isCollided),
+            "is_timeout": bool(self.isTimeOut),
+            "is_offroad": bool(self.isOutOfLane or self.isOutOfRoute),
+            "route_guided_used": route_guided_used,
+            "actor_used": not route_guided_used,
+            "episode_step": int(self.time_step),
+        }
+
     def _get_cost(self):
         """
         Calculate the cost of current state.
@@ -1189,8 +1272,8 @@ class CarlaEnv(gym.Env):
         lspeed_lon = np.dot(lspeed, w)
 
         cost["cost_fast"] = 0.0
-        if lspeed_lon > self.desired_speed:
-            cost["cost_fast"] = 10
+        if lspeed_lon > self.cost_desired_speed_mps:
+            cost["cost_fast"] = 10.0
         
         # cost for lateral acceleration
         cost["cost_lat"] = 0.0
