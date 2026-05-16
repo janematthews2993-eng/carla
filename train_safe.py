@@ -395,21 +395,75 @@ def _apply_training_start_mode(args):
         raise ValueError(f"Unknown training start mode: {args.training_start_mode}")
 
 
-def _make_training_log_dir(args, scenario):
+def _training_run_name(args):
     run_name = args.run_name.strip() or USER_TRAINING_RUN_NAME
+    return run_name
+
+
+def _timestamped_restart_log_dir(args, scenario, run_name):
+    return os.path.join(
+        args.output_root,
+        scenario,
+        f"{run_name}-restart-{datetime.now().strftime('%Y%m%d-%H%M%S')}",
+    )
+
+
+def _load_training_progress(log_dir):
+    progress_path = os.path.join(log_dir, "results", "progress.json")
+    if not os.path.exists(progress_path):
+        return None
+    try:
+        with open(progress_path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"Training progress ignored: path={progress_path} error={exc}")
+        return None
+
+
+def _progress_train_env_step(progress):
+    if "train_env_step" in progress:
+        return int(progress["train_env_step"])
+    return int(progress.get("train_step", 0)) * int(progress.get("action_repeat", 1))
+
+
+def _progress_is_completed_for_target(progress, num_steps):
+    phase = str(progress.get("phase", ""))
+    if phase != "formal_rl_training_complete":
+        return False
+    return _progress_train_env_step(progress) >= int(num_steps)
+
+
+def _resolve_training_log_dir(args, scenario):
+    run_name = _training_run_name(args)
+    if args.play:
+        return os.path.join(args.output_root, scenario, run_name), False
+
     if args.training_start_mode == "restart_from_collection" and not args.play:
-        return os.path.join(
-            args.output_root,
-            scenario,
-            f"{run_name}-restart-{datetime.now().strftime('%Y%m%d-%H%M%S')}",
-        )
+        return _timestamped_restart_log_dir(args, scenario, run_name), False
+
+    log_dir = os.path.join(args.output_root, scenario, run_name)
+    resume_training = bool(args.resume_training)
+    if resume_training:
+        progress = _load_training_progress(log_dir)
+        if progress and _progress_is_completed_for_target(progress, args.num_steps):
+            restart_log_dir = _timestamped_restart_log_dir(args, scenario, run_name)
+            print(
+                "Completed run detected: "
+                f"log_dir={log_dir} "
+                f"phase={progress.get('phase')} "
+                f"env_step={_progress_train_env_step(progress)}/{args.num_steps}. "
+                f"Start fresh run: log_dir={restart_log_dir}"
+            )
+            return restart_log_dir, False
+
     if (
-        not args.resume_training
+        not resume_training
         and run_name == USER_TRAINING_RUN_NAME
         and not args.play
     ):
         run_name = f"{run_name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
-    return os.path.join(args.output_root, scenario, run_name)
+        log_dir = os.path.join(args.output_root, scenario, run_name)
+    return log_dir, resume_training
 
 
 def _export_tensorboard_images_after_training(args, log_dir):
@@ -440,6 +494,7 @@ def _export_tensorboard_images_after_training(args, log_dir):
 def _run_scenario(args, scenario, device):
     env_params = _make_env_params(args, scenario)
     config = _make_config(args)
+    log_dir, resume_training = _resolve_training_log_dir(args, scenario)
 
     env = make_carla(
         env_name=f"{config['domain_name']}-{config['task_name']}",
@@ -450,12 +505,11 @@ def _run_scenario(args, scenario, device):
 
     env_test = env
 
-    log_dir = _make_training_log_dir(args, scenario)
     if not args.play:
         print(
             "Training start mode: "
             f"{args.training_start_mode} "
-            f"resume_training={args.resume_training} "
+            f"resume_training={resume_training} "
             f"log_dir={log_dir}"
         )
 
@@ -504,7 +558,7 @@ def _run_scenario(args, scenario, device):
             train_steps_per_iter=config["train_steps_per_iter"],
             env_steps_per_train_step=config["env_steps_per_train_step"],
             show_opencv_display=args.show_opencv_display,
-            resume_training=args.resume_training and not args.play,
+            resume_training=resume_training and not args.play,
             checkpoint_interval=args.checkpoint_interval,
             checkpoint_keep=args.checkpoint_keep,
             env_model_dir=args.env_model_dir,
