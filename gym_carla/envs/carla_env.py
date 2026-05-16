@@ -181,6 +181,9 @@ class CarlaEnv(gym.Env):
         self.applied_control = np.array([0.0, 0.0, 0.0])
         self.low_speed_steps = 0
         self._route_guided_control_pending = None
+        self._last_route_guided_diagnostics = {}
+        self._last_route_guided_target_index = 0
+        self._last_route_guided_target_path_distance = 0.0
 
         # A dict used for storing info
         self.info = {}
@@ -204,6 +207,7 @@ class CarlaEnv(gym.Env):
         self.collection_mode = bool(enabled)
         if not self.collection_mode:
             self._route_guided_control_pending = None
+            self._last_route_guided_diagnostics = {}
 
     def _route_guided_pid_enabled(self):
         enabled = bool(self.collection_mode and self.route_guided_collection)
@@ -262,6 +266,9 @@ class CarlaEnv(gym.Env):
                 self.applied_control = np.array([0.0, 0.0, 0.0])
                 self.low_speed_steps = 0
                 self._route_guided_control_pending = None
+                self._last_route_guided_diagnostics = {}
+                self._last_route_guided_target_index = 0
+                self._last_route_guided_target_path_distance = 0.0
                 self.info = {}
 
                 self.time_step = 0
@@ -383,7 +390,8 @@ class CarlaEnv(gym.Env):
                     raise ValueError("Destination is too close to the configured start point.")
 
                 # route_planer
-                route = self._trace_route(start_transform.location, self.dest.location)
+                route_start = self._project_to_driving_location(start_transform.location)
+                route = self._trace_route(route_start, self.dest.location)
                 if not self._set_route_plan(route):
                     raise RuntimeError("Global route planner returned an empty route.")
 
@@ -410,6 +418,8 @@ class CarlaEnv(gym.Env):
                 self.isOutOfLane = False
                 self.isOutOfRoute = False
                 self.isSpecialSpeed = False
+                if self._route_guided_pid_enabled():
+                    self._set_ego_forward_speed(self.reset_start_speed)
                 warmup_ticks = max(3, self.physics_ticks_per_step)
                 if self._route_guided_pid_enabled():
                     warmup_ticks = max(warmup_ticks, self.route_guided_reset_warmup_ticks)
@@ -557,6 +567,18 @@ class CarlaEnv(gym.Env):
         self.ego.set_target_velocity(velocity)
         self.applied_control[0] = max(self.applied_control[0], self.min_moving_throttle)
 
+    def _project_to_driving_location(self, location):
+        try:
+            waypoint = self.map.get_waypoint(
+                location,
+                project_to_road=True,
+                lane_type=carla.LaneType.Driving)
+        except TypeError:
+            waypoint = self.map.get_waypoint(location, True, carla.LaneType.Driving)
+        if waypoint is None:
+            return location
+        return waypoint.transform.location
+
     def _trace_route(self, start_location, dest_location):
         key = (
             round(start_location.x, 3),
@@ -634,7 +656,8 @@ class CarlaEnv(gym.Env):
             ):
                 return False
 
-        route = self.global_route_planer.trace_route(current_location, self.dest.location)
+        route_start = self._project_to_driving_location(current_location)
+        route = self.global_route_planer.trace_route(route_start, self.dest.location)
         if not self._set_route_plan(route):
             return False
         self._last_route_replan_step = self.time_step
@@ -780,12 +803,52 @@ class CarlaEnv(gym.Env):
         if not self.local_waypoints:
             return None
         if self.ego is not None and self.route_guided_target_distance > 0.0:
-            ego_location = self.ego.get_location()
-            for waypoint in self.local_waypoints:
-                if ego_location.distance(waypoint.transform.location) >= self.route_guided_target_distance:
+            last_location = self.ego.get_location()
+            path_distance = 0.0
+            for index, waypoint in enumerate(self.local_waypoints):
+                waypoint_location = waypoint.transform.location
+                path_distance += last_location.distance(waypoint_location)
+                if path_distance >= self.route_guided_target_distance:
+                    self._last_route_guided_target_index = index
+                    self._last_route_guided_target_path_distance = path_distance
                     return waypoint
+                last_location = waypoint_location
         index = min(self.route_guided_lookahead, len(self.local_waypoints) - 1)
+        self._last_route_guided_target_index = index
+        if self.ego is not None:
+            self._last_route_guided_target_path_distance = self.ego.get_location().distance(
+                self.local_waypoints[index].transform.location)
         return self.local_waypoints[index]
+
+    def _ignore_start_front_vehicle_for_route_guided(self, speed_mps):
+        startup_steps = max(
+            3,
+            int(np.ceil(self.route_guided_reset_warmup_ticks / max(1, self.physics_ticks_per_step))),
+        )
+        return (
+            self._route_guided_pid_enabled()
+            and speed_mps < self.anti_stall_speed
+            and self.time_step <= startup_steps
+        )
+
+    def _record_route_guided_diagnostics(self, control, target_waypoint, speed_mps, ignored_front_vehicle):
+        ego_location = self.ego.get_location()
+        target_location = target_waypoint.transform.location
+        distance_to_destination = ego_location.distance(self.dest.location) if self.dest is not None else 0.0
+        self._last_route_guided_diagnostics = {
+            "route_guided_speed_mps": float(speed_mps),
+            "route_guided_front_vehicle": bool(getattr(self, 'front_vehicle', False)),
+            "route_guided_ignored_start_front_vehicle": bool(ignored_front_vehicle),
+            "route_guided_distance_to_destination": float(distance_to_destination),
+            "route_guided_distance_to_target": float(ego_location.distance(target_location)),
+            "route_guided_target_index": int(self._last_route_guided_target_index),
+            "route_guided_target_path_distance": float(self._last_route_guided_target_path_distance),
+            "route_guided_route_length": int(len(getattr(self, "global_waypoints", []))),
+            "route_guided_local_waypoints": int(len(getattr(self, "local_waypoints", []))),
+            "route_guided_control_throttle": float(control.throttle),
+            "route_guided_control_brake": float(control.brake),
+            "route_guided_control_steer": float(control.steer),
+        }
 
     def _route_guided_control(self):
         target_waypoint = self._route_guided_target_waypoint()
@@ -795,10 +858,12 @@ class CarlaEnv(gym.Env):
         control.reverse = False
         control.hand_brake = False
         control.manual_gear_shift = False
-        if getattr(self, 'front_vehicle', False):
+        speed_mps = get_speed(self.ego) / 3.6
+        ignored_front_vehicle = self._ignore_start_front_vehicle_for_route_guided(speed_mps)
+        if getattr(self, 'front_vehicle', False) and not ignored_front_vehicle:
             control.throttle = 0.0
             control.brake = max(float(control.brake), float(self.max_brake))
-        elif get_speed(self.ego) / 3.6 < self.anti_stall_speed:
+        elif speed_mps < self.anti_stall_speed:
             control.throttle = max(float(control.throttle), self.route_guided_min_start_throttle)
             control.brake = 0.0
         control.throttle = float(np.clip(control.throttle, 0.0, 1.0))
@@ -808,6 +873,12 @@ class CarlaEnv(gym.Env):
             -self.route_guided_max_steer,
             self.route_guided_max_steer))
         control = self._apply_collection_pid_noise(control)
+        self._record_route_guided_diagnostics(
+            control,
+            target_waypoint,
+            speed_mps,
+            ignored_front_vehicle,
+        )
         return control
 
     def _apply_collection_pid_noise(self, control):
@@ -849,7 +920,8 @@ class CarlaEnv(gym.Env):
         if not self._route_guided_pid_enabled():
             self._route_guided_control_pending = None
             return None
-        self._refresh_route_from_current_position(force=True)
+        force_refresh = self.local_route_planer is None or not getattr(self, "local_waypoints", None)
+        self._refresh_route_from_current_position(force=force_refresh)
         self._draw_global_route_blue_line()
         control = self._route_guided_control()
         if control is None:
@@ -1219,7 +1291,7 @@ class CarlaEnv(gym.Env):
 
     def _get_step_info(self, route_guided_used):
         route_guided_used = bool(route_guided_used)
-        return {
+        info = {
             "is_success": bool(self.isSuccess),
             "is_collision": bool(self.isCollided),
             "is_timeout": bool(self.isTimeOut),
@@ -1228,6 +1300,9 @@ class CarlaEnv(gym.Env):
             "actor_used": not route_guided_used,
             "episode_step": int(self.time_step),
         }
+        if route_guided_used:
+            info.update(self._last_route_guided_diagnostics)
+        return info
 
     def _get_cost(self):
         """

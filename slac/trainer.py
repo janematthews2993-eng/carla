@@ -777,6 +777,7 @@ class Trainer:
                 self.writer,
             )
             collection_step = step
+            self._record_collection_step_info(collection_step)
             self._remember_progress(
                 "environment_collection",
                 collection_step,
@@ -877,6 +878,29 @@ class Trainer:
         )
         self.algo.epoch_costreturns = [0]
         self.algo.epoch_rewardreturns = [0]
+
+    def _record_collection_step_info(self, collection_step):
+        info = getattr(self.algo, "last_info", {}) or {}
+        if not info:
+            return
+        scalars = {
+            "collection/route_guided_used": float(info.get("route_guided_used", False)),
+            "collection/actor_used": float(info.get("actor_used", False)),
+            "collection/front_vehicle": float(info.get("route_guided_front_vehicle", False)),
+            "collection/ignored_start_front_vehicle": float(
+                info.get("route_guided_ignored_start_front_vehicle", False)
+            ),
+            "collection/speed_mps": info.get("route_guided_speed_mps"),
+            "collection/distance_to_destination": info.get("route_guided_distance_to_destination"),
+            "collection/route_length": info.get("route_guided_route_length"),
+            "collection/target_path_distance": info.get("route_guided_target_path_distance"),
+            "collection/pid_throttle": info.get("route_guided_control_throttle"),
+            "collection/pid_brake": info.get("route_guided_control_brake"),
+            "collection/pid_steer": info.get("route_guided_control_steer"),
+        }
+        for tag, value in scalars.items():
+            if value is not None:
+                self.writer.add_scalar(tag, float(value), collection_step)
 
     def _record_train_step_info(self, step_env):
         info = getattr(self.algo, "last_info", {}) or {}

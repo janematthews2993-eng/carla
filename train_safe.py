@@ -103,11 +103,11 @@ USER_PHYSICS_TICKS_PER_STEP = 2
 
 # 环境采集阶段是否严格直接执行全局路线 PID 控制，避免再次动作平滑导致转向滞后。
 USER_ROUTE_GUIDED_STRICT_CONTROL = True
-USER_ROUTE_GUIDED_TARGET_DISTANCE = 8.0
+USER_ROUTE_GUIDED_TARGET_DISTANCE = 6.0
 USER_ROUTE_GUIDED_MAX_STEER = 0.85
-USER_ROUTE_GUIDED_MIN_START_THROTTLE = 0.55
-USER_ROUTE_GUIDED_RESET_WARMUP_TICKS = 10
-USER_NPC_SPAWN_EXCLUSION_RADIUS = 25.0
+USER_ROUTE_GUIDED_MIN_START_THROTTLE = 0.70
+USER_ROUTE_GUIDED_RESET_WARMUP_TICKS = 20
+USER_NPC_SPAWN_EXCLUSION_RADIUS = 45.0
 
 USER_COLLECTION_PID_NOISE = True
 USER_COLLECTION_STEER_NOISE_STD = 0.03
@@ -187,8 +187,8 @@ params = {
     "route_guided_collection": True,
     "route_guided_lookahead": 5,
     "route_guided_target_distance": USER_ROUTE_GUIDED_TARGET_DISTANCE,
-    "route_guided_replan_interval": 1,
-    "route_guided_replan_distance": 0.0,
+    "route_guided_replan_interval": 5,
+    "route_guided_replan_distance": 2.0,
     "route_guided_max_steer": USER_ROUTE_GUIDED_MAX_STEER,
     "route_guided_min_start_throttle": USER_ROUTE_GUIDED_MIN_START_THROTTLE,
     "route_guided_reset_warmup_ticks": USER_ROUTE_GUIDED_RESET_WARMUP_TICKS,
