@@ -67,7 +67,8 @@ USER_TRAINING_RUN_NAME = "active"
 # 训练启动模式：
 # "resume_latest"：默认，读取当前 run 最新 checkpoint，并只继续剩余训练步数。
 # "restart_from_collection"：新建一个 restart run，从 initial collection 重新跑完整流程。
-USER_TRAINING_START_MODE = "resume_latest"
+# restart_from_collection 会先训练 envmodel/latent.pth，再从 formal_rl_step=1 开始 ego RL。
+USER_TRAINING_START_MODE = "restart_from_collection"
 
 # 旧开关保留给 CLI/兼容代码；实际默认值由 USER_TRAINING_START_MODE 决定。
 USER_RESUME_TRAINING = USER_TRAINING_START_MODE == "resume_latest"

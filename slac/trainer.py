@@ -630,18 +630,37 @@ class Trainer:
         self._atomic_json_save(progress, self.progress_path)
         return progress
 
+    def _environment_model_paths(self):
+        model_name = "latent.pth"
+        model_dir = os.path.abspath(self.env_model_dir)
+        model_path = os.path.join(model_dir, model_name)
+        metadata_path = os.path.join(model_dir, "metadata.json")
+        return model_name, model_dir, model_path, metadata_path
+
     def _save_environment_model(self, phase, collection_step, latent_pretrain_step, train_step):
-        os.makedirs(self.env_model_dir, exist_ok=True)
-        torch.save(self.algo.latent.state_dict(), os.path.join(self.env_model_dir, "latent.pth"))
+        model_name, model_dir, model_path, metadata_path = self._environment_model_paths()
+        os.makedirs(model_dir, exist_ok=True)
+        torch.save(self.algo.latent.state_dict(), model_path)
         metadata = {
             "phase": phase,
+            "model_name": model_name,
+            "model_dir": model_dir,
+            "model_path": model_path,
             "collection_step": int(collection_step),
             "latent_pretrain_step": int(latent_pretrain_step),
             "train_step": int(train_step),
             "source_log_dir": self.log_dir,
         }
-        self._atomic_json_save(metadata, os.path.join(self.env_model_dir, "metadata.json"))
-        print(f"Environment model saved: {self.env_model_dir}")
+        self._atomic_json_save(metadata, metadata_path)
+        print(f"Environment model saved: name={model_name} dir={model_dir}")
+
+    def _announce_formal_rl_environment_model(self):
+        model_name, model_dir, model_path, _ = self._environment_model_paths()
+        source = model_path if os.path.exists(model_path) else "checkpoint latent state"
+        print(
+            "# Formal ego RL uses environment model: "
+            f"name={model_name} dir={model_dir} source={source}"
+        )
 
     def _prune_model_snapshots(self, phase):
         phase_dir = os.path.join(self.model_root_dir, self._phase_folder(phase))
@@ -1053,10 +1072,12 @@ class Trainer:
             if not resume_formal_rl:
                 train_step = 0
             if train_step < final_train_step:
+                self._announce_formal_rl_environment_model()
                 if train_step == 0:
                     print(
                         "# Formal ego RL starts from step 1; "
-                        "environment collection steps are not counted."
+                        "environment collection steps are not counted. "
+                        "formal_rl_step=0"
                     )
                 self._set_collection_mode(False)
                 t = self._reset_training_episode()
