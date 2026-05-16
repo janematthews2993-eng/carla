@@ -27,7 +27,7 @@ from slac.trainer import Trainer, TrainerSettings
 # ========================= 用户可直接修改的核心训练配置 =========================
 # NPC 车辆数量：环岛训练中的周围车辆数量；
 # 适当增加可提高交通密度，但过大将明显拖慢 CARLA。
-USER_NPC_VEHICLES = 50
+USER_NPC_VEHICLES = 20
 
 # ego 路线引导 PID 目标速度：单位 km/h。
 # 当前控制器 VehiclePIDController 按 km/h 解释该值；提高后环境采集和训练阶段 ego 会更快。
@@ -42,8 +42,8 @@ USER_TRAFFIC_MANAGER_SPEED_DIFFERENCE = -40.0
 USER_FORCE_ROUTE_GUIDED_PID_CONTROL = True
 
 # 环境信息采集阶段总步数：
-# 训练正式开始前，使用路线引导策略采集经验并写入 replay buffer。
-USER_INITIAL_COLLECTION_STEPS = 10000
+# 训练正式开始前，使用路线引导策略采集经验并写入 replay buffer；论文复现默认 5000。
+USER_INITIAL_COLLECTION_STEPS = 5000
 
 # 潜变量模型预训练阶段更新步数：不继续运行 CARLA，只用已采集数据训练 SLAC latent model。
 USER_INITIAL_LEARNING_STEPS = 10000
@@ -75,13 +75,22 @@ USER_EXPORT_TENSORBOARD_IMAGES = True
 USER_TENSORBOARD_IMAGE_FORMAT = "png"
 USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
 
-# 是否显示整个训练过程中的所有可视化页面，默认关闭以提高训练速度。
+# 是否显示整个训练过程中的可视化页面，默认关闭以提高训练速度。
 # False：CARLA 离屏渲染，不显示 pygame 传感器窗口，不显示 OpenCV 回放窗口。
-# True：显示 CARLA UE4 主窗口、pygame 传感器窗口和 OpenCV 回放窗口。
+# True：训练仍保持 CARLA 离屏以避免 UE4 窗口崩溃，显示 pygame 传感器窗口和 OpenCV 回放窗口。
 USER_SHOW_ALL_VISUALIZATION_PAGES = False
 
+# 是否启用 CARLA 无渲染模式。
+# False：保留 camera/LiDAR/BEV 传感器渲染，符合论文复现；仍默认使用 RenderOffScreen 不显示窗口。
+# True：最快，但 GPU camera 会返回空画面，不用于论文 RGB 图像训练结果。
+USER_CARLA_NO_RENDERING_MODE = False
+
 # 是否在 CARLA 主界面画出 ego 当前点到终点的实时全局规划蓝线。
-USER_DRAW_GLOBAL_ROUTE_BLUE_LINE = True
+USER_DRAW_GLOBAL_ROUTE_BLUE_LINE = False
+
+# 每个环境步内部推进多少个 CARLA 物理 tick；数值越小训练越快。
+# 2 是速度和车辆物理稳定性的折中；如只追求最快可改为 1。
+USER_PHYSICS_TICKS_PER_STEP = 2
 
 # 环境采集阶段是否严格直接执行全局路线 PID 控制，避免再次动作平滑导致转向滞后。
 USER_ROUTE_GUIDED_STRICT_CONTROL = True
@@ -150,8 +159,9 @@ params = {
     "min_moving_throttle": 0.45,
     "anti_stall_throttle": 0.85,
     "reset_start_speed": 3.0,
-    "physics_ticks_per_step": 5,
+    "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
     "sensor_wait_timeout": 1.0,
+    "carla_no_rendering_mode": USER_CARLA_NO_RENDERING_MODE,
     "route_guided_collection": True,
     "route_guided_lookahead": 5,
     "route_guided_replan_interval": 1,
@@ -227,6 +237,21 @@ def _configure_training_performance(args):
 
 
 def _apply_visualization_defaults(args):
+    if args.carla_no_rendering_mode:
+        if args.enable_display is None:
+            args.enable_display = False
+        if args.show_opencv_display is None:
+            args.show_opencv_display = False
+        if args.carla_render_offscreen is None:
+            args.carla_render_offscreen = True
+        return
+    if not args.play:
+        if args.enable_display is None:
+            args.enable_display = args.show_all_visualization_pages
+        if args.show_opencv_display is None:
+            args.show_opencv_display = args.show_all_visualization_pages
+        args.carla_render_offscreen = True
+        return
     if args.enable_display is None:
         args.enable_display = args.show_all_visualization_pages
     if args.show_opencv_display is None:
@@ -279,6 +304,7 @@ def _make_env_params(args, scenario):
     env_params["reset_start_speed"] = args.reset_start_speed
     env_params["physics_ticks_per_step"] = args.physics_ticks_per_step
     env_params["sensor_wait_timeout"] = args.sensor_wait_timeout
+    env_params["carla_no_rendering_mode"] = args.carla_no_rendering_mode
     env_params["route_guided_collection"] = args.route_guided_collection
     env_params["route_guided_lookahead"] = args.route_guided_lookahead
     env_params["route_guided_replan_interval"] = args.route_guided_replan_interval
@@ -447,7 +473,7 @@ def main(args):
     render_offscreen = args.carla_render_offscreen
     carla_quality_level = args.carla_quality_level
     if carla_quality_level is None:
-        carla_quality_level = "Epic"
+        carla_quality_level = "Low"
 
     with managed_carla_server(
         carla_root=args.carla_root,
@@ -737,6 +763,12 @@ if __name__ == "__main__":
         type=float,
         default=params["sensor_wait_timeout"],
         help="Seconds to wait for current-frame camera/LiDAR data",
+    )
+    parser.add_argument(
+        "--carla-no-rendering-mode",
+        action=argparse.BooleanOptionalAction,
+        default=params["carla_no_rendering_mode"],
+        help="Enable CARLA WorldSettings.no_rendering_mode for fastest training; GPU camera sensors return empty images",
     )
     parser.add_argument(
         "--route-guided-collection",

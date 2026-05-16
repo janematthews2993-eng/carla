@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-# ruff: noqa: E711,E722,F403,F405,F841
+# ruff: noqa: E402,E711,E722,F403,F405,F841
 
 # Copyright (c) 2023: Changmeng Hou (houchangmeng@gmail.edu).
 #
@@ -16,6 +16,9 @@ import copy
 import numpy as np
 import random
 import time
+
+np.bool8 = np.bool_  # type: ignore[attr-defined]
+
 import gym
 import carla
 
@@ -74,6 +77,7 @@ class CarlaEnv(gym.Env):
         self.anti_stall_throttle = params.get('anti_stall_throttle', 0.85)
         self.reset_start_speed = params.get('reset_start_speed', 0.0)
         self.sensor_wait_timeout = params.get('sensor_wait_timeout', 1.0)
+        self.carla_no_rendering_mode = bool(params.get('carla_no_rendering_mode', False))
         self.route_guided_collection = bool(params.get('route_guided_collection', True))
         self.route_guided_lookahead = max(0, int(params.get('route_guided_lookahead', 5)))
         self.route_guided_replan_interval = max(1, int(params.get('route_guided_replan_interval', 1)))
@@ -477,6 +481,10 @@ class CarlaEnv(gym.Env):
         settings = self.world.get_settings()
         needs_apply = settings.synchronous_mode != synchronous
         settings.synchronous_mode = synchronous
+        no_rendering_mode = self.carla_no_rendering_mode if synchronous else False
+        if bool(settings.no_rendering_mode) != no_rendering_mode:
+            needs_apply = True
+        settings.no_rendering_mode = no_rendering_mode
         if synchronous:
             fixed = settings.fixed_delta_seconds
             max_substeps = max(10, int(np.ceil(self.dt / 0.01)))
@@ -776,11 +784,16 @@ class CarlaEnv(gym.Env):
 
     def _wait_for_sensor_frame(self, frame):
         sensor_managers = [
-            getattr(self, "camera_left", None),
-            getattr(self, "camera_mid", None),
-            getattr(self, "camera_right", None),
             getattr(self, "lidar", None),
         ]
+        if not self.carla_no_rendering_mode:
+            sensor_managers.extend(
+                [
+                    getattr(self, "camera_left", None),
+                    getattr(self, "camera_mid", None),
+                    getattr(self, "camera_right", None),
+                ]
+            )
         sensor_managers = [sensor_manager for sensor_manager in sensor_managers if sensor_manager is not None]
         deadline = time.monotonic() + self.sensor_wait_timeout
         while time.monotonic() < deadline:
@@ -788,6 +801,14 @@ class CarlaEnv(gym.Env):
                 return True
             time.sleep(0.001)
         return all(sensor_manager.frame is not None and sensor_manager.frame >= frame for sensor_manager in sensor_managers)
+
+    def _blank_sensor_image(self):
+        return np.zeros((self.obs_size, self.obs_size, 3), dtype=np.uint8)
+
+    def _sensor_image_or_blank(self, sensor_manager):
+        if sensor_manager is None or sensor_manager.data is None:
+            return self._blank_sensor_image()
+        return sensor_manager.data.astype(np.uint8, copy=True)
     
     def _try_spawn_random_vehicle_at(self, transform, number_of_wheels=[4]):
         """
@@ -918,9 +939,13 @@ class CarlaEnv(gym.Env):
             return (self._get_obs(), 0.0, True, True, copy.deepcopy(self.info))
     
     def _get_obs(self):
-        camera_image = self.camera_mid.data
-        lidar_image = self.lidar.data
+        camera_image = self._sensor_image_or_blank(self.camera_mid)
+        lidar_image = self._sensor_image_or_blank(self.lidar)
         bev_image = self.local_birdeye_render.data
+        if bev_image is None:
+            bev_image = self._blank_sensor_image()
+        else:
+            bev_image = bev_image.astype(np.uint8, copy=True)
         lidar_image[:,:,2] = (bev_image[:,:,0] <= 10) * (bev_image[:,:,1] <= 10) * (bev_image[:,:,2] >= 240) * 255
         instruction = self.local_route_planer._target_road_option
         high_level_command  = command2vector(instruction)

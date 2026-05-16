@@ -857,7 +857,17 @@ class Trainer:
             return train_step, t
         print("# Updating latent, actor, critic, safe critic, model.")
         train_total = max(1, final_train_step * self.action_repeat)
-        for step in range(train_step + 1, final_train_step + 1):
+        bar = tqdm(
+            range(train_step + 1, final_train_step + 1),
+            desc="Formal RL training",
+            initial=train_step,
+            total=final_train_step,
+            unit="step",
+            dynamic_ncols=True,
+            mininterval=5.0,
+            bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}, {rate_fmt}{postfix}]",
+        )
+        for step in bar:
             self._remember_progress(
                 "formal_rl_training",
                 collection_step,
@@ -879,6 +889,7 @@ class Trainer:
                 t,
             )
             step_env = step * self.action_repeat
+            bar.set_postfix_str(f"env_step={step_env}", refresh=False)
             if step_env % self.eval_interval == 0:
                 self.evaluate(step_env)
                 self.algo.save_model(self.model_dir)

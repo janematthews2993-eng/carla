@@ -5,6 +5,7 @@ import socket
 import subprocess
 import time
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -13,6 +14,22 @@ DEFAULT_HOST = "127.0.0.1"
 EXPECTED_CARLA_VERSION = "0.9.16"
 NVIDIA_VULKAN_ICD = Path("/usr/share/vulkan/icd.d/nvidia_icd.json")
 CARLA_READY_POLL_SECONDS = 0.5
+
+
+@dataclass(frozen=True)
+class _CarlaLaunchContext:
+    launcher: object
+    carla_root: object
+    host: str
+    port: int
+    stream_port: int
+    secondary_port: int
+    timeout: int
+    town: object
+    no_sound: bool
+    res_x: int
+    res_y: int
+    log_path: object
 
 
 def _port_is_open(host, port):
@@ -52,6 +69,164 @@ def _check_carla_root(carla_root):
         if version != EXPECTED_CARLA_VERSION:
             raise RuntimeError(f"CARLA root version is {version}, expected {EXPECTED_CARLA_VERSION}")
     return carla_root, launcher
+
+
+def _build_carla_launch_envs(carla_root):
+    base_env = os.environ.copy()
+    base_env["CARLA_ROOT"] = str(carla_root)
+    base_env.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
+    base_env.setdefault("CUDA_VISIBLE_DEVICES", "0")
+
+    gpu_env = base_env.copy()
+    gpu_env.setdefault("__NV_PRIME_RENDER_OFFLOAD", "1")
+    gpu_env.setdefault("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
+    gpu_env.setdefault("__VK_LAYER_NV_optimus", "NVIDIA_only")
+    gpu_env.setdefault("VK_LOADER_DRIVERS_SELECT", "nvidia_icd.json")
+
+    offscreen_env = gpu_env.copy()
+    if NVIDIA_VULKAN_ICD.is_file():
+        offscreen_env.setdefault("VK_ICD_FILENAMES", str(NVIDIA_VULKAN_ICD))
+    return base_env, gpu_env, offscreen_env
+
+
+def _build_carla_launch_attempts(render_offscreen, quality_level):
+    if render_offscreen:
+        # Offscreen training is more stable here without an explicit quality-level flag.
+        return [(None, True), ("Low", True)]
+    return [(quality_level or "Low", False), (None, True), ("Low", True)]
+
+
+def _build_carla_launch_command(
+    launch_context,
+    attempt_quality,
+    attempt_offscreen,
+):
+    cmd = [str(launch_context.launcher)]
+    cmd.extend(
+        [
+            "-preferNvidia",
+            f"-carla-rpc-port={launch_context.port}",
+            f"-carla-streaming-port={launch_context.stream_port}",
+            "-NoVSync",
+            "-NoSplash",
+            "-vulkan",
+        ]
+    )
+    if attempt_quality is not None:
+        cmd.insert(2, f"-quality-level={attempt_quality}")
+    if attempt_offscreen:
+        cmd.append("-RenderOffScreen")
+    else:
+        cmd.extend(
+            [
+                "-windowed",
+                f"-ResX={int(launch_context.res_x)}",
+                f"-ResY={int(launch_context.res_y)}",
+                "-RenderOffScreen=false",
+            ]
+        )
+    if launch_context.no_sound:
+        cmd.append("-nosound")
+    return cmd
+
+
+def _start_carla_launch_process(
+    launch_context,
+    attempt_index,
+    total_attempts,
+    attempt_quality,
+    attempt_offscreen,
+    env,
+):
+    cmd = _build_carla_launch_command(
+        launch_context=launch_context,
+        attempt_quality=attempt_quality,
+        attempt_offscreen=attempt_offscreen,
+    )
+    log_file = launch_context.log_path.open("ab", buffering=0)
+    try:
+        log_file.write(f"attempt: {attempt_index}/{total_attempts}\n".encode("utf-8"))
+        log_file.write(f"command: {shlex.join(cmd)}\n".encode("utf-8"))
+        log_file.write(f"cwd: {launch_context.carla_root}\n".encode("utf-8"))
+        return subprocess.Popen(
+            cmd,
+            cwd=str(launch_context.carla_root),
+            env=env,
+            stdout=log_file,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+    finally:
+        log_file.close()
+
+
+def _recover_existing_carla_server(host, port, stream_port, secondary_port, town, timeout):
+    if not _port_is_open(host, port):
+        return False
+    try:
+        wait_for_carla(host=host, port=port, timeout=min(timeout, 60), town=town)
+        return True
+    except Exception:
+        _kill_port_owners(port, stream_port, secondary_port)
+        _wait_ports_closed(host, (port, stream_port, secondary_port))
+        return False
+
+
+def _launch_carla_server_with_retries(
+    launch_context,
+    attempts,
+    gpu_env,
+    offscreen_env,
+):
+    last_error = None
+    for attempt, (attempt_quality, attempt_offscreen) in enumerate(attempts, start=1):
+        proc = _start_carla_launch_process(
+            launch_context=launch_context,
+            attempt_index=attempt,
+            total_attempts=len(attempts),
+            attempt_quality=attempt_quality,
+            attempt_offscreen=attempt_offscreen,
+            env=offscreen_env if attempt_offscreen else gpu_env,
+        )
+        try:
+            wait_for_carla_process(
+                host=launch_context.host,
+                port=launch_context.port,
+                timeout=launch_context.timeout,
+                town=launch_context.town,
+                proc=proc,
+                log_path=launch_context.log_path,
+            )
+            return proc
+        except Exception as exc:
+            last_error = exc
+            stop_carla_server(
+                proc,
+                ports=(
+                    launch_context.port,
+                    launch_context.stream_port,
+                    launch_context.secondary_port,
+                ),
+            )
+            _wait_ports_closed(
+                launch_context.host,
+                (
+                    launch_context.port,
+                    launch_context.stream_port,
+                    launch_context.secondary_port,
+                ),
+            )
+            if attempt == len(attempts):
+                raise
+            next_quality, next_offscreen = attempts[attempt]
+            next_mode = "offscreen" if next_offscreen else "visible"
+            with launch_context.log_path.open("ab", buffering=0) as retry_log:
+                retry_log.write(
+                    f"retry: requested CARLA launch failed; trying {next_quality} {next_mode} Vulkan mode\n".encode(
+                        "utf-8"
+                    )
+                )
+    raise last_error
 
 
 def wait_for_carla(host=DEFAULT_HOST, port=2000, timeout=180, town=None):
@@ -127,104 +302,37 @@ def start_carla_server(
     carla_root, launcher = _check_carla_root(carla_root)
     stream_port = port + 1
     secondary_port = port + 2
-    if _port_is_open(host, port):
-        try:
-            wait_for_carla(host=host, port=port, timeout=min(timeout, 60), town=town)
-            return None
-        except Exception:
-            _kill_port_owners(port, stream_port, secondary_port)
-            _wait_ports_closed(host, (port, stream_port, secondary_port))
+    if _recover_existing_carla_server(host, port, stream_port, secondary_port, town, timeout):
+        return None
     if _port_is_open(host, stream_port):
         raise RuntimeError(f"CARLA streaming port is already in use: {host}:{stream_port}")
 
     log_dir = Path("logs")
     log_dir.mkdir(exist_ok=True)
     log_path = log_dir / f"carla_server_{port}.log"
-    base_env = os.environ.copy()
-    base_env["CARLA_ROOT"] = str(carla_root)
-    base_env.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
-    base_env.setdefault("CUDA_VISIBLE_DEVICES", "0")
-    gpu_env = base_env.copy()
-    gpu_env.setdefault("__NV_PRIME_RENDER_OFFLOAD", "1")
-    gpu_env.setdefault("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
-    gpu_env.setdefault("__VK_LAYER_NV_optimus", "NVIDIA_only")
-    gpu_env.setdefault("VK_LOADER_DRIVERS_SELECT", "nvidia_icd.json")
-    offscreen_env = gpu_env.copy()
-    if NVIDIA_VULKAN_ICD.is_file():
-        offscreen_env.setdefault("VK_ICD_FILENAMES", str(NVIDIA_VULKAN_ICD))
-
-    attempts = []
-
-    def add_attempt(attempt):
-        if attempt not in attempts:
-            attempts.append(attempt)
-
-    add_attempt((quality_level, render_offscreen))
-    if render_offscreen:
-        add_attempt(("Low", True))
-        if quality_level != "Epic":
-            add_attempt(("Epic", True))
-    else:
-        add_attempt(("Epic", False))
-        add_attempt(("Low", False))
-
-    last_error = None
-    for attempt, (attempt_quality, attempt_offscreen) in enumerate(attempts, start=1):
-        cmd = [str(launcher)]
-        cmd.extend(
-            [
-                "-preferNvidia",
-                f"-quality-level={attempt_quality}",
-                f"-carla-rpc-port={port}",
-                f"-carla-streaming-port={stream_port}",
-                "-NoVSync",
-                "-NoSplash",
-                "-vulkan",
-            ]
-        )
-        if attempt_offscreen:
-            cmd.append("-RenderOffScreen")
-        else:
-            cmd.extend(
-                [
-                    "-windowed",
-                    f"-ResX={int(res_x)}",
-                    f"-ResY={int(res_y)}",
-                    "-RenderOffScreen=false",
-                ]
-            )
-        if no_sound:
-            cmd.append("-nosound")
-
-        log_file = log_path.open("ab", buffering=0)
-        log_file.write(f"attempt: {attempt}/{len(attempts)}\n".encode("utf-8"))
-        log_file.write(f"command: {shlex.join(cmd)}\n".encode("utf-8"))
-        log_file.write(f"cwd: {carla_root}\n".encode("utf-8"))
-        proc = subprocess.Popen(
-            cmd,
-            cwd=str(carla_root),
-            env=offscreen_env if attempt_offscreen else gpu_env,
-            stdout=log_file,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-        )
-        log_file.close()
-        try:
-            wait_for_carla_process(host=host, port=port, timeout=timeout, town=town, proc=proc, log_path=log_path)
-            return proc
-        except Exception as exc:
-            last_error = exc
-            stop_carla_server(proc, ports=(port, stream_port, secondary_port))
-            _wait_ports_closed(host, (port, stream_port, secondary_port))
-            if attempt == len(attempts):
-                raise
-            next_quality, next_offscreen = attempts[attempt]
-            next_mode = "offscreen" if next_offscreen else "visible"
-            with log_path.open("ab", buffering=0) as retry_log:
-                retry_log.write(
-                    f"retry: requested CARLA launch failed; trying {next_quality} {next_mode} Vulkan mode\n".encode("utf-8")
-                )
-    raise last_error
+    log_path.write_text("", encoding="utf-8")
+    _, gpu_env, offscreen_env = _build_carla_launch_envs(carla_root)
+    attempts = _build_carla_launch_attempts(render_offscreen, quality_level)
+    launch_context = _CarlaLaunchContext(
+        launcher=launcher,
+        carla_root=carla_root,
+        host=host,
+        port=port,
+        stream_port=stream_port,
+        secondary_port=secondary_port,
+        timeout=timeout,
+        town=town,
+        no_sound=no_sound,
+        res_x=res_x,
+        res_y=res_y,
+        log_path=log_path,
+    )
+    return _launch_carla_server_with_retries(
+        launch_context=launch_context,
+        attempts=attempts,
+        gpu_env=gpu_env,
+        offscreen_env=offscreen_env,
+    )
 
 
 def stop_carla_server(proc, timeout=20, ports=()):

@@ -1,18 +1,43 @@
+import inspect
 import os
 
 import numpy as np
-import scipy.stats
 import torch
 from torch.optim import Adam, SGD
 from torch.optim.lr_scheduler import MultiStepLR
 from slac.buffer import CostReplayBuffer, ReplayBuffer
-from slac.network import GaussianPolicy, LatentModel, TwinnedQNetwork, SingleQNetwork , DoubleQNetwork
+from slac.network import GaussianPolicy, LatentModel, TwinnedQNetwork, DoubleQNetwork
 from slac.network.latent import CostLatentModel
 from slac.network.sac import LatentGaussianPolicy
 from slac.utils import create_feature_actions, grad_false, soft_update
 from collections import defaultdict
 import torch.nn.functional
 from torchvision.utils import make_grid, save_image
+
+SAMPLE_DIR = "./samples_slac"
+SAMPLE_LATENT_TEMPLATE = "sample-latent-{}.png"
+LOSS_KLD = "loss/kld"
+LOSS_REWARD = "loss/reward"
+LOSS_IMAGE = "loss/image"
+LOSS_CRITIC = "loss/critic"
+LOSS_ACTOR = "loss/actor"
+LOSS_ALPHA = "loss/alpha"
+STATS_ALPHA = "stats/alpha"
+STATS_ENTROPY = "stats/entropy"
+LATENT_MODEL_FILE = "latent.pth"
+ACTOR_MODEL_FILE = "actor.pth"
+CRITIC_MODEL_FILE = "critic.pth"
+SAFETY_CRITIC_MODEL_FILE = "safety_critic.pth"
+MODEL_DIR_MISSING = "There are no model dir."
+TORCH_LOAD_SUPPORTS_WEIGHTS_ONLY = "weights_only" in inspect.signature(torch.load).parameters
+
+
+def _load_model_state(path, device):
+    kwargs = {"map_location": device}
+    if TORCH_LOAD_SUPPORTS_WEIGHTS_ONLY:
+        kwargs["weights_only"] = True
+    return torch.load(path, **kwargs)  # NOSONAR - loads project state_dict files only, with weights_only when available.
+
 
 class SlacAlgorithm:
     """
@@ -22,7 +47,7 @@ class SlacAlgorithm:
     """
 
     def __init__(
-        self,
+        self,  # NOSONAR - training configs are passed explicitly to preserve the public API.
         state_shape,
         action_shape,                         
         action_repeat,
@@ -43,6 +68,7 @@ class SlacAlgorithm:
         record_interval = 1*10**3
     ):
         np.random.seed(seed)
+        self.rng = np.random.default_rng(seed)
         torch.manual_seed(seed)
         torch.cuda.manual_seed(seed)
 
@@ -65,10 +91,10 @@ class SlacAlgorithm:
             self.alpha = self.log_alpha.exp()
 
         # Optimizers.
-        self.optim_actor = Adam(self.actor.parameters(), lr=lr_sac)
-        self.optim_critic = Adam(self.critic.parameters(), lr=lr_sac)
-        self.optim_alpha = Adam([self.log_alpha], lr=lr_sac)
-        self.optim_latent = Adam(self.latent.parameters(), lr=lr_latent)
+        self.optim_actor = Adam(self.actor.parameters(), lr=lr_sac, weight_decay=0.0)
+        self.optim_critic = Adam(self.critic.parameters(), lr=lr_sac, weight_decay=0.0)
+        self.optim_alpha = Adam([self.log_alpha], lr=lr_sac, weight_decay=0.0)
+        self.optim_latent = Adam(self.latent.parameters(), lr=lr_latent, weight_decay=0.0)
 
         self.learning_steps_sac = 0
         self.learning_steps_latent = 0
@@ -118,13 +144,14 @@ class SlacAlgorithm:
         return action.cpu().numpy()[0]
 
     def step(self, env, ob, t, is_random, writer):
+        del writer
         t += 1
         if is_random:
             action = env.action_space.sample()
         else:
             action = self.explore(ob)
         
-        state, reward, done, trunc, info = env.step(action)
+        state, reward, done, _, info = env.step(action)
         cost = info["cost"]
         self.episode_costreturn += cost
         self.episode_rewardreturn += reward
@@ -162,20 +189,18 @@ class SlacAlgorithm:
 
         if self.learning_steps_latent % self.record_interval == 0:
             x_concat = self.latent.sample_latent(state_, action_)
-            sample_dir = getattr(self, "sample_dir", './samples_slac')
-            if not os.path.exists(sample_dir):
-                os.makedirs(sample_dir)
+            sample_dir = getattr(self, "sample_dir", SAMPLE_DIR)
+            os.makedirs(sample_dir, exist_ok=True)
             img_grid = make_grid(x_concat, nrow=self.num_sequences+1)
-            save_image(img_grid, os.path.join(sample_dir, 'sample-latent-{}.png'.format(self.learning_steps_latent)))
+            save_image(img_grid, os.path.join(sample_dir, SAMPLE_LATENT_TEMPLATE.format(self.learning_steps_latent)))
             writer.add_image("sample_image", img_grid, global_step = self.learning_steps_latent)
 
         if self.learning_steps_latent % self.record_interval == 0:
-            writer.add_scalar("loss/kld", loss_kld.item(), self.learning_steps_latent)
-            writer.add_scalar("loss/reward", loss_reward.item(), self.learning_steps_latent)
-            writer.add_scalar("loss/image", loss_image.item(), self.learning_steps_latent)
+            writer.add_scalar(LOSS_KLD, loss_kld.item(), self.learning_steps_latent)
+            writer.add_scalar(LOSS_REWARD, loss_reward.item(), self.learning_steps_latent)
+            writer.add_scalar(LOSS_IMAGE, loss_image.item(), self.learning_steps_latent)
 
     def update_sac(self, writer):
-        #torch.autograd.set_detect_anomaly(True)
         self.learning_steps_sac += 1
         state_, action_, reward, done = self.buffer.sample_sac(self.batch_size_sac)
         z, next_z, action, feature_action, next_feature_action = self.prepare_batch(state_, action_)
@@ -217,7 +242,7 @@ class SlacAlgorithm:
         self.optim_critic.step()
 
         if self.learning_steps_sac % self.record_interval == 0:
-            writer.add_scalar("loss/critic", loss_critic.item(), self.learning_steps_sac)
+            writer.add_scalar(LOSS_CRITIC, loss_critic.item(), self.learning_steps_sac)
 
     def update_actor(self, z, feature_action, writer):
         action, log_pi = self.actor.sample(feature_action)
@@ -242,29 +267,29 @@ class SlacAlgorithm:
             self.alpha = self.log_alpha.exp()
         
         if self.learning_steps_sac % self.record_interval == 0:
-            writer.add_scalar("loss/actor", loss_actor.item(), self.learning_steps_sac)
-            writer.add_scalar("loss/alpha", loss_alpha.item(), self.learning_steps_sac)
-            writer.add_scalar("stats/alpha", self.alpha.item(), self.learning_steps_sac)
-            writer.add_scalar("stats/entropy", entropy.item(), self.learning_steps_sac)
+            writer.add_scalar(LOSS_ACTOR, loss_actor.item(), self.learning_steps_sac)
+            writer.add_scalar(LOSS_ALPHA, loss_alpha.item(), self.learning_steps_sac)
+            writer.add_scalar(STATS_ALPHA, self.alpha.item(), self.learning_steps_sac)
+            writer.add_scalar(STATS_ENTROPY, entropy.item(), self.learning_steps_sac)
     
     def update_lag(self, t, writer):
-
-        pass
+        # Base SLAC has no Lagrange multiplier; safe variants override this hook.
+        del t, writer
+        return None
 
     def save_model(self, save_dir):
-        if not os.path.exists(save_dir):
-            os.makedirs(save_dir)
+        os.makedirs(save_dir, exist_ok=True)
         # We don't save target network to reduce workloads.
-        torch.save(self.latent.state_dict(), os.path.join(save_dir, "latent.pth"))
-        torch.save(self.actor.state_dict(), os.path.join(save_dir, "actor.pth"))
-        torch.save(self.critic.state_dict(), os.path.join(save_dir, "critic.pth"))
+        torch.save(self.latent.state_dict(), os.path.join(save_dir, LATENT_MODEL_FILE))
+        torch.save(self.actor.state_dict(), os.path.join(save_dir, ACTOR_MODEL_FILE))
+        torch.save(self.critic.state_dict(), os.path.join(save_dir, CRITIC_MODEL_FILE))
 
     def load_model(self, save_dir):
         if not os.path.exists(save_dir):
-            raise ValueError("There are no model dir.")
-        self.latent.load_state_dict(torch.load(os.path.join(save_dir, "latent.pth")))
-        self.actor.load_state_dict(torch.load(os.path.join(save_dir, "actor.pth")))
-        self.critic.load_state_dict(torch.load(os.path.join(save_dir, "critic.pth")))
+            raise ValueError(MODEL_DIR_MISSING)
+        self.latent.load_state_dict(_load_model_state(os.path.join(save_dir, LATENT_MODEL_FILE), self.device))
+        self.actor.load_state_dict(_load_model_state(os.path.join(save_dir, ACTOR_MODEL_FILE), self.device))
+        self.critic.load_state_dict(_load_model_state(os.path.join(save_dir, CRITIC_MODEL_FILE), self.device))
 
 class LatentPolicySlac:
     """
@@ -273,7 +298,7 @@ class LatentPolicySlac:
 
 
     def __init__(
-        self,
+        self,  # NOSONAR - training configs are passed explicitly to preserve the public API.
         state_shape,
         action_shape,                         
         action_repeat,
@@ -294,6 +319,7 @@ class LatentPolicySlac:
         record_interval = 1*10**3
     ):
         np.random.seed(seed)
+        self.rng = np.random.default_rng(seed)
         torch.manual_seed(seed)
         torch.cuda.manual_seed(seed)
 
@@ -302,7 +328,6 @@ class LatentPolicySlac:
         
         # Networks.
         self.actor = LatentGaussianPolicy(action_shape, z1_dim, z2_dim, hidden_units).to(device)
-        #self.actor = GaussianPolicy(action_shape, num_sequences, feature_dim, hidden_units).to(device)
         self.critic = TwinnedQNetwork(action_shape, z1_dim, z2_dim, hidden_units).to(device)
         self.critic_target = TwinnedQNetwork(action_shape, z1_dim, z2_dim, hidden_units).to(device)
         self.latent = LatentModel(state_shape, action_shape, feature_dim, z1_dim, z2_dim, hidden_units).to(device)
@@ -317,10 +342,10 @@ class LatentPolicySlac:
             self.alpha = self.log_alpha.exp()
 
         # Optimizers.
-        self.optim_actor = Adam(self.actor.parameters(), lr=lr_sac)
-        self.optim_critic = Adam(self.critic.parameters(), lr=lr_sac)
-        self.optim_alpha = Adam([self.log_alpha], lr=lr_sac)
-        self.optim_latent = Adam(self.latent.parameters(), lr=lr_latent)
+        self.optim_actor = Adam(self.actor.parameters(), lr=lr_sac, weight_decay=0.0)
+        self.optim_critic = Adam(self.critic.parameters(), lr=lr_sac, weight_decay=0.0)
+        self.optim_alpha = Adam([self.log_alpha], lr=lr_sac, weight_decay=0.0)
+        self.optim_latent = Adam(self.latent.parameters(), lr=lr_latent, weight_decay=0.0)
 
         self.learning_steps_sac = 0
         self.learning_steps_latent = 0
@@ -386,13 +411,14 @@ class LatentPolicySlac:
         return action.cpu().numpy()[0][0]# batch0 sequence0
 
     def step(self, env, ob, t, is_random, writer):
+        del writer
         t += 1
         if is_random:
             action = env.action_space.sample()
         else:
             action = self.explore(ob)
         
-        state, reward, done, trunc, info = env.step(action)
+        state, reward, done, _, info = env.step(action)
         cost = info["cost"]
         self.episode_costreturn += cost
         self.episode_rewardreturn += reward
@@ -430,20 +456,18 @@ class LatentPolicySlac:
 
         if self.learning_steps_latent % self.record_interval == 0:
             x_concat = self.latent.sample_latent(state_, action_)
-            sample_dir = getattr(self, "sample_dir", './samples_slac')
-            if not os.path.exists(sample_dir):
-                os.makedirs(sample_dir)
+            sample_dir = getattr(self, "sample_dir", SAMPLE_DIR)
+            os.makedirs(sample_dir, exist_ok=True)
             img_grid = make_grid(x_concat, nrow=self.num_sequences+1)
-            save_image(img_grid, os.path.join(sample_dir, 'sample-latent-{}.png'.format(self.learning_steps_latent)))
+            save_image(img_grid, os.path.join(sample_dir, SAMPLE_LATENT_TEMPLATE.format(self.learning_steps_latent)))
             writer.add_image("sample_image", img_grid, global_step = self.learning_steps_latent)
 
         if self.learning_steps_latent % self.record_interval == 0:
-            writer.add_scalar("loss/kld", loss_kld.item(), self.learning_steps_latent)
-            writer.add_scalar("loss/reward", loss_reward.item(), self.learning_steps_latent)
-            writer.add_scalar("loss/image", loss_image.item(), self.learning_steps_latent)
+            writer.add_scalar(LOSS_KLD, loss_kld.item(), self.learning_steps_latent)
+            writer.add_scalar(LOSS_REWARD, loss_reward.item(), self.learning_steps_latent)
+            writer.add_scalar(LOSS_IMAGE, loss_image.item(), self.learning_steps_latent)
 
     def update_sac(self, writer):
-        #torch.autograd.set_detect_anomaly(True)
         self.learning_steps_sac += 1
         state_, action_, reward, done = self.buffer.sample_sac(self.batch_size_sac)
         z, next_z, action, feature_action, next_feature_action = self.prepare_batch(state_, action_)
@@ -469,6 +493,7 @@ class LatentPolicySlac:
         return z, next_z, action, feature_action, next_feature_action
 
     def update_critic(self, z, next_z, action, next_feature_action, reward, done, writer):
+        del next_feature_action
         curr_q1, curr_q2 = self.critic(z, action)
         with torch.no_grad():
             next_action, log_pi = self.actor.sample(next_z)
@@ -485,9 +510,10 @@ class LatentPolicySlac:
         self.optim_critic.step()
 
         if self.learning_steps_sac % self.record_interval == 0:
-            writer.add_scalar("loss/critic", loss_critic.item(), self.learning_steps_sac)
+            writer.add_scalar(LOSS_CRITIC, loss_critic.item(), self.learning_steps_sac)
 
     def update_actor(self, z, feature_action, writer):
+        del feature_action
         action, log_pi = self.actor.sample(z)
         q1, q2 = self.critic(z, action)
         loss_actor = -torch.mean(torch.min(q1, q2) - self.alpha * log_pi)
@@ -507,29 +533,29 @@ class LatentPolicySlac:
             self.alpha = self.log_alpha.exp()
         
         if self.learning_steps_sac % self.record_interval == 0:
-            writer.add_scalar("loss/actor", loss_actor.item(), self.learning_steps_sac)
-            writer.add_scalar("loss/alpha", loss_alpha.item(), self.learning_steps_sac)
-            writer.add_scalar("stats/alpha", self.alpha.item(), self.learning_steps_sac)
-            writer.add_scalar("stats/entropy", entropy.item(), self.learning_steps_sac)
+            writer.add_scalar(LOSS_ACTOR, loss_actor.item(), self.learning_steps_sac)
+            writer.add_scalar(LOSS_ALPHA, loss_alpha.item(), self.learning_steps_sac)
+            writer.add_scalar(STATS_ALPHA, self.alpha.item(), self.learning_steps_sac)
+            writer.add_scalar(STATS_ENTROPY, entropy.item(), self.learning_steps_sac)
     
     def update_lag(self, t, writer):
-
-        pass
+        # This latent-policy variant has no Lagrange multiplier; safe variants override this hook.
+        del t, writer
+        return None
 
     def save_model(self, save_dir):
-        if not os.path.exists(save_dir):
-            os.makedirs(save_dir)
+        os.makedirs(save_dir, exist_ok=True)
         # We don't save target network to reduce workloads.
-        torch.save(self.latent.state_dict(), os.path.join(save_dir, "latent.pth"))
-        torch.save(self.actor.state_dict(), os.path.join(save_dir, "actor.pth"))
-        torch.save(self.critic.state_dict(), os.path.join(save_dir, "critic.pth"))
+        torch.save(self.latent.state_dict(), os.path.join(save_dir, LATENT_MODEL_FILE))
+        torch.save(self.actor.state_dict(), os.path.join(save_dir, ACTOR_MODEL_FILE))
+        torch.save(self.critic.state_dict(), os.path.join(save_dir, CRITIC_MODEL_FILE))
 
     def load_model(self, save_dir):
         if not os.path.exists(save_dir):
-            raise ValueError("There are no model dir.")
-        self.latent.load_state_dict(torch.load(os.path.join(save_dir, "latent.pth")))
-        self.actor.load_state_dict(torch.load(os.path.join(save_dir, "actor.pth")))
-        self.critic.load_state_dict(torch.load(os.path.join(save_dir, "critic.pth")))
+            raise ValueError(MODEL_DIR_MISSING)
+        self.latent.load_state_dict(_load_model_state(os.path.join(save_dir, LATENT_MODEL_FILE), self.device))
+        self.actor.load_state_dict(_load_model_state(os.path.join(save_dir, ACTOR_MODEL_FILE), self.device))
+        self.critic.load_state_dict(_load_model_state(os.path.join(save_dir, CRITIC_MODEL_FILE), self.device))
 
 class SafetyCriticSlacAlgorithm:
     """
@@ -537,7 +563,7 @@ class SafetyCriticSlacAlgorithm:
     """
 
     def __init__(
-        self,
+        self,  # NOSONAR - training configs are passed explicitly to preserve the public API.
         state_shape,
         action_shape,                         
         action_repeat,
@@ -564,6 +590,7 @@ class SafetyCriticSlacAlgorithm:
         record_interval = 1*10**3
     ):
         np.random.seed(seed)
+        self.rng = np.random.default_rng(seed)
         torch.manual_seed(seed)
         torch.cuda.manual_seed(seed)
 
@@ -592,7 +619,7 @@ class SafetyCriticSlacAlgorithm:
         (self.safety_critic, None, "safety_critic"),
         (self.safety_critic_target, None, "safety_critic_target"),
         (self.latent, None, "latent")]
-        for model, optimizer, name in parts:
+        for model, _, name in parts:
             model.to(device)
             if "target" not in name:
                 model.train()
@@ -612,12 +639,12 @@ class SafetyCriticSlacAlgorithm:
             self.lagrange = torch.nn.functional.softplus(self.raw_lag)
 
         # Optimizers.
-        self.optim_actor = Adam(self.actor.parameters(), lr=lr_sac)
-        self.optim_critic = Adam(self.critic.parameters(), lr=lr_sac)
-        self.optim_safety_critic = Adam(self.safety_critic.parameters(), lr=lr_sac)
-        self.optim_alpha = Adam([self.log_alpha], lr=lr_sac)
-        self.optim_lagrange = SGD([self.raw_lag], lr=2e-4)
-        self.optim_latent = Adam(self.latent.parameters(), lr=lr_latent)
+        self.optim_actor = Adam(self.actor.parameters(), lr=lr_sac, weight_decay=0.0)
+        self.optim_critic = Adam(self.critic.parameters(), lr=lr_sac, weight_decay=0.0)
+        self.optim_safety_critic = Adam(self.safety_critic.parameters(), lr=lr_sac, weight_decay=0.0)
+        self.optim_alpha = Adam([self.log_alpha], lr=lr_sac, weight_decay=0.0)
+        self.optim_lagrange = SGD([self.raw_lag], lr=2e-4, momentum=0.0, weight_decay=0.0)
+        self.optim_latent = Adam(self.latent.parameters(), lr=lr_latent, weight_decay=0.0)
 
         self.sched_actor = MultiStepLR(self.optim_actor, milestones=[400], gamma=0.5)
         self.sched_critic = MultiStepLR(self.optim_critic, milestones=[400], gamma=0.5)
@@ -679,15 +706,16 @@ class SafetyCriticSlacAlgorithm:
         return action.cpu().numpy()[0]
 
     def step(self, env, ob, t, is_random, writer=None):
+        del writer
         
         t += 1
 
         if is_random:
-            action = np.tanh(np.random.normal(loc=0,scale=2, size=env.action_space.shape))*env.action_space.high
+            action = np.tanh(self.rng.normal(loc=0, scale=2, size=env.action_space.shape)) * env.action_space.high
         else:
             action = self.explore(ob)
        
-        state, reward, done, trunc, info = env.step(action)
+        state, reward, done, _, info = env.step(action)
         cost = info["cost"]
         self.lastcost = cost
         self.episode_costreturn += cost
@@ -724,18 +752,17 @@ class SafetyCriticSlacAlgorithm:
 
         if self.learning_steps_latent % self.record_interval == 0:
             x_concat = self.latent.sample_latent(state_, action_)
-            sample_dir = getattr(self, "sample_dir", './samples_slac')
-            if not os.path.exists(sample_dir):
-                os.makedirs(sample_dir)
+            sample_dir = getattr(self, "sample_dir", SAMPLE_DIR)
+            os.makedirs(sample_dir, exist_ok=True)
             img_grid = make_grid(x_concat, nrow=self.num_sequences+1)
-            save_image(img_grid, os.path.join(sample_dir, 'sample-latent-{}.png'.format(self.learning_steps_latent)))
+            save_image(img_grid, os.path.join(sample_dir, SAMPLE_LATENT_TEMPLATE.format(self.learning_steps_latent)))
             writer.add_image("sample_image", img_grid, global_step = self.learning_steps_latent)
 
         if self.learning_steps_latent % self.record_interval == 0:
-            writer.add_scalar("loss/kld", loss_kld.item(), self.learning_steps_latent)
-            writer.add_scalar("loss/reward", loss_reward.item(), self.learning_steps_latent)
+            writer.add_scalar(LOSS_KLD, loss_kld.item(), self.learning_steps_latent)
+            writer.add_scalar(LOSS_REWARD, loss_reward.item(), self.learning_steps_latent)
             writer.add_scalar("loss/cost", loss_cost.item(), self.learning_steps_latent)
-            writer.add_scalar("loss/image", loss_image.item(), self.learning_steps_latent)
+            writer.add_scalar(LOSS_IMAGE, loss_image.item(), self.learning_steps_latent)
             
 
     def update_sac(self, writer):
@@ -780,13 +807,13 @@ class SafetyCriticSlacAlgorithm:
         self.optim_critic.step()
 
         if self.learning_steps_sac % self.record_interval == 0:
-            writer.add_scalar("loss/critic", loss_critic.item(), self.learning_steps_sac)
+            writer.add_scalar(LOSS_CRITIC, loss_critic.item(), self.learning_steps_sac)
 
     def update_safety_critic(self, z, next_z, action, next_feature_action, cost, done, writer):
         
         curr_c1, curr_c2 = self.safety_critic(z, action)
         with torch.no_grad():
-            next_action, log_pi = self.actor.sample(next_feature_action)
+            next_action, _ = self.actor.sample(next_feature_action)
             next_c1, next_c2 = self.safety_critic_target(next_z, next_action)
             next_c = torch.min(next_c1, next_c2)
             target_c = cost + (1.0 - done) * self.gamma_c * next_c
@@ -805,10 +832,6 @@ class SafetyCriticSlacAlgorithm:
         q1, q2 = self.critic(z, action)
         c1, c2 = self.safety_critic(z, action)
         c1 = torch.min(c1, c2)
-        # Use damping
-        with torch.no_grad():
-            budget_diff = (self.budget-c1)
-            budget_remainder = budget_diff.mean()
 
         loss_actor = -torch.mean(torch.min(q1, q2) - self.alpha * log_pi - self.lagrange.detach() * c1, dim=0)
 
@@ -829,15 +852,16 @@ class SafetyCriticSlacAlgorithm:
             self.alpha = self.log_alpha.exp()
         
         if self.learning_steps_sac % self.record_interval == 0:
-            writer.add_scalar("loss/actor", loss_actor.item(), self.learning_steps_sac)
-            writer.add_scalar("loss/alpha", loss_alpha.item(), self.learning_steps_sac)
-            writer.add_scalar("stats/alpha", self.alpha.item(), self.learning_steps_sac)
-            writer.add_scalar("stats/entropy", entropy.item(), self.learning_steps_sac)
+            writer.add_scalar(LOSS_ACTOR, loss_actor.item(), self.learning_steps_sac)
+            writer.add_scalar(LOSS_ALPHA, loss_alpha.item(), self.learning_steps_sac)
+            writer.add_scalar(STATS_ALPHA, self.alpha.item(), self.learning_steps_sac)
+            writer.add_scalar(STATS_ENTROPY, entropy.item(), self.learning_steps_sac)
 
     def update_lag(self, t, writer):
+        del t
         try:
             last_cost = self.lastcost
-        except:
+        except AttributeError:
             return
         loss_lag = (torch.nn.functional.softplus(self.raw_lag)/torch.nn.functional.softplus(self.raw_lag).detach() * (self.budget_undiscounted/self.steps-last_cost)).mean()
 
@@ -853,23 +877,22 @@ class SafetyCriticSlacAlgorithm:
             writer.add_scalar("stats/lag", self.lagrange.item(), self.learning_steps_sac)
 
     def save_model(self, save_dir):
-        if not os.path.exists(save_dir):
-            os.makedirs(save_dir)
+        os.makedirs(save_dir, exist_ok=True)
         # We don't save target network to reduce workloads.
-        #torch.save(self.latent.encoder.state_dict(), os.path.join(save_dir, "encoder.pth"))
-        torch.save(self.latent.state_dict(), os.path.join(save_dir, "latent.pth"))
-        torch.save(self.actor.state_dict(), os.path.join(save_dir, "actor.pth"))
-        torch.save(self.critic.state_dict(), os.path.join(save_dir, "critic.pth"))
-        torch.save(self.safety_critic.state_dict(), os.path.join(save_dir, "safety_critic.pth"))
+        torch.save(self.latent.state_dict(), os.path.join(save_dir, LATENT_MODEL_FILE))
+        torch.save(self.actor.state_dict(), os.path.join(save_dir, ACTOR_MODEL_FILE))
+        torch.save(self.critic.state_dict(), os.path.join(save_dir, CRITIC_MODEL_FILE))
+        torch.save(self.safety_critic.state_dict(), os.path.join(save_dir, SAFETY_CRITIC_MODEL_FILE))
 
     def load_model(self, save_dir):
         if not os.path.exists(save_dir):
-            raise ValueError("There are no model dir.")
-        #self.latent.encoder.load_state_dict(torch.load(os.path.join(save_dir, "encoder.pth")))
-        self.latent.load_state_dict(torch.load(os.path.join(save_dir, "latent.pth")))
-        self.actor.load_state_dict(torch.load(os.path.join(save_dir, "actor.pth")))
-        self.critic.load_state_dict(torch.load(os.path.join(save_dir, "critic.pth")))
-        self.safety_critic.load_state_dict(torch.load(os.path.join(save_dir, "safety_critic.pth")))
+            raise ValueError(MODEL_DIR_MISSING)
+        self.latent.load_state_dict(_load_model_state(os.path.join(save_dir, LATENT_MODEL_FILE), self.device))
+        self.actor.load_state_dict(_load_model_state(os.path.join(save_dir, ACTOR_MODEL_FILE), self.device))
+        self.critic.load_state_dict(_load_model_state(os.path.join(save_dir, CRITIC_MODEL_FILE), self.device))
+        self.safety_critic.load_state_dict(
+            _load_model_state(os.path.join(save_dir, SAFETY_CRITIC_MODEL_FILE), self.device)
+        )
 
 class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
     """
@@ -877,7 +900,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
     """
 
     def __init__(
-        self,
+        self,  # NOSONAR - training configs are passed explicitly to preserve the public API.
         state_shape,
         action_shape,                         
         action_repeat,
@@ -904,6 +927,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         record_interval = 1*10**3
     ):
         np.random.seed(seed)
+        self.rng = np.random.default_rng(seed)
         torch.manual_seed(seed)
         torch.cuda.manual_seed(seed)
 
@@ -932,7 +956,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         (self.safety_critic, None, "safety_critic"),
         (self.safety_critic_target, None, "safety_critic_target"),
         (self.latent, None, "latent")]
-        for model, optimizer, name in parts:
+        for model, _, name in parts:
             model.to(device)
             if "target" not in name:
                 model.train()
@@ -951,12 +975,12 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         with torch.no_grad():
             self.lagrange = torch.nn.functional.softplus(self.raw_lag)
         # Optimizers.
-        self.optim_actor = Adam(self.actor.parameters(), lr=lr_sac)
-        self.optim_critic = Adam(self.critic.parameters(), lr=lr_sac)
-        self.optim_safety_critic = Adam(self.safety_critic.parameters(), lr=lr_sac)
-        self.optim_alpha = Adam([self.log_alpha], lr=lr_sac)
-        self.optim_lagrange = SGD([self.raw_lag], lr=2e-4)
-        self.optim_latent = Adam(self.latent.parameters(), lr=lr_latent)
+        self.optim_actor = Adam(self.actor.parameters(), lr=lr_sac, weight_decay=0.0)
+        self.optim_critic = Adam(self.critic.parameters(), lr=lr_sac, weight_decay=0.0)
+        self.optim_safety_critic = Adam(self.safety_critic.parameters(), lr=lr_sac, weight_decay=0.0)
+        self.optim_alpha = Adam([self.log_alpha], lr=lr_sac, weight_decay=0.0)
+        self.optim_lagrange = SGD([self.raw_lag], lr=2e-4, momentum=0.0, weight_decay=0.0)
+        self.optim_latent = Adam(self.latent.parameters(), lr=lr_latent, weight_decay=0.0)
 
         self.sched_actor = MultiStepLR(self.optim_actor, milestones=[400], gamma=0.5)
         self.sched_critic = MultiStepLR(self.optim_critic, milestones=[400], gamma=0.5)
@@ -1007,7 +1031,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         noise_scale = np.full(self.action_shape, 0.10, dtype=np.float32)
         if len(noise_scale) > 0:
             noise_scale[0] = 0.08
-        noise = np.random.normal(loc=0.0, scale=noise_scale).astype(np.float32)
+        noise = self.rng.normal(loc=0.0, scale=noise_scale).astype(np.float32)
         self.random_action = 0.92 * self.random_action + 0.08 * bias + noise
         if len(self.random_action) > 0:
             self.random_action[0] = max(self.random_action[0], 0.25)
@@ -1064,6 +1088,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         return action.cpu().numpy()[0][0]
 
     def step(self, env, ob, t, is_random, writer=None):
+        del writer
         
         t += 1
 
@@ -1072,7 +1097,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         else:
             action = self.explore(ob)
 
-        state, reward, done, trunc, info = env.step(action)
+        state, reward, done, _, info = env.step(action)
         cost = info["cost"]
         self.lastcost = cost
         self.episode_costreturn += cost
@@ -1102,13 +1127,11 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         return t
 
     def update_actor(self, z, feature_action, writer):
+        del feature_action
         action, log_pi = self.actor.sample(z)
         q1, q2 = self.critic(z, action)
         c1, c2 = self.safety_critic(z, action)
         c1 = torch.min(c1, c2)
-        with torch.no_grad():
-            budget_diff = (self.budget-c1)
-            budget_remainder = budget_diff.mean()
         
         # The last term is "-c1" because our cost is always postive. 
         loss_actor = -torch.mean(torch.min(q1, q2) - self.alpha * log_pi - (self.lagrange.detach()) * c1, dim=0)
@@ -1130,10 +1153,10 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             self.alpha = self.log_alpha.exp()
         
         if self.learning_steps_sac % self.record_interval == 0:
-            writer.add_scalar("loss/actor", loss_actor.item(), self.learning_steps_sac)
-            writer.add_scalar("loss/alpha", loss_alpha.item(), self.learning_steps_sac)
-            writer.add_scalar("stats/alpha", self.alpha.item(), self.learning_steps_sac)
-            writer.add_scalar("stats/entropy", entropy.item(), self.learning_steps_sac)
+            writer.add_scalar(LOSS_ACTOR, loss_actor.item(), self.learning_steps_sac)
+            writer.add_scalar(LOSS_ALPHA, loss_alpha.item(), self.learning_steps_sac)
+            writer.add_scalar(STATS_ALPHA, self.alpha.item(), self.learning_steps_sac)
+            writer.add_scalar(STATS_ENTROPY, entropy.item(), self.learning_steps_sac)
 
     def update_latent(self, writer):
         self.learning_steps_latent += 1
@@ -1147,23 +1170,23 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
 
         if self.learning_steps_latent % self.record_interval == 0:
             x_concat = self.latent.sample_latent(state_, action_)
-            sample_dir = getattr(self, "sample_dir", './samples_slac')
-            if not os.path.exists(sample_dir):
-                os.makedirs(sample_dir)
+            sample_dir = getattr(self, "sample_dir", SAMPLE_DIR)
+            os.makedirs(sample_dir, exist_ok=True)
             img_grid = make_grid(x_concat, nrow=self.num_sequences+1)
-            save_image(img_grid, os.path.join(sample_dir, 'sample-latent-{}.png'.format(self.learning_steps_latent)))
+            save_image(img_grid, os.path.join(sample_dir, SAMPLE_LATENT_TEMPLATE.format(self.learning_steps_latent)))
             writer.add_image("sample_image", img_grid, global_step = self.learning_steps_latent)
 
         if self.learning_steps_latent % self.record_interval == 0:
-            writer.add_scalar("loss/kld", loss_kld.item(), self.learning_steps_latent)
-            writer.add_scalar("loss/reward", loss_reward.item(), self.learning_steps_latent)
+            writer.add_scalar(LOSS_KLD, loss_kld.item(), self.learning_steps_latent)
+            writer.add_scalar(LOSS_REWARD, loss_reward.item(), self.learning_steps_latent)
             writer.add_scalar("loss/cost", loss_cost.item(), self.learning_steps_latent)
-            writer.add_scalar("loss/image", loss_image.item(), self.learning_steps_latent)
+            writer.add_scalar(LOSS_IMAGE, loss_image.item(), self.learning_steps_latent)
 
     def update_lag(self, t, writer):
+        del t
         try:
             last_cost = self.lastcost
-        except:
+        except AttributeError:
             return
         loss_lag = (torch.nn.functional.softplus(self.raw_lag)/torch.nn.functional.softplus(self.raw_lag).detach() * (self.budget_undiscounted/self.steps-last_cost)).mean()
 
@@ -1206,6 +1229,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         return z, next_z, action, feature_action, next_feature_action
    
     def update_critic(self, z, next_z, action, next_feature_action, reward, done, writer):
+        del next_feature_action
         curr_q1, curr_q2 = self.critic(z, action)
         with torch.no_grad():
             next_action, log_pi = self.actor.sample(next_z)
@@ -1220,11 +1244,12 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.optim_critic.step()
 
         if self.learning_steps_sac % self.record_interval== 0:
-            writer.add_scalar("loss/critic", loss_critic.item(), self.learning_steps_sac)
+            writer.add_scalar(LOSS_CRITIC, loss_critic.item(), self.learning_steps_sac)
     
     def update_safety_critic(self, z, next_z, action, next_feature_action, cost, done, writer):
+        del next_feature_action
 
-        curr_c1, curr_c2 = self.safety_critic(z, action)
+        curr_c1, _ = self.safety_critic(z, action)
         with torch.no_grad():
             next_action, log_pi = self.actor.sample(next_z)
             next_c1, next_c2 = self.safety_critic_target(next_z, next_action)

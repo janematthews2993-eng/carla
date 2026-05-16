@@ -1,7 +1,11 @@
+# ruff: noqa: E402
+import numpy as np
+
+np.bool8 = np.bool_  # type: ignore[attr-defined]
+
 import gym
 from gym.spaces.box import Box
-import numpy as np
-import gym_carla
+import gym_carla  # noqa: F401  # registers the custom CARLA gym environments.
 import cv2
 
 gym.logger.set_level(40)

@@ -245,6 +245,11 @@ class CameraManager(object):
             
         else:
 
+            if len(image.raw_data) == 0:
+                disp_size = self.display_man.get_display_size()
+                self.data = np.zeros((disp_size[1], disp_size[0], 3), dtype=np.uint8)
+                self.frame = frame
+                return
             image.convert(self.sensor_item[1])
             array = np.frombuffer(image.raw_data, dtype=np.dtype("uint8"))
             array = np.reshape(array, (image.height, image.width, 4))
@@ -326,9 +331,6 @@ class LaneInvasionSensor(object):
         self.history.append(lane_types)
         if len(self.history) > 4000:
             self.history.pop(0)
-        
-        text = ['%r' % str(x).split()[-1] for x in lane_types]
-        # print('lane invasion: ',text)
 
 class CollisionSensor(object):
     def __init__(self, parent_actor):
@@ -443,7 +445,6 @@ class RadarSensor(object):
         self.sensor = None
         self._parent = parent_actor
         bound_x = 0.5 + self._parent.bounding_box.extent.x
-        bound_y = 0.5 + self._parent.bounding_box.extent.y
         bound_z = 0.5 + self._parent.bounding_box.extent.z
         self.data = None
 
@@ -521,7 +522,6 @@ def run_simulation(args, client):
     display_manager = None
     vehicle = None
     vehicle_list = []
-    timer = CustomTimer()
 
     try:
         # Getting the world and
@@ -579,7 +579,6 @@ def run_simulation(args, client):
 
         #Simulation loop
         call_exit = False
-        time_init_sim = timer.time()
         while True:
             # Carla Tick
             if args.sync:
