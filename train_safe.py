@@ -111,6 +111,9 @@ USER_ROUTE_GUIDED_MIN_START_THROTTLE = 0.70
 USER_ROUTE_GUIDED_RESET_WARMUP_TICKS = 20
 USER_NPC_SPAWN_EXCLUSION_RADIUS = 45.0
 
+# 参考路线必须固定为配置起点到配置终点；禁止训练中改成 ego 当前位置到终点。
+USER_ROUTE_REFERENCE_START_TO_DESTINATION = True
+
 USER_COLLECTION_PID_NOISE = True
 USER_COLLECTION_STEER_NOISE_STD = 0.03
 USER_COLLECTION_ACCEL_NOISE_STD = 0.05
@@ -195,6 +198,7 @@ params = {
     "route_guided_min_start_throttle": USER_ROUTE_GUIDED_MIN_START_THROTTLE,
     "route_guided_reset_warmup_ticks": USER_ROUTE_GUIDED_RESET_WARMUP_TICKS,
     "route_guided_strict_control": USER_ROUTE_GUIDED_STRICT_CONTROL,
+    "route_reference_start_to_destination": USER_ROUTE_REFERENCE_START_TO_DESTINATION,
     "force_route_guided_pid_control": USER_FORCE_ROUTE_GUIDED_PID_CONTROL,
     "collection_pid_noise": USER_COLLECTION_PID_NOISE,
     "collection_steer_noise_std": USER_COLLECTION_STEER_NOISE_STD,
@@ -472,6 +476,7 @@ def _make_training_context(args, env_params, config, scenario, log_dir):
                 "route_guided_min_start_throttle": float(env_params["route_guided_min_start_throttle"]),
                 "route_guided_reset_warmup_ticks": int(env_params["route_guided_reset_warmup_ticks"]),
                 "route_guided_strict_control": bool(env_params["route_guided_strict_control"]),
+                "route_reference_start_to_destination": bool(env_params["route_reference_start_to_destination"]),
                 "collection_pid_noise": bool(env_params["collection_pid_noise"]),
                 "collection_steer_noise_std": float(env_params["collection_steer_noise_std"]),
                 "collection_accel_noise_std": float(env_params["collection_accel_noise_std"]),

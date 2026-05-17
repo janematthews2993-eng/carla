@@ -113,6 +113,7 @@ class CarlaEnv(gym.Env):
         self.route_guided_reset_warmup_ticks = max(0, int(params.get('route_guided_reset_warmup_ticks', 10)))
         self.route_guided_strict_control = bool(params.get('route_guided_strict_control', True))
         self.force_route_guided_pid_control = bool(params.get('force_route_guided_pid_control', False))
+        self.route_reference_start_to_destination = bool(params.get('route_reference_start_to_destination', True))
         self.collection_mode = False
         self.collection_pid_noise = bool(params.get('collection_pid_noise', True))
         self.collection_steer_noise_std = max(0.0, float(params.get('collection_steer_noise_std', 0.03)))
@@ -161,6 +162,9 @@ class CarlaEnv(gym.Env):
             self.map, sampling_resolution=1.0)
         self._route_cache_key = None
         self._route_cache = None
+        self.reference_route = None
+        self.reference_route_start = None
+        self.reference_route_destination = None
         self._last_route_replan_step = -1
         self._last_route_replan_location = None
             
@@ -264,6 +268,9 @@ class CarlaEnv(gym.Env):
                 self.controller = None
                 self._last_route_replan_step = -1
                 self._last_route_replan_location = None
+                self.reference_route = None
+                self.reference_route_start = None
+                self.reference_route_destination = None
 
                 # Clear sensor objects
                 self.ego = None
@@ -404,10 +411,17 @@ class CarlaEnv(gym.Env):
                     raise ValueError("Destination is too close to the configured start point.")
 
                 # route_planer
-                route_start = self._project_to_driving_location(start_transform.location)
-                route = self._trace_route(route_start, self.dest.location)
-                if not self._set_route_plan(route):
+                if self.route_reference_start_to_destination:
+                    route_start = self._project_to_driving_location(self.start_transform.location)
+                else:
+                    route_start = self._project_to_driving_location(start_transform.location)
+                route_destination = self._project_to_driving_location(self.dest.location)
+                route = self._trace_route(route_start, route_destination)
+                if not self._set_route_plan(route, route_start, route_destination):
                     raise RuntimeError("Global route planner returned an empty route.")
+                self.reference_route = route
+                self.reference_route_start = route_start
+                self.reference_route_destination = route_destination
 
                 self.controller = VehiclePIDController(
                     vehicle = self.ego,
@@ -604,15 +618,29 @@ class CarlaEnv(gym.Env):
             self._route_cache_key = key
         return self._route_cache
 
-    def _set_route_plan(self, route):
+    @staticmethod
+    def _location_copy(location):
+        return carla.Location(x=location.x, y=location.y, z=location.z)
+
+    def _append_route_point(self, points, location):
+        if location is None:
+            return
+        location = self._location_copy(location)
+        if points and points[-1].distance(location) < 0.2:
+            return
+        points.append(location)
+
+    def _set_route_plan(self, route, reference_start=None, reference_destination=None):
         if not route:
             return False
 
         self.global_waypoints = []
         self.path = []
+        self._append_route_point(self.path, reference_start)
         for waypoint, _ in route:
             self.global_waypoints.append(waypoint)
-            self.path.append(waypoint.transform.location)
+            self._append_route_point(self.path, waypoint.transform.location)
+        self._append_route_point(self.path, reference_destination)
         if getattr(self, 'global_birdeye_render', None) is not None:
             self.global_birdeye_render.waypoints = self.global_waypoints
 
@@ -629,14 +657,14 @@ class CarlaEnv(gym.Env):
         return True
 
     def _draw_global_route_blue_line(self):
-        if not self.draw_global_route_blue_line or self.world is None or self.ego is None or not self.path:
+        if not self.draw_global_route_blue_line or self.world is None or not self.path:
             return
 
         color = carla.Color(0, 0, 255)
         z_offset = 0.45
         life_time = self.global_route_blue_line_life_time
         thickness = self.global_route_blue_line_thickness
-        route_points = [self.ego.get_location()] + self.path
+        route_points = self.path
         for start, end in zip(route_points[:-1], route_points[1:]):
             if start.distance(end) < 0.2:
                 continue
@@ -655,6 +683,17 @@ class CarlaEnv(gym.Env):
 
     def _refresh_route_from_current_position(self, force=False):
         if not self._route_guided_pid_enabled() or self.ego is None or self.dest is None:
+            return False
+
+        if self.route_reference_start_to_destination:
+            if (
+                force
+                and self.reference_route is not None
+            ):
+                return self._set_route_plan(
+                    self.reference_route,
+                    self.reference_route_start,
+                    self.reference_route_destination)
             return False
 
         current_location = self.ego.get_location()
@@ -1343,6 +1382,12 @@ class CarlaEnv(gym.Env):
                 "off_drivable_road": bool(self.terminate_on_offroad),
                 "destination_distance_m": self.DESTINATION_SUCCESS_DISTANCE_M,
                 "max_time_episode": int(self.max_time_episode),
+            },
+            "reference_route": {
+                "source": "configured_start_to_destination"
+                if self.route_reference_start_to_destination
+                else "current_position_to_destination",
+                "replan_from_current_position": not self.route_reference_start_to_destination,
             },
             "control": {
                 "formal_rl_actor_only": True,
