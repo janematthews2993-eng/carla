@@ -1259,6 +1259,29 @@ class CarlaEnv(gym.Env):
         except Exception:
             return None
 
+    def _set_client_timeout(self, timeout):
+        if self.client is None:
+            return
+        try:
+            self.client.set_timeout(float(timeout))
+        except Exception:
+            pass
+
+    def _destroy_actor_ids(self, actor_ids):
+        if not actor_ids or self.client is None:
+            return
+        commands = [carla.command.DestroyActor(actor_id) for actor_id in actor_ids]
+        self._set_client_timeout(2.0)
+        try:
+            self.client.apply_batch_sync(commands, False)
+        except Exception:
+            try:
+                self.client.apply_batch(commands)
+            except Exception:
+                pass
+        finally:
+            self._set_client_timeout(10.0)
+
     def _clear_all_actors(self):  # NOSONAR
         """
         Clear all created actors.
@@ -1267,13 +1290,6 @@ class CarlaEnv(gym.Env):
             try:
                 if sensor is not None:
                     sensor.stop()
-            except Exception:
-                pass
-
-        for sensor in self.sensor_list:
-            try:
-                if sensor is not None:
-                    sensor.destroy()
             except Exception:
                 pass
 
@@ -1286,20 +1302,13 @@ class CarlaEnv(gym.Env):
 
         actor_ids = []
         seen = set()
-        for actor in self.walker_ai_list + self.vehicle_list + self.walker_list:
+        for actor in self.sensor_list + self.walker_ai_list + self.vehicle_list + self.walker_list:
             actor_id = self._actor_id(actor)
             if actor_id is not None and actor_id not in seen:
                 actor_ids.append(actor_id)
                 seen.add(actor_id)
 
-        if actor_ids and self.client is not None:
-            try:
-                self.client.apply_batch_sync(
-                    [carla.command.DestroyActor(actor_id) for actor_id in actor_ids],
-                    True,
-                )
-            except Exception:
-                pass
+        self._destroy_actor_ids(actor_ids)
  
     
     def _terminal(self):

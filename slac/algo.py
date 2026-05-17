@@ -942,13 +942,15 @@ class SafetyCriticSlacAlgorithm:
 
     def update_lag(self, t, writer):
         del t
-        if not getattr(self, "last_episode_summary", None):
+        try:
+            last_cost = float(self.lastcost)
+        except (AttributeError, TypeError, ValueError):
             return
-        episode_cost = float(getattr(self, "last_costreturn", 0.0))
+        per_step_budget = float(self.budget_undiscounted) / float(max(1, self.steps))
         loss_lag = (
             torch.nn.functional.softplus(self.raw_lag)
             / torch.nn.functional.softplus(self.raw_lag).detach()
-            * (self.budget_undiscounted - episode_cost)
+            * (per_step_budget - last_cost)
         ).mean()
 
         self.optim_lagrange.zero_grad()
@@ -961,7 +963,8 @@ class SafetyCriticSlacAlgorithm:
             
         if self.learning_steps_sac % self.record_interval == 0:
             writer.add_scalar("stats/lag", self.lagrange.item(), self.learning_steps_sac)
-            writer.add_scalar("stats/lag_episode_cost", episode_cost, self.learning_steps_sac)
+            writer.add_scalar("stats/lag_step_cost", last_cost, self.learning_steps_sac)
+            writer.add_scalar("stats/lag_step_budget", per_step_budget, self.learning_steps_sac)
 
     def save_model(self, save_dir):
         os.makedirs(save_dir, exist_ok=True)
@@ -1341,13 +1344,15 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
 
     def update_lag(self, t, writer):
         del t
-        if not getattr(self, "last_episode_summary", None):
+        try:
+            last_cost = float(self.lastcost)
+        except (AttributeError, TypeError, ValueError):
             return
-        episode_cost = float(getattr(self, "last_costreturn", 0.0))
+        per_step_budget = float(self.budget_undiscounted) / float(max(1, self.steps))
         loss_lag = (
             torch.nn.functional.softplus(self.raw_lag)
             / torch.nn.functional.softplus(self.raw_lag).detach()
-            * (self.budget_undiscounted - episode_cost)
+            * (per_step_budget - last_cost)
         ).mean()
 
         self.optim_lagrange.zero_grad()
@@ -1360,7 +1365,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         
         if self.learning_steps_sac % self.record_interval == 0:
             writer.add_scalar("stats/lag", self.lagrange.item(), self.learning_steps_sac)
-            writer.add_scalar("stats/lag_episode_cost", episode_cost, self.learning_steps_sac)
+            writer.add_scalar("stats/lag_step_cost", last_cost, self.learning_steps_sac)
+            writer.add_scalar("stats/lag_step_budget", per_step_budget, self.learning_steps_sac)
 
     def update_sac(self, writer):
         self.learning_steps_sac += 1

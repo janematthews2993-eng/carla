@@ -770,6 +770,9 @@ class Trainer:
         return progress >= total_steps or progress % self._checkpoint_every(total_steps) == 0
 
     def _write_progress(self, phase, collection_step, latent_pretrain_step, train_step, episode_t):
+        formal_rl_env_step = int(train_step * self.action_repeat)
+        global_actor_step = int(collection_step + train_step)
+        global_env_step = int(global_actor_step * self.action_repeat)
         progress = {
             "phase": phase,
             "collection_step": int(collection_step),
@@ -777,7 +780,11 @@ class Trainer:
             "latent_pretrain_step": int(latent_pretrain_step),
             "initial_learning_steps": int(self.initial_learning_steps),
             "train_step": int(train_step),
-            "train_env_step": int(train_step * self.action_repeat),
+            "train_env_step": formal_rl_env_step,
+            "formal_rl_step": int(train_step),
+            "formal_rl_env_step": formal_rl_env_step,
+            "global_actor_step": global_actor_step,
+            "global_env_step": global_env_step,
             "num_steps": int(self.num_steps),
             "episode_t": int(episode_t),
             "action_repeat": int(self.action_repeat),
@@ -1268,7 +1275,11 @@ class Trainer:
             )
             step_env = step * self.action_repeat
             self._record_train_step_info(step_env)
-            bar.set_postfix_str(f"env_step={step_env}", refresh=False)
+            global_env_step = (collection_step + step) * self.action_repeat
+            bar.set_postfix_str(
+                f"formal_env_step={step_env} global_env_step={global_env_step}",
+                refresh=False,
+            )
             if step_env % self.eval_interval == 0:
                 self.evaluate(step_env)
                 self.algo.save_model(self.model_dir)
