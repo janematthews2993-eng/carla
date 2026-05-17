@@ -45,6 +45,31 @@ class CarlaWrapper(gym.Wrapper):
         action = 2.0 * (action - self.low) / (self.high - self.low) - 1.0
         return np.clip(action, self.action_space.low, self.action_space.high)
 
+    def _normalize_action_info(self, info):
+        info = dict(info)
+        action_keys = (
+            "requested_action",
+            "smoothed_action",
+            "executed_action",
+        )
+        for key in action_keys:
+            accel_key = f"{key}_accel"
+            steer_key = f"{key}_steer"
+            if key in info:
+                raw_action = np.asarray(info[key], dtype=np.float32)
+            elif accel_key in info and steer_key in info:
+                raw_action = np.array([info[accel_key], info[steer_key]], dtype=np.float32)
+            else:
+                continue
+            normalized_action = self._normalize_action(raw_action)
+            info[f"raw_{key}"] = raw_action.astype(np.float32, copy=True)
+            info[key] = normalized_action.astype(np.float32, copy=True)
+            info[f"raw_{accel_key}"] = float(raw_action[0])
+            info[f"raw_{steer_key}"] = float(raw_action[1])
+            info[accel_key] = float(normalized_action[0])
+            info[steer_key] = float(normalized_action[1])
+        return info
+
     @property
     def route_guided_collection(self):
         return bool(getattr(self.env, "route_guided_collection", False))
@@ -62,9 +87,16 @@ class CarlaWrapper(gym.Wrapper):
         if contract_provider is None:
             raise RuntimeError("Wrapped CARLA environment does not expose a reward/cost contract.")
         return {
-            "schema_version": 1,
+            "schema_version": 2,
             "wrapper": "CarlaWrapper",
             "action_repeat": int(self.action_repeat),
+            "agent_action_space": {
+                "low": self.action_space.low.astype(float).tolist(),
+                "high": self.action_space.high.astype(float).tolist(),
+                "raw_low": self.low.astype(float).tolist(),
+                "raw_high": self.high.astype(float).tolist(),
+                "replay_action_source": "normalized_executed_action",
+            },
             "reward_aggregation": "sum",
             "cost_aggregation": "sum",
             "environment": contract_provider(),
@@ -101,7 +133,7 @@ class CarlaWrapper(gym.Wrapper):
                 break
 
         state = self.parse_observation(next_observation)
-        info = dict(info)
+        info = self._normalize_action_info(info)
         info.update(cost_totals)
         info["route_guided_used"] = route_guided_used
         info["actor_used"] = actor_used

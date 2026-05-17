@@ -184,6 +184,7 @@ params = {
     "anti_stall_speed": 2.0,
     "min_moving_throttle": 0.45,
     "anti_stall_throttle": 0.85,
+    "formal_rl_disable_anti_stall": True,
     "reset_start_speed": 3.0,
     "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
     "sensor_wait_timeout": 1.0,
@@ -659,6 +660,8 @@ def _run_scenario(args, scenario, device):
         image_noise=config["image_noise"],
         budget=config["budget"],
         record_interval=config["record_interval"],
+        action_low=env.action_space.low,
+        action_high=env.action_space.high,
     )
 
     trainer = Trainer(

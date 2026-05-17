@@ -39,6 +39,20 @@ def _episode_horizon_from_config(action_repeat, episode_horizon):
     return max(1, int(math.ceil(float(episode_horizon))))
 
 
+def _make_action_bounds(action_shape, action_low, action_high, device):
+    if action_low is None:
+        action_low = -np.ones(action_shape, dtype=np.float32)
+    if action_high is None:
+        action_high = np.ones(action_shape, dtype=np.float32)
+    low_np = np.asarray(action_low, dtype=np.float32).reshape(action_shape)
+    high_np = np.asarray(action_high, dtype=np.float32).reshape(action_shape)
+    if np.any(high_np <= low_np):
+        raise ValueError(f"Invalid action bounds: low={low_np} high={high_np}")
+    low = torch.tensor(low_np, dtype=torch.float32, device=device)
+    high = torch.tensor(high_np, dtype=torch.float32, device=device)
+    return low_np, high_np, (high - low) * 0.5, (high + low) * 0.5
+
+
 def _load_model_state(path, device):
     kwargs = {"map_location": device}
     if TORCH_LOAD_SUPPORTS_WEIGHTS_ONLY:
@@ -596,6 +610,8 @@ class SafetyCriticSlacAlgorithm:
         budget = 25,
         record_interval = 1*10**3,
         episode_horizon=None,
+        action_low=None,
+        action_high=None,
     ):
         np.random.seed(seed)
         self.rng = np.random.default_rng(seed)
@@ -678,6 +694,14 @@ class SafetyCriticSlacAlgorithm:
         self.random_action = np.zeros(action_shape, dtype=np.float32)
         if len(self.random_action) > 0:
             self.random_action[0] = 0.65
+        (
+            self.action_low_np,
+            self.action_high_np,
+            self.action_scale,
+            self.action_bias,
+        ) = _make_action_bounds(action_shape, action_low, action_high, device)
+        self.last_raw_policy_action = None
+        self.last_scaled_policy_action = None
 
         self.epoch_costreturns = []
         self.epoch_rewardreturns = []
@@ -689,6 +713,30 @@ class SafetyCriticSlacAlgorithm:
         self.loss_averages = defaultdict(lambda : 0)
 
         self.create_feature_actions = create_feature_actions
+
+    def _scale_action_tensor(self, action):
+        return action * self.action_scale + self.action_bias
+
+    def _scale_action_np(self, action):
+        action = np.asarray(action, dtype=np.float32)
+        scaled = action * self.action_scale.detach().cpu().numpy() + self.action_bias.detach().cpu().numpy()
+        return np.clip(scaled, self.action_low_np, self.action_high_np)
+
+    def _executed_action_from_info(self, info, fallback):
+        action = info.get("executed_action", fallback)
+        return np.clip(np.asarray(action, dtype=np.float32), self.action_low_np, self.action_high_np)
+
+    def _attach_action_info(self, info, env_action, replay_action):
+        env_action = np.asarray(env_action, dtype=np.float32)
+        replay_action = np.asarray(replay_action, dtype=np.float32)
+        info["scaled_action_accel"] = float(env_action[0])
+        info["scaled_action_steer"] = float(env_action[1])
+        info["replay_action_accel"] = float(replay_action[0])
+        info["replay_action_steer"] = float(replay_action[1])
+        if self.last_raw_policy_action is not None:
+            raw = np.asarray(self.last_raw_policy_action, dtype=np.float32)
+            info["policy_raw_action_accel"] = float(raw[0])
+            info["policy_raw_action_steer"] = float(raw[1])
 
     def preprocess(self, ob):
         
@@ -707,13 +755,21 @@ class SafetyCriticSlacAlgorithm:
         feature_action = self.preprocess(ob)
         with torch.no_grad():
             action = self.actor.sample(feature_action)[0]
-        return action.cpu().numpy()[0]
+        raw_action = action.cpu().numpy()[0]
+        scaled_action = self._scale_action_np(raw_action)
+        self.last_raw_policy_action = raw_action
+        self.last_scaled_policy_action = scaled_action
+        return scaled_action
 
     def exploit(self, ob):
         feature_action = self.preprocess(ob)
         with torch.no_grad():
             action = self.actor(feature_action)
-        return action.cpu().numpy()[0]
+        raw_action = action.cpu().numpy()[0]
+        scaled_action = self._scale_action_np(raw_action)
+        self.last_raw_policy_action = raw_action
+        self.last_scaled_policy_action = scaled_action
+        return scaled_action
 
     def step(self, env, ob, t, is_random, writer=None):
         del writer
@@ -722,10 +778,13 @@ class SafetyCriticSlacAlgorithm:
 
         if is_random:
             action = np.tanh(self.rng.normal(loc=0, scale=2, size=env.action_space.shape)) * env.action_space.high
+            self.last_raw_policy_action = None
         else:
             action = self.explore(ob)
        
         state, reward, done, _, info = env.step(action)
+        replay_action = self._executed_action_from_info(info, action)
+        self._attach_action_info(info, action, replay_action)
         self.last_info = dict(info)
         self.last_episode_summary = None
         cost = info["cost"]
@@ -733,9 +792,9 @@ class SafetyCriticSlacAlgorithm:
         self.episode_costreturn += cost
         self.episode_rewardreturn += reward
         mask = False if t >= env._max_episode_steps else done
-        ob.append(state, action)
+        ob.append(state, replay_action)
 
-        self.buffer.append(action, reward, mask, state, done, cost)
+        self.buffer.append(replay_action, reward, mask, state, done, cost)
 
         if done:
             if not is_random:
@@ -814,7 +873,8 @@ class SafetyCriticSlacAlgorithm:
     def update_critic(self, z, next_z, action, next_feature_action, reward, done, writer):
         curr_q1, curr_q2 = self.critic(z, action)
         with torch.no_grad():
-            next_action, log_pi = self.actor.sample(next_feature_action)
+            next_policy_action, log_pi = self.actor.sample(next_feature_action)
+            next_action = self._scale_action_tensor(next_policy_action)
             next_q1, next_q2 = self.critic_target(next_z, next_action)
             next_q = torch.min(next_q1, next_q2) - self.alpha * log_pi
         target_q = reward + (1.0 - done) * self.gamma * next_q
@@ -832,7 +892,8 @@ class SafetyCriticSlacAlgorithm:
         
         curr_c1, curr_c2 = self.safety_critic(z, action)
         with torch.no_grad():
-            next_action, _ = self.actor.sample(next_feature_action)
+            next_policy_action, _ = self.actor.sample(next_feature_action)
+            next_action = self._scale_action_tensor(next_policy_action)
             next_c1, next_c2 = self.safety_critic_target(next_z, next_action)
             next_c = torch.min(next_c1, next_c2)
             target_c = cost + (1.0 - done) * self.gamma_c * next_c
@@ -847,7 +908,8 @@ class SafetyCriticSlacAlgorithm:
             writer.add_scalar("loss/safety_critic", loss_safety_critic.item(), self.learning_steps_sac)
 
     def update_actor(self, z, feature_action, writer):
-        action, log_pi = self.actor.sample(feature_action)
+        policy_action, log_pi = self.actor.sample(feature_action)
+        action = self._scale_action_tensor(policy_action)
         q1, q2 = self.critic(z, action)
         c1, c2 = self.safety_critic(z, action)
         c1 = torch.min(c1, c2)
@@ -878,11 +940,14 @@ class SafetyCriticSlacAlgorithm:
 
     def update_lag(self, t, writer):
         del t
-        try:
-            last_cost = self.lastcost
-        except AttributeError:
+        if not getattr(self, "last_episode_summary", None):
             return
-        loss_lag = (torch.nn.functional.softplus(self.raw_lag)/torch.nn.functional.softplus(self.raw_lag).detach() * (self.budget_undiscounted/self.steps-last_cost)).mean()
+        episode_cost = float(getattr(self, "last_costreturn", 0.0))
+        loss_lag = (
+            torch.nn.functional.softplus(self.raw_lag)
+            / torch.nn.functional.softplus(self.raw_lag).detach()
+            * (self.budget_undiscounted - episode_cost)
+        ).mean()
 
         self.optim_lagrange.zero_grad()
         loss_lag.backward(retain_graph=False)
@@ -894,6 +959,7 @@ class SafetyCriticSlacAlgorithm:
             
         if self.learning_steps_sac % self.record_interval == 0:
             writer.add_scalar("stats/lag", self.lagrange.item(), self.learning_steps_sac)
+            writer.add_scalar("stats/lag_episode_cost", episode_cost, self.learning_steps_sac)
 
     def save_model(self, save_dir):
         os.makedirs(save_dir, exist_ok=True)
@@ -945,6 +1011,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         budget = 25,
         record_interval = 1*10**3,
         episode_horizon=None,
+        action_low=None,
+        action_high=None,
     ):
         np.random.seed(seed)
         self.rng = np.random.default_rng(seed)
@@ -1026,6 +1094,14 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.random_action = np.zeros(action_shape, dtype=np.float32)
         if len(self.random_action) > 0:
             self.random_action[0] = 0.65
+        (
+            self.action_low_np,
+            self.action_high_np,
+            self.action_scale,
+            self.action_bias,
+        ) = _make_action_bounds(action_shape, action_low, action_high, device)
+        self.last_raw_policy_action = None
+        self.last_scaled_policy_action = None
 
         self.epoch_costreturns = []
         self.epoch_rewardreturns = []
@@ -1040,6 +1116,30 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
 
         self.z1 = None
         self.z2 = None
+
+    def _scale_action_tensor(self, action):
+        return action * self.action_scale + self.action_bias
+
+    def _scale_action_np(self, action):
+        action = np.asarray(action, dtype=np.float32)
+        scaled = action * self.action_scale.detach().cpu().numpy() + self.action_bias.detach().cpu().numpy()
+        return np.clip(scaled, self.action_low_np, self.action_high_np)
+
+    def _executed_action_from_info(self, info, fallback):
+        action = info.get("executed_action", fallback)
+        return np.clip(np.asarray(action, dtype=np.float32), self.action_low_np, self.action_high_np)
+
+    def _attach_action_info(self, info, env_action, replay_action):
+        env_action = np.asarray(env_action, dtype=np.float32)
+        replay_action = np.asarray(replay_action, dtype=np.float32)
+        info["scaled_action_accel"] = float(env_action[0])
+        info["scaled_action_steer"] = float(env_action[1])
+        info["replay_action_accel"] = float(replay_action[0])
+        info["replay_action_steer"] = float(replay_action[1])
+        if self.last_raw_policy_action is not None:
+            raw = np.asarray(self.last_raw_policy_action, dtype=np.float32)
+            info["policy_raw_action_accel"] = float(raw[0])
+            info["policy_raw_action_steer"] = float(raw[1])
 
     def _reset_random_action(self):
         self.random_action = np.zeros(self.action_shape, dtype=np.float32)
@@ -1107,13 +1207,21 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         z = self.preprocess(ob)
         with torch.no_grad():
             action = self.actor.sample(z)[0][0]
-        return action.cpu().numpy()[0]
+        raw_action = action.cpu().numpy()[0]
+        scaled_action = self._scale_action_np(raw_action)
+        self.last_raw_policy_action = raw_action
+        self.last_scaled_policy_action = scaled_action
+        return scaled_action
 
     def exploit(self, ob):
         z = self.preprocess(ob)
         with torch.no_grad():
             action = self.actor(z)
-        return action.cpu().numpy()[0][0]
+        raw_action = action.cpu().numpy()[0][0]
+        scaled_action = self._scale_action_np(raw_action)
+        self.last_raw_policy_action = raw_action
+        self.last_scaled_policy_action = scaled_action
+        return scaled_action
 
     def step(self, env, ob, t, is_random, writer=None):
         del writer
@@ -1122,6 +1230,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
 
         if is_random:
             action = self._sample_collection_action(env)
+            self.last_raw_policy_action = None
         else:
             if hasattr(env, "set_collection_mode"):
                 env.set_collection_mode(False)
@@ -1130,6 +1239,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         state, reward, done, _, info = env.step(action)
         if not is_random and info.get("route_guided_used", False):
             raise RuntimeError("Formal RL step used route-guided PID despite actor-only mode.")
+        replay_action = self._executed_action_from_info(info, action)
+        self._attach_action_info(info, action, replay_action)
         self.last_info = dict(info)
         self.last_episode_summary = None
         cost = info["cost"]
@@ -1137,9 +1248,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.episode_costreturn += cost
         self.episode_rewardreturn += reward
         mask = False if t >= env._max_episode_steps else done
-        ob.append(state, action)
+        ob.append(state, replay_action)
 
-        self.buffer.append(action, reward, mask, state, done, cost)
+        self.buffer.append(replay_action, reward, mask, state, done, cost)
 
         if done:
             if not is_random:
@@ -1169,7 +1280,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
 
     def update_actor(self, z, feature_action, writer):
         del feature_action
-        action, log_pi = self.actor.sample(z)
+        policy_action, log_pi = self.actor.sample(z)
+        action = self._scale_action_tensor(policy_action)
         q1, q2 = self.critic(z, action)
         c1, c2 = self.safety_critic(z, action)
         c1 = torch.min(c1, c2)
@@ -1225,11 +1337,14 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
 
     def update_lag(self, t, writer):
         del t
-        try:
-            last_cost = self.lastcost
-        except AttributeError:
+        if not getattr(self, "last_episode_summary", None):
             return
-        loss_lag = (torch.nn.functional.softplus(self.raw_lag)/torch.nn.functional.softplus(self.raw_lag).detach() * (self.budget_undiscounted/self.steps-last_cost)).mean()
+        episode_cost = float(getattr(self, "last_costreturn", 0.0))
+        loss_lag = (
+            torch.nn.functional.softplus(self.raw_lag)
+            / torch.nn.functional.softplus(self.raw_lag).detach()
+            * (self.budget_undiscounted - episode_cost)
+        ).mean()
 
         self.optim_lagrange.zero_grad()
         loss_lag.backward(retain_graph=False)
@@ -1241,6 +1356,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         
         if self.learning_steps_sac % self.record_interval == 0:
             writer.add_scalar("stats/lag", self.lagrange.item(), self.learning_steps_sac)
+            writer.add_scalar("stats/lag_episode_cost", episode_cost, self.learning_steps_sac)
 
     def update_sac(self, writer):
         self.learning_steps_sac += 1
@@ -1273,7 +1389,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         del next_feature_action
         curr_q1, curr_q2 = self.critic(z, action)
         with torch.no_grad():
-            next_action, log_pi = self.actor.sample(next_z)
+            next_policy_action, log_pi = self.actor.sample(next_z)
+            next_action = self._scale_action_tensor(next_policy_action)
             next_q1, next_q2 = self.critic_target(next_z, next_action)
             next_q = torch.min(next_q1, next_q2) - self.alpha * log_pi
         target_q = reward + (1.0 - done) * self.gamma * next_q
@@ -1292,7 +1409,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
 
         curr_c1, curr_c2 = self.safety_critic(z, action)
         with torch.no_grad():
-            next_action, _ = self.actor.sample(next_z)
+            next_policy_action, _ = self.actor.sample(next_z)
+            next_action = self._scale_action_tensor(next_policy_action)
             next_c1, next_c2 = self.safety_critic_target(next_z, next_action)
             next_c = torch.min(next_c1, next_c2)
             target_c = cost + (1.0 - done) * self.gamma_c * next_c

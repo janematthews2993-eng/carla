@@ -99,6 +99,7 @@ class CarlaEnv(gym.Env):
         self.anti_stall_speed = params.get('anti_stall_speed', 2.0)
         self.min_moving_throttle = params.get('min_moving_throttle', 0.45)
         self.anti_stall_throttle = params.get('anti_stall_throttle', 0.85)
+        self.formal_rl_disable_anti_stall = bool(params.get('formal_rl_disable_anti_stall', True))
         self.reset_start_speed = params.get('reset_start_speed', 0.0)
         self.sensor_wait_timeout = params.get('sensor_wait_timeout', 1.0)
         self.carla_no_rendering_mode = bool(params.get('carla_no_rendering_mode', False))
@@ -194,9 +195,13 @@ class CarlaEnv(gym.Env):
 
         # Action info update
         self.last_action = np.array([0.0, 0.0])
+        self.requested_action = np.array([0.0, 0.0])
         self.current_action = np.array([0.0, 0.0])
+        self.executed_action = np.array([0.0, 0.0])
         self.applied_action = np.array([0.0, 0.0])
         self.applied_control = np.array([0.0, 0.0, 0.0])
+        self.anti_stall_forced = False
+        self.min_moving_forced = False
         self.low_speed_steps = 0
         self._route_guided_control_pending = None
         self._last_route_guided_diagnostics = {}
@@ -282,9 +287,13 @@ class CarlaEnv(gym.Env):
 
                 # Action info update
                 self.last_action = np.array([0.0, 0.0])
+                self.requested_action = np.array([0.0, 0.0])
                 self.current_action = np.array([0.0, 0.0])
+                self.executed_action = np.array([0.0, 0.0])
                 self.applied_action = np.array([0.0, 0.0])
                 self.applied_control = np.array([0.0, 0.0, 0.0])
+                self.anti_stall_forced = False
+                self.min_moving_forced = False
                 self.low_speed_steps = 0
                 self._route_guided_control_pending = None
                 self._last_route_guided_diagnostics = {}
@@ -593,7 +602,8 @@ class CarlaEnv(gym.Env):
             y=float(speed * np.sin(yaw)),
             z=0.0)
         self.ego.set_target_velocity(velocity)
-        self.applied_control[0] = max(self.applied_control[0], self.min_moving_throttle)
+        if self._anti_stall_enabled():
+            self.applied_control[0] = max(self.applied_control[0], self.min_moving_throttle)
 
     def _project_to_driving_location(self, location):
         try:
@@ -739,7 +749,10 @@ class CarlaEnv(gym.Env):
         return False
 
     def _smooth_action(self, action):
-        target_action = np.asarray(action, dtype=np.float32)
+        target_action = np.clip(
+            np.asarray(action, dtype=np.float32),
+            self.action_space.low,
+            self.action_space.high)
         if self.control_smoothing_alpha <= 0:
             self.applied_action = target_action
             return target_action
@@ -747,10 +760,17 @@ class CarlaEnv(gym.Env):
         limited_action = self.applied_action + np.clip(target_action - self.applied_action, -max_delta, max_delta)
         alpha = float(np.clip(self.control_smoothing_alpha, 0.0, 1.0))
         self.applied_action = (1.0 - alpha) * self.applied_action + alpha * limited_action
+        self.applied_action = np.clip(self.applied_action, self.action_space.low, self.action_space.high)
         return self.applied_action.copy()
 
+    def _anti_stall_enabled(self):
+        return self.collection_mode or not self.formal_rl_disable_anti_stall
+
     def _action_to_control(self, action):  # NOSONAR
+        action = np.clip(np.asarray(action, dtype=np.float32), self.action_space.low, self.action_space.high)
         accel, steer = action
+        self.anti_stall_forced = False
+        self.min_moving_forced = False
         if accel > 0:
             throttle = np.clip(accel / 3, 0, 1)
             brake = 0.0
@@ -770,15 +790,17 @@ class CarlaEnv(gym.Env):
 
         target_control = np.array([throttle, brake, steer], dtype=np.float32)
         force_drive = False
-        if not blocked:
+        if self._anti_stall_enabled() and not blocked:
             if speed < self.anti_stall_speed or self.low_speed_steps >= 2:
                 target_control[0] = max(target_control[0], self.anti_stall_throttle)
                 target_control[1] = 0.0
                 force_drive = True
+                self.anti_stall_forced = True
             elif speed < self.min_ego_speed:
                 target_control[0] = max(target_control[0], self.min_moving_throttle)
                 target_control[1] = 0.0
                 force_drive = True
+                self.min_moving_forced = True
         if target_control[1] > 0 and self.applied_control[0] > 0.02:
             target_control[1] = 0.0
         if target_control[0] > 0 and self.applied_control[1] > 0.02:
@@ -826,6 +848,8 @@ class CarlaEnv(gym.Env):
         if action is None:
             action = self._control_to_action(control)
         current_action = np.clip(np.asarray(action, dtype=np.float32), self.action_space.low, self.action_space.high)
+        self.anti_stall_forced = False
+        self.min_moving_forced = False
         self.applied_action = current_action.copy()
         self.current_action = current_action.copy()
         self.applied_control = np.array(
@@ -1089,8 +1113,13 @@ class CarlaEnv(gym.Env):
             #==================================================================#
             
             self.last_action = self.current_action
+            self.requested_action = np.clip(
+                np.asarray(action, dtype=np.float32),
+                self.action_space.low,
+                self.action_space.high)
             current_action, act, route_guided_used = self._step_control_from_action(action)
             self.current_action = current_action
+            self.executed_action = self._control_to_action(act)
             #==================================================================#
 
             for substep in range(self.physics_ticks_per_step):
@@ -1344,7 +1373,7 @@ class CarlaEnv(gym.Env):
 
     def reward_cost_contract(self):
         return {
-            "schema_version": 1,
+            "schema_version": 2,
             "environment": "CarlaEnv",
             "reward": {
                 "waypoint_update": self.REWARD_WAYPOINT_UPDATE,
@@ -1393,11 +1422,30 @@ class CarlaEnv(gym.Env):
                 "formal_rl_actor_only": True,
                 "route_guided_pid_only_in_collection_mode": True,
                 "force_route_guided_pid_guarded_by_collection_mode": True,
+                "raw_action_input": "CarlaWrapper maps normalized agent action to raw env action space",
+                "raw_executed_action_source": "vehicle_control_converted_to_env_action_space",
+                "formal_rl_disable_anti_stall": bool(self.formal_rl_disable_anti_stall),
+                "action_low": self.action_space.low.astype(float).tolist(),
+                "action_high": self.action_space.high.astype(float).tolist(),
             },
         }
 
     def _get_step_info(self, route_guided_used):
         route_guided_used = bool(route_guided_used)
+        try:
+            state = self._get_state()
+            lateral_distance = float(state[0])
+            yaw_error = float(state[1])
+            speed_mps = float(state[2])
+            front_vehicle = bool(state[3])
+        except Exception:
+            lateral_distance = 0.0
+            yaw_error = 0.0
+            speed_mps = 0.0
+            front_vehicle = bool(getattr(self, "front_vehicle", False))
+        distance_to_destination = 0.0
+        if self.ego is not None and self.dest is not None:
+            distance_to_destination = float(self.ego.get_location().distance(self.dest.location))
         info = {
             "is_success": bool(self.isSuccess),
             "is_collision": bool(self.isCollided),
@@ -1406,6 +1454,26 @@ class CarlaEnv(gym.Env):
             "route_guided_used": route_guided_used,
             "actor_used": not route_guided_used,
             "episode_step": int(self.time_step),
+            "requested_action_accel": float(self.requested_action[0]),
+            "requested_action_steer": float(self.requested_action[1]),
+            "smoothed_action_accel": float(self.current_action[0]),
+            "smoothed_action_steer": float(self.current_action[1]),
+            "executed_action": self.executed_action.astype(np.float32, copy=True),
+            "executed_action_accel": float(self.executed_action[0]),
+            "executed_action_steer": float(self.executed_action[1]),
+            "control_throttle": float(self.applied_control[0]),
+            "control_brake": float(self.applied_control[1]),
+            "control_steer": float(self.applied_control[2]),
+            "anti_stall_forced": bool(self.anti_stall_forced),
+            "min_moving_forced": bool(self.min_moving_forced),
+            "formal_rl_disable_anti_stall": bool(self.formal_rl_disable_anti_stall),
+            "speed_mps": speed_mps,
+            "front_vehicle": front_vehicle,
+            "lateral_distance": lateral_distance,
+            "yaw_error": yaw_error,
+            "distance_to_destination": distance_to_destination,
+            "local_waypoints": int(len(getattr(self, "local_waypoints", []) or [])),
+            "route_target_index": int(self._last_route_guided_target_index),
         }
         if route_guided_used:
             info.update(self._last_route_guided_diagnostics)

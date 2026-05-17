@@ -1071,6 +1071,11 @@ class Trainer:
             "collection/pid_throttle": info.get("route_guided_control_throttle"),
             "collection/pid_brake": info.get("route_guided_control_brake"),
             "collection/pid_steer": info.get("route_guided_control_steer"),
+            "collection/replay_accel": info.get("replay_action_accel"),
+            "collection/replay_steer": info.get("replay_action_steer"),
+            "collection/executed_accel": info.get("executed_action_accel"),
+            "collection/executed_steer": info.get("executed_action_steer"),
+            "collection/anti_stall_forced": float(info.get("anti_stall_forced", False)),
         }
         for tag, value in scalars.items():
             if value is not None:
@@ -1088,6 +1093,32 @@ class Trainer:
             float(info.get("actor_used", False)),
             step_env,
         )
+        scalars = {
+            "control/policy_raw_accel_train": info.get("policy_raw_action_accel"),
+            "control/policy_raw_steer_train": info.get("policy_raw_action_steer"),
+            "control/scaled_accel_train": info.get("scaled_action_accel"),
+            "control/scaled_steer_train": info.get("scaled_action_steer"),
+            "control/requested_accel_train": info.get("requested_action_accel"),
+            "control/requested_steer_train": info.get("requested_action_steer"),
+            "control/smoothed_accel_train": info.get("smoothed_action_accel"),
+            "control/smoothed_steer_train": info.get("smoothed_action_steer"),
+            "control/replay_accel_train": info.get("replay_action_accel"),
+            "control/replay_steer_train": info.get("replay_action_steer"),
+            "control/throttle_train": info.get("control_throttle"),
+            "control/brake_train": info.get("control_brake"),
+            "control/steer_train": info.get("control_steer"),
+            "control/anti_stall_forced_train": float(info.get("anti_stall_forced", False)),
+            "control/min_moving_forced_train": float(info.get("min_moving_forced", False)),
+            "env/speed_mps_train": info.get("speed_mps"),
+            "env/lateral_distance_train": info.get("lateral_distance"),
+            "env/yaw_error_train": info.get("yaw_error"),
+            "env/distance_to_destination_train": info.get("distance_to_destination"),
+            "env/front_vehicle_train": float(info.get("front_vehicle", False)),
+            "env/local_waypoints_train": info.get("local_waypoints"),
+        }
+        for tag, value in scalars.items():
+            if value is not None:
+                self.writer.add_scalar(tag, float(value), step_env)
         episode_summary = getattr(self.algo, "last_episode_summary", None)
         if not episode_summary:
             return
