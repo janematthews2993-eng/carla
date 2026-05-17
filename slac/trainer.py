@@ -1,4 +1,5 @@
 import cv2
+import hashlib
 import json
 import os
 import shutil
@@ -90,6 +91,8 @@ class TrainerSettings:
     checkpoint_interval: int = 0
     checkpoint_keep: int = 5
     env_model_dir: str = "envmodel"
+    training_contract: object = None
+    training_context: object = None
 
 
 class Trainer:
@@ -161,6 +164,15 @@ class Trainer:
         self.progress_path = os.path.join(self.results_dir, "progress.json")
         self.checkpoint_path = os.path.join(self.checkpoint_dir, "latest.pt")
         self.replay_buffer_path = os.path.join(self.replay_buffer_dir, "latest.pt")
+        self.training_contract_path = os.path.join(self.log_dir, "reward_cost_contract.json")
+        self.training_context_path = os.path.join(self.log_dir, "training_context.json")
+        self.training_context_diff_path = os.path.join(
+            self.log_dir,
+            "training_context_resume_diff.json",
+        )
+        self.training_contract = self._json_ready(settings.training_contract)
+        self.training_contract_hash = self._validated_contract_hash(self.training_contract)
+        self.training_context = self._json_ready(settings.training_context)
         self.writer = SummaryWriter(log_dir=self.summary_dir, flush_secs=60)
         self.algo.sample_dir = os.path.join(self.results_dir, "latent_samples")
         self._load_existing_log()
@@ -263,6 +275,137 @@ class Trainer:
         with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
         os.replace(tmp_path, path)
+
+    def _json_ready(self, payload):
+        return json.loads(json.dumps(payload or {}, ensure_ascii=False, sort_keys=True))
+
+    def _contract_hash(self, contract):
+        payload = self._json_ready(contract)
+        payload.pop("sha256", None)
+        canonical = json.dumps(
+            payload,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+    def _validated_contract_hash(self, contract):
+        if not contract:
+            raise RuntimeError("Missing current reward/cost contract.")
+        expected_hash = contract.get("sha256")
+        actual_hash = self._contract_hash(contract)
+        if not expected_hash:
+            contract["sha256"] = actual_hash
+            return actual_hash
+        if expected_hash != actual_hash:
+            raise RuntimeError(
+                "Current reward/cost contract hash is invalid: "
+                f"expected={expected_hash} actual={actual_hash}"
+            )
+        return expected_hash
+
+    def _load_json_file(self, path):
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+
+    def _contract_mismatch_message(self, source, saved_hash):
+        return (
+            "Reward/cost contract mismatch; refusing to resume this run. "
+            f"source={source} checkpoint_hash={saved_hash} "
+            f"current_hash={self.training_contract_hash}. "
+            "Start a new run with --training-start-mode restart_from_collection "
+            "or use a new --run-name."
+        )
+
+    def _validate_existing_training_contract_file(self):
+        if not os.path.exists(self.training_contract_path):
+            return
+        saved_contract = self._load_json_file(self.training_contract_path)
+        saved_hash = saved_contract.get("sha256")
+        if not saved_hash:
+            raise RuntimeError(
+                "Existing reward_cost_contract.json has no hash; refusing to reuse this run. "
+                "Start a new run with --training-start-mode restart_from_collection "
+                "or use a new --run-name."
+            )
+        if saved_hash != self.training_contract_hash:
+            raise RuntimeError(self._contract_mismatch_message(self.training_contract_path, saved_hash))
+
+    def _write_training_contract_snapshot(self):
+        if not os.path.exists(self.training_contract_path):
+            self._atomic_json_save(self.training_contract, self.training_contract_path)
+        self.writer.add_text("reward_cost_contract_sha256", self.training_contract_hash, 0)
+
+    def _flatten_dict(self, payload, prefix=""):
+        flat = {}
+        if isinstance(payload, dict):
+            for key, value in payload.items():
+                child_prefix = f"{prefix}.{key}" if prefix else str(key)
+                flat.update(self._flatten_dict(value, child_prefix))
+        else:
+            flat[prefix] = payload
+        return flat
+
+    def _context_diff(self, previous, current):
+        previous_flat = self._flatten_dict(previous)
+        current_flat = self._flatten_dict(current)
+        previous_keys = set(previous_flat)
+        current_keys = set(current_flat)
+        return {
+            "added": {key: current_flat[key] for key in sorted(current_keys - previous_keys)},
+            "removed": {key: previous_flat[key] for key in sorted(previous_keys - current_keys)},
+            "changed": {
+                key: {
+                    "previous": previous_flat[key],
+                    "current": current_flat[key],
+                }
+                for key in sorted(previous_keys & current_keys)
+                if previous_flat[key] != current_flat[key]
+            },
+        }
+
+    def _write_training_context_snapshot(self):
+        previous = None
+        if os.path.exists(self.training_context_path):
+            previous = self._load_json_file(self.training_context_path)
+        if previous is not None:
+            diff = self._context_diff(previous, self.training_context)
+            if diff["added"] or diff["removed"] or diff["changed"]:
+                self._atomic_json_save(diff, self.training_context_diff_path)
+                print(
+                    "Training context changed; continuing because reward/cost contract is unchanged. "
+                    f"diff={self.training_context_diff_path}"
+                )
+                self.writer.add_text(
+                    "training_context_resume_diff",
+                    json.dumps(diff, ensure_ascii=False, indent=2),
+                    0,
+                )
+        self._atomic_json_save(self.training_context, self.training_context_path)
+
+    def _checkpoint_contract_hash(self, payload):
+        contract_hash = payload.get("training_contract_hash")
+        if contract_hash:
+            return contract_hash
+        progress_hash = payload.get("progress", {}).get("training_contract_hash")
+        if progress_hash:
+            return progress_hash
+        checkpoint_contract = payload.get("training_contract")
+        if isinstance(checkpoint_contract, dict):
+            return checkpoint_contract.get("sha256") or self._contract_hash(checkpoint_contract)
+        return None
+
+    def _validate_checkpoint_contract(self, payload, path):
+        checkpoint_hash = self._checkpoint_contract_hash(payload)
+        if not checkpoint_hash:
+            raise RuntimeError(
+                "Checkpoint has no reward/cost contract snapshot; refusing to resume. "
+                f"checkpoint={path}. Start a new run with "
+                "--training-start-mode restart_from_collection or use a new --run-name."
+            )
+        if checkpoint_hash != self.training_contract_hash:
+            raise RuntimeError(self._contract_mismatch_message(path, checkpoint_hash))
 
     def _optimizer_to_device(self, optimizer):
         for state in optimizer.state.values():
@@ -448,6 +591,10 @@ class Trainer:
     def _replay_buffer_satisfies_checkpoint(self, buffer_payload, checkpoint_payload):
         if self._replay_buffer_samples(buffer_payload) <= 0:
             return False
+        checkpoint_contract_hash = self._checkpoint_contract_hash(checkpoint_payload)
+        buffer_contract_hash = buffer_payload.get("training_contract_hash")
+        if checkpoint_contract_hash and buffer_contract_hash != checkpoint_contract_hash:
+            return False
         required_collection = min(
             int(checkpoint_payload.get("collection_step", 0)),
             self.initial_collection_steps,
@@ -493,6 +640,7 @@ class Trainer:
         payload = None
         for path in candidates:
             candidate = self._torch_load_path(path)
+            self._validate_checkpoint_contract(candidate, path)
             if self._checkpoint_is_usable(candidate):
                 payload = candidate
                 if path != self.checkpoint_path:
@@ -585,6 +733,7 @@ class Trainer:
             "collection_step": int(collection_step),
             "latent_pretrain_step": int(latent_pretrain_step),
             "train_step": int(train_step),
+            "training_contract_hash": self.training_contract_hash,
             "replay_samples": replay_samples,
             "buffer": self.algo.buffer,
         }
@@ -625,6 +774,9 @@ class Trainer:
             "replay_buffer_samples": self._current_replay_samples(),
             "latest_model_dir": self.model_dir,
             "latest_env_model_dir": self.env_model_dir,
+            "training_contract_hash": self.training_contract_hash,
+            "training_contract": self.training_contract_path,
+            "training_context": self.training_context_path,
             "result_log": self.csv_path,
         }
         self._atomic_json_save(progress, self.progress_path)
@@ -650,6 +802,7 @@ class Trainer:
             "latent_pretrain_step": int(latent_pretrain_step),
             "train_step": int(train_step),
             "source_log_dir": self.log_dir,
+            "training_contract_hash": self.training_contract_hash,
         }
         self._atomic_json_save(metadata, metadata_path)
         print(f"Environment model saved: name={model_name} dir={model_dir}")
@@ -693,6 +846,8 @@ class Trainer:
             "episode_t": int(episode_t),
             "log": self.log,
             "progress": progress,
+            "training_contract": self.training_contract,
+            "training_contract_hash": self.training_contract_hash,
             "algo": self._algo_checkpoint_state(),
             "replay_buffer_path": replay_buffer_path,
             "replay_buffer_samples": self._current_replay_samples(),
@@ -1028,7 +1183,10 @@ class Trainer:
 
     def train(self):
         self.start_time = time()
+        self._validate_existing_training_contract_file()
         checkpoint = self._load_checkpoint_if_available()
+        self._write_training_contract_snapshot()
+        self._write_training_context_snapshot()
         checkpoint_phase = str(checkpoint.get("phase", "")) if checkpoint else ""
         resume_formal_rl = "formal" in checkpoint_phase or "rl" in checkpoint_phase
         final_train_step = self.num_steps // self.action_repeat

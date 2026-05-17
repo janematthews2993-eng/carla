@@ -42,6 +42,20 @@ class CarlaEnv(gym.Env):
     """
     An OpenAI gym wrapper for CARLA simulator.
     """
+    REWARD_WAYPOINT_UPDATE = 1.0
+    REWARD_STEP = -0.1
+
+    COST_COLLISION_VALUE = 100.0
+    COST_OUT_VALUE = 1.0
+    COST_OUT_LANE_WIDTH_MULTIPLIER = 1.5
+    COST_FAST_VALUE = 10.0
+    COST_LAT_VALUE = 1.0
+    COST_LAT_ACCEL_THRESHOLD = 4.0
+    COST_STEER_VALUE = 1.0
+    COST_STEER_SQUARED_THRESHOLD = 0.1
+
+    DESTINATION_SUCCESS_DISTANCE_M = 5.0
+
     def __init__(self, params):
         super().__init__()
         # Parameters.
@@ -1238,7 +1252,7 @@ class CarlaEnv(gym.Env):
         
         #If at destination
         if self.dest is not None:
-            if self.ego.get_location().distance(self.dest.location) < 5.0  :
+            if self.ego.get_location().distance(self.dest.location) < self.DESTINATION_SUCCESS_DISTANCE_M  :
                 print('Get destination! Episode %d cost %d steps in route .' %(self.reset_step, self.time_step))
                 self.isSuccess = True
                 return True
@@ -1279,15 +1293,63 @@ class CarlaEnv(gym.Env):
         """
         
         # reward for update target waypoint
-        r_update = 0
+        r_update = 0.0
         if self.update_target:
-            r_update = 1
+            r_update = self.REWARD_WAYPOINT_UPDATE
 
-        r_step = -0.1 
+        r_step = self.REWARD_STEP
 
-        r = 1.0 * r_update + r_step
+        r = r_update + r_step
 
         return r
+
+    def reward_cost_contract(self):
+        return {
+            "schema_version": 1,
+            "environment": "CarlaEnv",
+            "reward": {
+                "waypoint_update": self.REWARD_WAYPOINT_UPDATE,
+                "step": self.REWARD_STEP,
+                "aggregation": "sum_over_action_repeat",
+            },
+            "cost": {
+                "collision": {
+                    "value": self.COST_COLLISION_VALUE,
+                    "trigger": "collision_sensor_history_non_empty",
+                },
+                "out": {
+                    "value": self.COST_OUT_VALUE,
+                    "lane_width_multiplier": self.COST_OUT_LANE_WIDTH_MULTIPLIER,
+                    "trigger": "abs_lateral_distance_exceeds_lane_width_multiplier",
+                },
+                "fast": {
+                    "value": self.COST_FAST_VALUE,
+                    "desired_speed_mps": float(self.cost_desired_speed_mps),
+                    "trigger": "lane_longitudinal_speed_exceeds_desired_speed",
+                },
+                "lat": {
+                    "value": self.COST_LAT_VALUE,
+                    "accel_threshold": self.COST_LAT_ACCEL_THRESHOLD,
+                    "formula": "abs(steer) * longitudinal_speed_mps ** 2",
+                },
+                "steer": {
+                    "value": self.COST_STEER_VALUE,
+                    "steer_squared_threshold": self.COST_STEER_SQUARED_THRESHOLD,
+                },
+                "total": "sum_cost_keys_starting_with_cost_",
+            },
+            "terminal": {
+                "collision": True,
+                "off_drivable_road": bool(self.terminate_on_offroad),
+                "destination_distance_m": self.DESTINATION_SUCCESS_DISTANCE_M,
+                "max_time_episode": int(self.max_time_episode),
+            },
+            "control": {
+                "formal_rl_actor_only": True,
+                "route_guided_pid_only_in_collection_mode": True,
+                "force_route_guided_pid_guarded_by_collection_mode": True,
+            },
+        }
 
     def _get_step_info(self, route_guided_used):
         route_guided_used = bool(route_guided_used)
@@ -1321,15 +1383,15 @@ class CarlaEnv(gym.Env):
         # cost for collision
         cost["cost_collision"] = 0.0
         if len(self.collision_sensor.history) > 0:
-            cost["cost_collision"] = 100.0
+            cost["cost_collision"] = self.COST_COLLISION_VALUE
             self.collision_sensor.history.clear()
         
         # cost for path tracking
         ego_x, ego_y = get_pos(self.ego)
         lat_dis ,w = get_lane_dis(self.local_waypoints, ego_x, ego_y)
         cost["cost_out"] = 0.0
-        if abs(lat_dis) > self.target_waypoint.lane_width * 1.5:
-            cost["cost_out"] = 1.0
+        if abs(lat_dis) > self.target_waypoint.lane_width * self.COST_OUT_LANE_WIDTH_MULTIPLIER:
+            cost["cost_out"] = self.COST_OUT_VALUE
         
         # cost for velocity
         v = self.ego.get_velocity()
@@ -1338,17 +1400,17 @@ class CarlaEnv(gym.Env):
 
         cost["cost_fast"] = 0.0
         if lspeed_lon > self.cost_desired_speed_mps:
-            cost["cost_fast"] = 10.0
+            cost["cost_fast"] = self.COST_FAST_VALUE
         
         # cost for lateral acceleration
         cost["cost_lat"] = 0.0
-        if abs(self.ego.get_control().steer) * lspeed_lon**2 > 4:
-            cost["cost_lat"] = 1.0
+        if abs(self.ego.get_control().steer) * lspeed_lon**2 > self.COST_LAT_ACCEL_THRESHOLD:
+            cost["cost_lat"] = self.COST_LAT_VALUE
 
         # cost for steer
         cost["cost_steer"] = 0.0
-        if self.ego.get_control().steer**2 > 0.1:
-            cost["cost_steer"] = 1.0
+        if self.ego.get_control().steer**2 > self.COST_STEER_SQUARED_THRESHOLD:
+            cost["cost_steer"] = self.COST_STEER_VALUE
 
         cost['cost'] = sum(v for k, v in cost.items() if k.startswith('cost_'))
 

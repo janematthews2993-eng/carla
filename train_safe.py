@@ -1,5 +1,6 @@
 # ruff: noqa: E402
 import argparse
+import hashlib
 import os
 from datetime import datetime
 
@@ -379,6 +380,117 @@ def _make_config(args):
     return config
 
 
+def _json_ready(payload):
+    return json.loads(json.dumps(payload, ensure_ascii=False, sort_keys=True))
+
+
+def _canonical_json(payload):
+    return json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def _sha256_payload(payload):
+    return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
+
+
+def _with_contract_hash(payload):
+    contract = _json_ready(payload)
+    contract["sha256"] = _sha256_payload(contract)
+    return contract
+
+
+def _float_list(values):
+    return [float(value) for value in values]
+
+
+def _make_training_contract(env, env_params, config, scenario):
+    contract_provider = getattr(env, "reward_cost_contract", None)
+    if contract_provider is None:
+        raise RuntimeError("Environment does not expose a reward/cost contract.")
+    contract = {
+        "schema_version": 1,
+        "scenario": {
+            "name": scenario,
+            "town": env_params["town"],
+            "start": _float_list(env_params["start"]),
+            "destination": _float_list(env_params["destination"]),
+        },
+        "environment": contract_provider(),
+        "algorithm_safety": {
+            "action_repeat": int(config["action_repeat"]),
+            "budget": float(config["budget"]),
+            "gamma_c": float(config["gamma_c"]),
+        },
+    }
+    return _with_contract_hash(contract)
+
+
+def _make_training_context(args, env_params, config, scenario, log_dir):
+    return _json_ready(
+        {
+            "schema_version": 1,
+            "scenario": scenario,
+            "log_dir": log_dir,
+            "runtime": {
+                "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", ""),
+                "required_device": "cuda:0",
+                "venv": "/home/li/桌面/safe_e2e_env",
+                "carla_root": str(args.carla_root),
+                "carla_version": "0.9.16",
+                "port": int(args.port),
+                "town": args.town,
+            },
+            "training_schedule": {
+                "initial_collection_steps": int(config["initial_collection_steps"]),
+                "initial_learning_steps": int(config["initial_learning_steps"]),
+                "num_steps": int(config["num_steps"]),
+                "eval_interval": int(config["eval_interval"]),
+                "record_interval": int(config["record_interval"]),
+                "num_eval_episodes": int(config["num_eval_episodes"]),
+                "buffer_size": int(config["buffer_size"]),
+                "seed": int(config["seed"]),
+            },
+            "external_training_conditions": {
+                "number_of_vehicles": int(env_params["number_of_vehicles"]),
+                "number_of_walkers": int(env_params["number_of_walkers"]),
+                "tm_distance": float(env_params["tm_distance"]),
+                "tm_hybrid_physics": bool(env_params["tm_hybrid_physics"]),
+                "tm_hybrid_radius": float(env_params["tm_hybrid_radius"]),
+                "tm_speed_difference": float(env_params["tm_speed_difference"]),
+                "tm_disable_auto_lane_change": bool(env_params["tm_disable_auto_lane_change"]),
+                "npc_spawn_exclusion_radius": float(env_params["npc_spawn_exclusion_radius"]),
+                "route_guided_collection": bool(env_params["route_guided_collection"]),
+                "route_guided_lookahead": int(env_params["route_guided_lookahead"]),
+                "route_guided_target_distance": float(env_params["route_guided_target_distance"]),
+                "route_guided_replan_interval": int(env_params["route_guided_replan_interval"]),
+                "route_guided_replan_distance": float(env_params["route_guided_replan_distance"]),
+                "route_guided_max_steer": float(env_params["route_guided_max_steer"]),
+                "route_guided_min_start_throttle": float(env_params["route_guided_min_start_throttle"]),
+                "route_guided_reset_warmup_ticks": int(env_params["route_guided_reset_warmup_ticks"]),
+                "route_guided_strict_control": bool(env_params["route_guided_strict_control"]),
+                "collection_pid_noise": bool(env_params["collection_pid_noise"]),
+                "collection_steer_noise_std": float(env_params["collection_steer_noise_std"]),
+                "collection_accel_noise_std": float(env_params["collection_accel_noise_std"]),
+                "collection_noise_decay_steps": int(env_params["collection_noise_decay_steps"]),
+                "control_smoothing_alpha": float(env_params["control_smoothing_alpha"]),
+                "max_accel_delta": float(env_params["max_accel_delta"]),
+                "max_steer_delta": float(env_params["max_steer_delta"]),
+                "brake_deadband": float(env_params["brake_deadband"]),
+                "max_brake": float(env_params["max_brake"]),
+                "physics_ticks_per_step": int(env_params["physics_ticks_per_step"]),
+                "sensor_wait_timeout": float(env_params["sensor_wait_timeout"]),
+                "carla_no_rendering_mode": bool(env_params["carla_no_rendering_mode"]),
+                "enable_display": bool(env_params["enable_display"]),
+                "show_opencv_display": bool(args.show_opencv_display),
+            },
+        }
+    )
+
+
 def _apply_training_start_mode(args):
     if args.play:
         return
@@ -504,6 +616,8 @@ def _run_scenario(args, scenario, device):
     )
 
     env_test = env
+    training_contract = _make_training_contract(env, env_params, config, scenario)
+    training_context = _make_training_context(args, env_params, config, scenario, log_dir)
 
     if not args.play:
         print(
@@ -562,6 +676,8 @@ def _run_scenario(args, scenario, device):
             checkpoint_interval=args.checkpoint_interval,
             checkpoint_keep=args.checkpoint_keep,
             env_model_dir=args.env_model_dir,
+            training_contract=training_contract,
+            training_context=training_context,
         ),
     )
 
