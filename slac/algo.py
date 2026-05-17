@@ -1290,13 +1290,15 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
     def update_safety_critic(self, z, next_z, action, next_feature_action, cost, done, writer):
         del next_feature_action
 
-        curr_c1, _ = self.safety_critic(z, action)
+        curr_c1, curr_c2 = self.safety_critic(z, action)
         with torch.no_grad():
-            next_action, log_pi = self.actor.sample(next_z)
+            next_action, _ = self.actor.sample(next_z)
             next_c1, next_c2 = self.safety_critic_target(next_z, next_action)
-            next_c = torch.min(next_c1, next_c2) - self.alpha * log_pi
+            next_c = torch.min(next_c1, next_c2)
             target_c = cost + (1.0 - done) * self.gamma_c * next_c
-        loss_safety_critic = torch.nn.functional.mse_loss(curr_c1, target_c)
+        loss_safety_critic = (curr_c1 - target_c).pow_(2).mean() + (
+            curr_c2 - target_c
+        ).pow_(2).mean()
 
         self.optim_safety_critic.zero_grad()
         loss_safety_critic.backward(retain_graph=False)
