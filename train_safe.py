@@ -476,7 +476,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir):
                 "route_guided_min_start_throttle": float(env_params["route_guided_min_start_throttle"]),
                 "route_guided_reset_warmup_ticks": int(env_params["route_guided_reset_warmup_ticks"]),
                 "route_guided_strict_control": bool(env_params["route_guided_strict_control"]),
-                "route_reference_start_to_destination": bool(env_params["route_reference_start_to_destination"]),
+                "route_reference_start_to_destination": bool(
+                    env_params.get("route_reference_start_to_destination", True)
+                ),
                 "collection_pid_noise": bool(env_params["collection_pid_noise"]),
                 "collection_steer_noise_std": float(env_params["collection_steer_noise_std"]),
                 "collection_accel_noise_std": float(env_params["collection_accel_noise_std"]),
