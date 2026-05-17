@@ -86,13 +86,9 @@ USER_EXPORT_TENSORBOARD_IMAGES = True
 USER_TENSORBOARD_IMAGE_FORMAT = "png"
 USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
 
-# 可视化窗口默认全部关闭以提高训练速度和稳定性。
-# UE4 窗口由 CARLA 是否离屏渲染控制；pygame 仅显示传感器窗口。
-USER_SHOW_CARLA_UE4_WINDOW = False
-USER_SHOW_PYGAME_SENSOR_WINDOW = False
-USER_SHOW_FORMAL_REWARD_WINDOW = False
-
-# 旧总开关保留给 CLI/脚本兼容；True 时打开 UE4、pygame 与 OpenCV 回放窗口。
+# 是否显示整个训练过程中的可视化页面，默认关闭以提高训练速度。
+# False：CARLA 离屏渲染，不显示 pygame 传感器窗口，不显示 OpenCV 回放窗口。
+# True：训练仍保持 CARLA 离屏以避免 UE4 窗口崩溃，显示 pygame 传感器窗口和 OpenCV 回放窗口。
 USER_SHOW_ALL_VISUALIZATION_PAGES = False
 
 # 是否启用 CARLA 无渲染模式。
@@ -128,6 +124,10 @@ USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME = 1.0
 
 # 蓝线粗细：只影响 CARLA 主界面调试显示，不影响训练算法。
 USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = 0.15
+
+# 正式 RL 阶段不使用 PID；限制 actor 的实际转向，降低早期策略右打满导致出路。
+USER_FORMAL_MAX_STEER = 0.30
+USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.03
 
 # User-editable roundabout route from Town03 spawn points.
 # Format: [x, y, z, pitch, roll, yaw]. Keep yaw aligned with the CARLA spawn
@@ -184,6 +184,8 @@ params = {
     "max_throttle_delta": 0.18,
     "max_brake_delta": 0.06,
     "max_steer_control_delta": 0.05,
+    "formal_max_steer": USER_FORMAL_MAX_STEER,
+    "formal_max_steer_control_delta": USER_FORMAL_MAX_STEER_CONTROL_DELTA,
     "min_ego_speed": 5.0,
     "anti_stall_speed": 2.0,
     "min_moving_throttle": 0.45,
@@ -222,7 +224,7 @@ params = {
     # NOTE Task3:Intersection
     # 'start': [-35.0,-135.0, 0.6, 0.0, 0.0, 0.0],
     # 'destination': [10.7,-178, 0.6, 0.0, 0.0, -90.0],
-    "enable_display": USER_SHOW_PYGAME_SENSOR_WINDOW,  # 是否显示 pygame 传感器窗口。
+    "enable_display": USER_SHOW_ALL_VISUALIZATION_PAGES,  # 是否显示 pygame 传感器窗口。
 }
 
 
@@ -278,37 +280,27 @@ def _configure_training_performance(args):
 
 
 def _apply_visualization_defaults(args):
-    show_all = bool(args.show_all_visualization_pages)
-    if args.show_carla_ue4_window is None:
-        args.show_carla_ue4_window = USER_SHOW_CARLA_UE4_WINDOW or show_all
-    if args.show_pygame_sensor_window is None:
-        args.show_pygame_sensor_window = USER_SHOW_PYGAME_SENSOR_WINDOW or show_all
-    if args.enable_display is None:
-        args.enable_display = args.show_pygame_sensor_window
-    else:
-        args.show_pygame_sensor_window = bool(args.enable_display)
-    if args.show_opencv_display is None:
-        args.show_opencv_display = show_all
-
-    display_available = os.name == "nt" or os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
-    if not display_available:
-        if args.show_carla_ue4_window or args.show_pygame_sensor_window or args.show_opencv_display:
-            print("Disable visible training windows because no display server is available.")
-        args.show_carla_ue4_window = False
-        args.show_pygame_sensor_window = False
-        args.enable_display = False
-        args.show_opencv_display = False
-
     if args.carla_no_rendering_mode:
-        args.show_carla_ue4_window = False
-        args.show_pygame_sensor_window = False
-        args.enable_display = False
-        args.show_opencv_display = False
+        if args.enable_display is None:
+            args.enable_display = False
+        if args.show_opencv_display is None:
+            args.show_opencv_display = False
         if args.carla_render_offscreen is None:
             args.carla_render_offscreen = True
         return
+    if not args.play:
+        if args.enable_display is None:
+            args.enable_display = args.show_all_visualization_pages
+        if args.show_opencv_display is None:
+            args.show_opencv_display = args.show_all_visualization_pages
+        args.carla_render_offscreen = True
+        return
+    if args.enable_display is None:
+        args.enable_display = args.show_all_visualization_pages
+    if args.show_opencv_display is None:
+        args.show_opencv_display = args.show_all_visualization_pages
     if args.carla_render_offscreen is None:
-        args.carla_render_offscreen = not args.show_carla_ue4_window
+        args.carla_render_offscreen = not args.show_all_visualization_pages
 
 
 def _scenario_names(args):
@@ -350,6 +342,8 @@ def _make_env_params(args, scenario):
     env_params["max_throttle_delta"] = args.max_throttle_delta
     env_params["max_brake_delta"] = args.max_brake_delta
     env_params["max_steer_control_delta"] = args.max_steer_control_delta
+    env_params["formal_max_steer"] = args.formal_max_steer
+    env_params["formal_max_steer_control_delta"] = args.formal_max_steer_control_delta
     env_params["min_ego_speed"] = args.min_ego_speed
     env_params["anti_stall_speed"] = args.anti_stall_speed
     env_params["min_moving_throttle"] = args.min_moving_throttle
@@ -480,38 +474,60 @@ def _make_training_context(args, env_params, config, scenario, log_dir):
                 "tm_hybrid_physics": bool(env_params["tm_hybrid_physics"]),
                 "tm_hybrid_radius": float(env_params["tm_hybrid_radius"]),
                 "tm_speed_difference": float(env_params["tm_speed_difference"]),
-                "tm_disable_auto_lane_change": bool(env_params["tm_disable_auto_lane_change"]),
-                "npc_spawn_exclusion_radius": float(env_params["npc_spawn_exclusion_radius"]),
+                "tm_disable_auto_lane_change": bool(
+                    env_params["tm_disable_auto_lane_change"]
+                ),
+                "npc_spawn_exclusion_radius": float(
+                    env_params["npc_spawn_exclusion_radius"]
+                ),
                 "route_guided_collection": bool(env_params["route_guided_collection"]),
                 "route_guided_lookahead": int(env_params["route_guided_lookahead"]),
-                "route_guided_target_distance": float(env_params["route_guided_target_distance"]),
-                "route_guided_replan_interval": int(env_params["route_guided_replan_interval"]),
-                "route_guided_replan_distance": float(env_params["route_guided_replan_distance"]),
+                "route_guided_target_distance": float(
+                    env_params["route_guided_target_distance"]
+                ),
+                "route_guided_replan_interval": int(
+                    env_params["route_guided_replan_interval"]
+                ),
+                "route_guided_replan_distance": float(
+                    env_params["route_guided_replan_distance"]
+                ),
                 "route_guided_max_steer": float(env_params["route_guided_max_steer"]),
-                "route_guided_min_start_throttle": float(env_params["route_guided_min_start_throttle"]),
-                "route_guided_reset_warmup_ticks": int(env_params["route_guided_reset_warmup_ticks"]),
-                "route_guided_strict_control": bool(env_params["route_guided_strict_control"]),
+                "route_guided_min_start_throttle": float(
+                    env_params["route_guided_min_start_throttle"]
+                ),
+                "route_guided_reset_warmup_ticks": int(
+                    env_params["route_guided_reset_warmup_ticks"]
+                ),
+                "route_guided_strict_control": bool(
+                    env_params["route_guided_strict_control"]
+                ),
                 "route_reference_start_to_destination": bool(
                     env_params.get("route_reference_start_to_destination", True)
                 ),
                 "collection_pid_noise": bool(env_params["collection_pid_noise"]),
-                "collection_steer_noise_std": float(env_params["collection_steer_noise_std"]),
-                "collection_accel_noise_std": float(env_params["collection_accel_noise_std"]),
-                "collection_noise_decay_steps": int(env_params["collection_noise_decay_steps"]),
+                "collection_steer_noise_std": float(
+                    env_params["collection_steer_noise_std"]
+                ),
+                "collection_accel_noise_std": float(
+                    env_params["collection_accel_noise_std"]
+                ),
+                "collection_noise_decay_steps": int(
+                    env_params["collection_noise_decay_steps"]
+                ),
                 "control_smoothing_alpha": float(env_params["control_smoothing_alpha"]),
                 "max_accel_delta": float(env_params["max_accel_delta"]),
                 "max_steer_delta": float(env_params["max_steer_delta"]),
+                "formal_max_steer": float(env_params["formal_max_steer"]),
+                "formal_max_steer_control_delta": float(
+                    env_params["formal_max_steer_control_delta"]
+                ),
                 "brake_deadband": float(env_params["brake_deadband"]),
                 "max_brake": float(env_params["max_brake"]),
                 "physics_ticks_per_step": int(env_params["physics_ticks_per_step"]),
                 "sensor_wait_timeout": float(env_params["sensor_wait_timeout"]),
                 "carla_no_rendering_mode": bool(env_params["carla_no_rendering_mode"]),
-                "show_carla_ue4_window": bool(args.show_carla_ue4_window),
-                "show_pygame_sensor_window": bool(args.show_pygame_sensor_window),
                 "enable_display": bool(env_params["enable_display"]),
                 "show_opencv_display": bool(args.show_opencv_display),
-                "show_formal_reward_window": bool(args.show_formal_reward_window),
-                "carla_render_offscreen": bool(args.carla_render_offscreen),
             },
         }
     )
@@ -594,11 +610,7 @@ def _resolve_training_log_dir(args, scenario):
             )
             return restart_log_dir, False
 
-    if (
-        not resume_training
-        and run_name == USER_TRAINING_RUN_NAME
-        and not args.play
-    ):
+    if not resume_training and run_name == USER_TRAINING_RUN_NAME and not args.play:
         run_name = f"{run_name}-{datetime.now().strftime('%Y%m%d-%H%M%S')}"
         log_dir = os.path.join(args.output_root, scenario, run_name)
     return log_dir, resume_training
@@ -643,7 +655,9 @@ def _run_scenario(args, scenario, device):
 
     env_test = env
     training_contract = _make_training_contract(env, env_params, config, scenario)
-    training_context = _make_training_context(args, env_params, config, scenario, log_dir)
+    training_context = _make_training_context(
+        args, env_params, config, scenario, log_dir
+    )
 
     if not args.play:
         print(
@@ -700,7 +714,6 @@ def _run_scenario(args, scenario, device):
             train_steps_per_iter=config["train_steps_per_iter"],
             env_steps_per_train_step=config["env_steps_per_train_step"],
             show_opencv_display=args.show_opencv_display,
-            show_formal_reward_window=args.show_formal_reward_window,
             resume_training=resume_training and not args.play,
             checkpoint_interval=args.checkpoint_interval,
             checkpoint_keep=args.checkpoint_keep,
@@ -732,7 +745,6 @@ def _run_scenario(args, scenario, device):
         trainer.env.close()
         if trainer.env_test is not trainer.env:
             trainer.env_test.close()
-        trainer.close_visualization_windows()
         trainer.writer.close()
     if completed_training:
         _export_tensorboard_images_after_training(args, log_dir)
@@ -1019,6 +1031,18 @@ if __name__ == "__main__":
         help="Maximum steer command change per physics tick",
     )
     parser.add_argument(
+        "--formal-max-steer",
+        type=float,
+        default=params["formal_max_steer"],
+        help="Maximum actual VehicleControl steer during formal RL/eval",
+    )
+    parser.add_argument(
+        "--formal-max-steer-control-delta",
+        type=float,
+        default=params["formal_max_steer_control_delta"],
+        help="Maximum actual steer command change per physics tick during formal RL/eval",
+    )
+    parser.add_argument(
         "--min-ego-speed",
         type=float,
         default=params["min_ego_speed"],
@@ -1184,37 +1208,19 @@ if __name__ == "__main__":
         "--show-all-visualization-pages",
         action=argparse.BooleanOptionalAction,
         default=USER_SHOW_ALL_VISUALIZATION_PAGES,
-        help="Legacy aggregate switch for CARLA UE4, pygame sensor, and OpenCV playback windows",
-    )
-    parser.add_argument(
-        "--show-carla-ue4-window",
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help="Open the visible CARLA UE4 window; default is closed/offscreen",
-    )
-    parser.add_argument(
-        "--show-pygame-sensor-window",
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help="Open the pygame sensor display window; default is closed",
+        help="Show CARLA UE4, pygame sensor, and OpenCV playback windows",
     )
     parser.add_argument(
         "--enable-display",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="Legacy alias/override for --show-pygame-sensor-window",
+        help="Enable the extra pygame sensor display window",
     )
     parser.add_argument(
         "--show-opencv-display",
         action=argparse.BooleanOptionalAction,
         default=None,
         help="Enable the extra OpenCV Playback window",
-    )
-    parser.add_argument(
-        "--show-formal-reward-window",
-        action=argparse.BooleanOptionalAction,
-        default=USER_SHOW_FORMAL_REWARD_WINDOW,
-        help="Open a real-time formal RL episode reward curve window; default is closed",
     )
     parser.add_argument(
         "--carla-root",
@@ -1250,7 +1256,7 @@ if __name__ == "__main__":
         "--carla-render-offscreen",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="Force CARLA offscreen rendering; defaults to the inverse of --show-carla-ue4-window",
+        help="Force CARLA offscreen rendering; defaults to the inverse of --show-all-visualization-pages",
     )
     parser.add_argument(
         "--carla-sound", action="store_true", help="Start CARLA without -nosound"

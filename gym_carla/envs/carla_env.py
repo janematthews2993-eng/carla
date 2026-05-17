@@ -95,6 +95,11 @@ class CarlaEnv(gym.Env):
         self.max_throttle_delta = params.get('max_throttle_delta', 0.08)
         self.max_brake_delta = params.get('max_brake_delta', 0.10)
         self.max_steer_control_delta = params.get('max_steer_control_delta', 0.06)
+        self.formal_max_steer = min(1.0, max(0.0, float(params.get('formal_max_steer', 0.30))))
+        self.formal_max_steer_control_delta = min(
+            1.0,
+            max(0.0, float(params.get('formal_max_steer_control_delta', 0.03))),
+        )
         self.min_ego_speed = params.get('min_ego_speed', 5.0)
         self.anti_stall_speed = params.get('anti_stall_speed', 2.0)
         self.min_moving_throttle = params.get('min_moving_throttle', 0.45)
@@ -231,6 +236,7 @@ class CarlaEnv(gym.Env):
         if not self.collection_mode:
             self._route_guided_control_pending = None
             self._last_route_guided_diagnostics = {}
+            self.controller = None
 
     def _route_guided_pid_enabled(self):
         enabled = bool(self.collection_mode and self.route_guided_collection)
@@ -432,13 +438,14 @@ class CarlaEnv(gym.Env):
                 self.reference_route_start = route_start
                 self.reference_route_destination = route_destination
 
-                self.controller = VehiclePIDController(
-                    vehicle = self.ego,
-                    args_lateral=args_lat_city_dict,
-                    args_longitudinal=args_long_city_dict,
-                    max_throttle=max(0.75, self.route_guided_min_start_throttle),
-                    max_brake=self.max_brake,
-                    max_steering=self.route_guided_max_steer)
+                if self._route_guided_pid_enabled():
+                    self.controller = VehiclePIDController(
+                        vehicle = self.ego,
+                        args_lateral=args_lat_city_dict,
+                        args_longitudinal=args_long_city_dict,
+                        max_throttle=max(0.75, self.route_guided_min_start_throttle),
+                        max_brake=self.max_brake,
+                        max_steering=self.route_guided_max_steer)
                 
                 # Update timesteps
                 self.time_step = 1
@@ -766,6 +773,16 @@ class CarlaEnv(gym.Env):
     def _anti_stall_enabled(self):
         return self.collection_mode or not self.formal_rl_disable_anti_stall
 
+    def _actor_max_steer(self):
+        if self.collection_mode:
+            return 1.0
+        return self.formal_max_steer
+
+    def _actor_steer_control_delta(self):
+        if self.collection_mode:
+            return self.max_steer_control_delta
+        return min(self.max_steer_control_delta, self.formal_max_steer_control_delta)
+
     def _action_to_control(self, action):  # NOSONAR
         action = np.clip(np.asarray(action, dtype=np.float32), self.action_space.low, self.action_space.high)
         accel, steer = action
@@ -788,6 +805,7 @@ class CarlaEnv(gym.Env):
         else:
             self.low_speed_steps = 0
 
+        steer = float(np.clip(steer, -self._actor_max_steer(), self._actor_max_steer()))
         target_control = np.array([throttle, brake, steer], dtype=np.float32)
         force_drive = False
         if self._anti_stall_enabled() and not blocked:
@@ -812,7 +830,7 @@ class CarlaEnv(gym.Env):
         max_delta = np.array([
             self.max_throttle_delta,
             self.max_brake_delta,
-            self.max_steer_control_delta], dtype=np.float32)
+            self._actor_steer_control_delta()], dtype=np.float32)
         if force_drive:
             max_delta[0] = max(max_delta[0], self.anti_stall_throttle)
             max_delta[1] = max(max_delta[1], self.max_brake)
@@ -1118,6 +1136,8 @@ class CarlaEnv(gym.Env):
                 self.action_space.low,
                 self.action_space.high)
             current_action, act, route_guided_used = self._step_control_from_action(action)
+            if route_guided_used and not self.collection_mode:
+                raise RuntimeError("Formal/eval step used route-guided PID despite actor-only mode.")
             self.current_action = current_action
             self.executed_action = self._control_to_action(act)
             #==================================================================#
@@ -1151,6 +1171,13 @@ class CarlaEnv(gym.Env):
             self._set_spectator()
 
             return (obs, current_reward, is_done, False, copy.deepcopy(self.info))
+        except RuntimeError as exc:
+            if "route-guided PID" in str(exc):
+                raise
+            print('Env step() error')
+            time.sleep(0.1)
+            self.info.update(self._get_step_info(False))
+            return (self._get_obs(), 0.0, True, True, copy.deepcopy(self.info))
         except Exception:
             print('Env step() error')
             time.sleep(0.1)
@@ -1434,6 +1461,8 @@ class CarlaEnv(gym.Env):
                 "raw_action_input": "CarlaWrapper maps normalized agent action to raw env action space",
                 "raw_executed_action_source": "vehicle_control_converted_to_env_action_space",
                 "formal_rl_disable_anti_stall": bool(self.formal_rl_disable_anti_stall),
+                "formal_max_steer": float(self.formal_max_steer),
+                "formal_max_steer_control_delta": float(self.formal_max_steer_control_delta),
                 "action_low": self.action_space.low.astype(float).tolist(),
                 "action_high": self.action_space.high.astype(float).tolist(),
             },
