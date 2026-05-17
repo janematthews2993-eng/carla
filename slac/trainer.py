@@ -87,6 +87,7 @@ class TrainerSettings:
     action_repeat: int = 1
     train_steps_per_iter: int = 1
     show_opencv_display: bool = False
+    show_formal_reward_window: bool = False
     resume_training: bool = True
     checkpoint_interval: int = 0
     checkpoint_keep: int = 5
@@ -187,6 +188,17 @@ class Trainer:
         self.env_steps_per_train_step = settings.env_steps_per_train_step
         self.collect_with_policy = settings.collect_with_policy
         self.show_opencv_display = settings.show_opencv_display
+        self.show_formal_reward_window = settings.show_formal_reward_window
+        if (
+            self.show_formal_reward_window
+            and os.name != "nt"
+            and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
+        ):
+            print("Disable formal reward window because no display server is available.")
+            self.show_formal_reward_window = False
+        self._formal_reward_history = []
+        self._formal_reward_window_name = "Formal RL Episode Reward"
+        self._formal_reward_window_ready = False
         self.resume_training = settings.resume_training
         self.checkpoint_interval = settings.checkpoint_interval
         self.checkpoint_keep = max(1, settings.checkpoint_keep)
@@ -1127,6 +1139,88 @@ class Trainer:
         self.writer.add_scalar("episode/collision_train", episode_summary["collision"], step_env)
         self.writer.add_scalar("episode/timeout_train", episode_summary["timeout"], step_env)
         self.writer.add_scalar("episode/offroad_train", episode_summary["offroad"], step_env)
+        reward_return = episode_summary.get("reward_return")
+        cost_return = episode_summary.get("cost_return")
+        if reward_return is not None:
+            self.writer.add_scalar("episode/reward_return_train", reward_return, step_env)
+            self._update_formal_reward_window(step_env, reward_return)
+        if cost_return is not None:
+            self.writer.add_scalar("episode/cost_return_train", cost_return, step_env)
+
+    def _update_formal_reward_window(self, step_env, reward_return):
+        if not self.show_formal_reward_window:
+            return
+        try:
+            reward_return = float(reward_return)
+        except (TypeError, ValueError):
+            return
+        if not np.isfinite(reward_return):
+            return
+        self._formal_reward_history.append((int(step_env), reward_return))
+        history = self._formal_reward_history[-500:]
+        rewards = np.array([reward for _, reward in history], dtype=np.float32)
+
+        width, height = 820, 420
+        left, top, right, bottom = 70, 45, width - 30, height - 65
+        canvas = np.full((height, width, 3), 255, dtype=np.uint8)
+        cv2.rectangle(canvas, (left, top), (right, bottom), (210, 210, 210), 1)
+
+        y_min = float(np.min(rewards))
+        y_max = float(np.max(rewards))
+        if abs(y_max - y_min) < 1e-6:
+            pad = max(1.0, abs(y_max) * 0.1)
+            y_min -= pad
+            y_max += pad
+        points = []
+        denom = max(1, len(rewards) - 1)
+        for index, reward in enumerate(rewards):
+            x = int(left + (right - left) * index / denom)
+            y_ratio = (float(reward) - y_min) / (y_max - y_min)
+            y = int(bottom - (bottom - top) * y_ratio)
+            points.append((x, y))
+        if len(points) == 1:
+            cv2.circle(canvas, points[0], 4, (30, 110, 220), -1)
+        else:
+            cv2.polylines(canvas, [np.array(points, dtype=np.int32)], False, (30, 110, 220), 2)
+
+        cv2.putText(
+            canvas,
+            f"Formal RL episode reward | episodes={len(self._formal_reward_history)} step={int(step_env)}",
+            (left, 25),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            (20, 20, 20),
+            1,
+            cv2.LINE_AA,
+        )
+        cv2.putText(
+            canvas,
+            f"last={reward_return:.3f} min={y_min:.3f} max={y_max:.3f}",
+            (left, height - 25),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            (20, 20, 20),
+            1,
+            cv2.LINE_AA,
+        )
+
+        try:
+            if not self._formal_reward_window_ready:
+                cv2.namedWindow(self._formal_reward_window_name, cv2.WINDOW_NORMAL)
+                self._formal_reward_window_ready = True
+            cv2.imshow(self._formal_reward_window_name, canvas)
+            cv2.waitKey(1)
+        except cv2.error as exc:
+            print(f"Disable formal reward window because OpenCV failed: {exc}")
+            self.show_formal_reward_window = False
+
+    def close_visualization_windows(self):
+        if not (self.show_opencv_display or self._formal_reward_window_ready):
+            return
+        try:
+            cv2.destroyAllWindows()
+        except cv2.error:
+            pass
 
     def _run_formal_rl_phase(
         self,

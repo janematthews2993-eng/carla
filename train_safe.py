@@ -86,9 +86,13 @@ USER_EXPORT_TENSORBOARD_IMAGES = True
 USER_TENSORBOARD_IMAGE_FORMAT = "png"
 USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
 
-# 是否显示整个训练过程中的可视化页面，默认关闭以提高训练速度。
-# False：CARLA 离屏渲染，不显示 pygame 传感器窗口，不显示 OpenCV 回放窗口。
-# True：训练仍保持 CARLA 离屏以避免 UE4 窗口崩溃，显示 pygame 传感器窗口和 OpenCV 回放窗口。
+# 可视化窗口默认全部关闭以提高训练速度和稳定性。
+# UE4 窗口由 CARLA 是否离屏渲染控制；pygame 仅显示传感器窗口。
+USER_SHOW_CARLA_UE4_WINDOW = False
+USER_SHOW_PYGAME_SENSOR_WINDOW = False
+USER_SHOW_FORMAL_REWARD_WINDOW = False
+
+# 旧总开关保留给 CLI/脚本兼容；True 时打开 UE4、pygame 与 OpenCV 回放窗口。
 USER_SHOW_ALL_VISUALIZATION_PAGES = False
 
 # 是否启用 CARLA 无渲染模式。
@@ -218,7 +222,7 @@ params = {
     # NOTE Task3:Intersection
     # 'start': [-35.0,-135.0, 0.6, 0.0, 0.0, 0.0],
     # 'destination': [10.7,-178, 0.6, 0.0, 0.0, -90.0],
-    "enable_display": USER_SHOW_ALL_VISUALIZATION_PAGES,  # 是否显示 pygame 传感器窗口。
+    "enable_display": USER_SHOW_PYGAME_SENSOR_WINDOW,  # 是否显示 pygame 传感器窗口。
 }
 
 
@@ -274,27 +278,37 @@ def _configure_training_performance(args):
 
 
 def _apply_visualization_defaults(args):
+    show_all = bool(args.show_all_visualization_pages)
+    if args.show_carla_ue4_window is None:
+        args.show_carla_ue4_window = USER_SHOW_CARLA_UE4_WINDOW or show_all
+    if args.show_pygame_sensor_window is None:
+        args.show_pygame_sensor_window = USER_SHOW_PYGAME_SENSOR_WINDOW or show_all
+    if args.enable_display is None:
+        args.enable_display = args.show_pygame_sensor_window
+    else:
+        args.show_pygame_sensor_window = bool(args.enable_display)
+    if args.show_opencv_display is None:
+        args.show_opencv_display = show_all
+
+    display_available = os.name == "nt" or os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")
+    if not display_available:
+        if args.show_carla_ue4_window or args.show_pygame_sensor_window or args.show_opencv_display:
+            print("Disable visible training windows because no display server is available.")
+        args.show_carla_ue4_window = False
+        args.show_pygame_sensor_window = False
+        args.enable_display = False
+        args.show_opencv_display = False
+
     if args.carla_no_rendering_mode:
-        if args.enable_display is None:
-            args.enable_display = False
-        if args.show_opencv_display is None:
-            args.show_opencv_display = False
+        args.show_carla_ue4_window = False
+        args.show_pygame_sensor_window = False
+        args.enable_display = False
+        args.show_opencv_display = False
         if args.carla_render_offscreen is None:
             args.carla_render_offscreen = True
         return
-    if not args.play:
-        if args.enable_display is None:
-            args.enable_display = args.show_all_visualization_pages
-        if args.show_opencv_display is None:
-            args.show_opencv_display = args.show_all_visualization_pages
-        args.carla_render_offscreen = True
-        return
-    if args.enable_display is None:
-        args.enable_display = args.show_all_visualization_pages
-    if args.show_opencv_display is None:
-        args.show_opencv_display = args.show_all_visualization_pages
     if args.carla_render_offscreen is None:
-        args.carla_render_offscreen = not args.show_all_visualization_pages
+        args.carla_render_offscreen = not args.show_carla_ue4_window
 
 
 def _scenario_names(args):
@@ -492,8 +506,12 @@ def _make_training_context(args, env_params, config, scenario, log_dir):
                 "physics_ticks_per_step": int(env_params["physics_ticks_per_step"]),
                 "sensor_wait_timeout": float(env_params["sensor_wait_timeout"]),
                 "carla_no_rendering_mode": bool(env_params["carla_no_rendering_mode"]),
+                "show_carla_ue4_window": bool(args.show_carla_ue4_window),
+                "show_pygame_sensor_window": bool(args.show_pygame_sensor_window),
                 "enable_display": bool(env_params["enable_display"]),
                 "show_opencv_display": bool(args.show_opencv_display),
+                "show_formal_reward_window": bool(args.show_formal_reward_window),
+                "carla_render_offscreen": bool(args.carla_render_offscreen),
             },
         }
     )
@@ -682,6 +700,7 @@ def _run_scenario(args, scenario, device):
             train_steps_per_iter=config["train_steps_per_iter"],
             env_steps_per_train_step=config["env_steps_per_train_step"],
             show_opencv_display=args.show_opencv_display,
+            show_formal_reward_window=args.show_formal_reward_window,
             resume_training=resume_training and not args.play,
             checkpoint_interval=args.checkpoint_interval,
             checkpoint_keep=args.checkpoint_keep,
@@ -713,6 +732,7 @@ def _run_scenario(args, scenario, device):
         trainer.env.close()
         if trainer.env_test is not trainer.env:
             trainer.env_test.close()
+        trainer.close_visualization_windows()
         trainer.writer.close()
     if completed_training:
         _export_tensorboard_images_after_training(args, log_dir)
@@ -1164,19 +1184,37 @@ if __name__ == "__main__":
         "--show-all-visualization-pages",
         action=argparse.BooleanOptionalAction,
         default=USER_SHOW_ALL_VISUALIZATION_PAGES,
-        help="Show CARLA UE4, pygame sensor, and OpenCV playback windows",
+        help="Legacy aggregate switch for CARLA UE4, pygame sensor, and OpenCV playback windows",
+    )
+    parser.add_argument(
+        "--show-carla-ue4-window",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Open the visible CARLA UE4 window; default is closed/offscreen",
+    )
+    parser.add_argument(
+        "--show-pygame-sensor-window",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Open the pygame sensor display window; default is closed",
     )
     parser.add_argument(
         "--enable-display",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="Enable the extra pygame sensor display window",
+        help="Legacy alias/override for --show-pygame-sensor-window",
     )
     parser.add_argument(
         "--show-opencv-display",
         action=argparse.BooleanOptionalAction,
         default=None,
         help="Enable the extra OpenCV Playback window",
+    )
+    parser.add_argument(
+        "--show-formal-reward-window",
+        action=argparse.BooleanOptionalAction,
+        default=USER_SHOW_FORMAL_REWARD_WINDOW,
+        help="Open a real-time formal RL episode reward curve window; default is closed",
     )
     parser.add_argument(
         "--carla-root",
@@ -1212,7 +1250,7 @@ if __name__ == "__main__":
         "--carla-render-offscreen",
         action=argparse.BooleanOptionalAction,
         default=None,
-        help="Force CARLA offscreen rendering; defaults to the inverse of --show-all-visualization-pages",
+        help="Force CARLA offscreen rendering; defaults to the inverse of --show-carla-ue4-window",
     )
     parser.add_argument(
         "--carla-sound", action="store_true", help="Start CARLA without -nosound"

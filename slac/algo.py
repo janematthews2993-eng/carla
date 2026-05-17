@@ -803,6 +803,8 @@ class SafetyCriticSlacAlgorithm:
                 self.epoch_rewardreturns.append(self.episode_rewardreturn)
                 self.last_episode_summary = {
                     "length": int(t),
+                    "reward_return": float(self.episode_rewardreturn),
+                    "cost_return": float(self.episode_costreturn),
                     "success": float(info.get("is_success", False)),
                     "collision": float(info.get("is_collision", False)),
                     "timeout": float(info.get("is_timeout", False)),
@@ -1260,6 +1262,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
                 self.epoch_rewardreturns.append(self.episode_rewardreturn)
                 self.last_episode_summary = {
                     "length": int(t),
+                    "reward_return": float(self.episode_rewardreturn),
+                    "cost_return": float(self.episode_costreturn),
                     "success": float(info.get("is_success", False)),
                     "collision": float(info.get("is_collision", False)),
                     "timeout": float(info.get("is_timeout", False)),
