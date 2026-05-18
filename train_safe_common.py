@@ -457,13 +457,22 @@ def _make_training_contract(env, env_params, config, scenario):
     return _with_contract_hash(contract)
 
 
-def _make_training_context(args, env_params, config, scenario, log_dir):
+def _make_training_context(args, env_params, config, scenario, log_dir, resume_training):
     return _json_ready(
         {
             "schema_version": 1,
             "scenario": scenario,
             "log_dir": log_dir,
             "runtime": {
+                "entrypoint_script": str(
+                    getattr(args, "entrypoint_script", "unknown")
+                ),
+                "entrypoint_training_phase": str(
+                    getattr(args, "entrypoint_training_phase", "unknown")
+                ),
+                "training_phase": str(getattr(args, "training_phase", "full")),
+                "training_start_mode": str(args.training_start_mode),
+                "resume_training": bool(resume_training),
                 "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", ""),
                 "required_device": "cuda:0",
                 "venv": "/home/li/桌面/safe_e2e_env",
@@ -675,7 +684,7 @@ def _run_scenario(args, scenario, device):
     env_test = env
     training_contract = _make_training_contract(env, env_params, config, scenario)
     training_context = _make_training_context(
-        args, env_params, config, scenario, log_dir
+        args, env_params, config, scenario, log_dir, resume_training
     )
 
     if not args.play:

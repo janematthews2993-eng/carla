@@ -19,7 +19,7 @@ USER_SHOW_PYGAME_WINDOW = True
 # 正式 RL 训练启动按钮：只改下面这个数字。
 # 1 = restart_from_collection：重新开始整个正式 RL 训练。
 # 2 = resume_latest_unfinished：自动读取最近未完成的正式 RL 断点继续训练。
-USER_RL_TRAINING_START_BUTTON = 2
+USER_RL_TRAINING_START_BUTTON = 1
 USER_RL_TRAINING_START_BUTTON_OPTIONS = {
     1: "restart_from_collection",
     2: "resume_latest_unfinished",
@@ -168,13 +168,14 @@ import json
 import os
 from copy import deepcopy
 
-from gym_carla.envs.carla_env import CarlaEnv
 import train_env_model as env_model_config
+from gym_carla.envs.carla_env import CarlaEnv
 from train_safe_common import cli
-
 
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 ROUNDABOUT_SCENARIO = "roundabout"
+FORMAL_RL_ENTRYPOINT_SCRIPT = "train_ego_rl.py"
+FORMAL_RL_TRAINING_PHASE = "formal_rl"
 RESTART_FROM_ENV_MODEL = USER_RL_TRAINING_START_BUTTON_OPTIONS[1]
 RESUME_LATEST_UNFINISHED = USER_RL_TRAINING_START_BUTTON_OPTIONS[2]
 
@@ -314,6 +315,34 @@ def _resolved_checkpoint_interval():
     return max(USER_ACTION_REPEAT, min(5000, max(1, USER_NUM_STEPS // 20)))
 
 
+def _validated_formal_rl_cli_defaults():
+    defaults = deepcopy(USER_CLI_DEFAULTS)
+    start_mode = defaults["training_start_mode"]
+    if start_mode not in ("restart_from_collection", "resume_latest"):
+        raise RuntimeError(f"正式 RL 启动模式非法：{start_mode}")
+    defaults["entrypoint_script"] = FORMAL_RL_ENTRYPOINT_SCRIPT
+    defaults["entrypoint_training_phase"] = FORMAL_RL_TRAINING_PHASE
+    defaults["training_phase"] = FORMAL_RL_TRAINING_PHASE
+    return defaults
+
+
+def _formal_rl_algorithm_config():
+    config = deepcopy(USER_ALGORITHM_CONFIG)
+    config["collect_with_policy"] = False
+    return config
+
+
+def _print_formal_rl_startup_banner(cli_defaults):
+    print("=" * 72)
+    print(f"ENTRYPOINT={FORMAL_RL_ENTRYPOINT_SCRIPT}")
+    print(f"TRAINING_PHASE={FORMAL_RL_TRAINING_PHASE}")
+    print(f"NUM_STEPS={USER_NUM_STEPS}")
+    print(f"ENV_MODEL_DIR={USER_ENV_MODEL_DIR}")
+    print(f"TRAINING_START_MODE={cli_defaults['training_start_mode']}")
+    print(f"EXPECTED_FORMAL_RL_PROGRESS_TOTAL={USER_NUM_STEPS // USER_ACTION_REPEAT}")
+    print("=" * 72)
+
+
 def _make_user_cli_defaults():
     # 从环境模型训练 CLI 继承底座，再用顶部正式 RL 配置覆盖。
     defaults = deepcopy(env_model_config.USER_CLI_DEFAULTS)
@@ -401,8 +430,7 @@ def _load_environment_model_metadata():
     missing = [path for path in required_paths if not os.path.exists(path)]
     if missing:
         raise RuntimeError(
-            "formal RL 缺少环境模型产物，先运行 train_env_model.py。missing="
-            f"{missing}"
+            f"formal RL 缺少环境模型产物，先运行 train_env_model.py。missing={missing}"
         )
     with open(required_paths[-1], encoding="utf-8") as f:
         return json.load(f)
@@ -444,8 +472,7 @@ def _validate_environment_model_ready():
     replay_samples = int(metadata.get("replay_samples", 0))
     if collection_step < USER_INITIAL_COLLECTION_STEPS:
         raise RuntimeError(
-            "环境模型采集步数不足："
-            f"{collection_step} < {USER_INITIAL_COLLECTION_STEPS}"
+            f"环境模型采集步数不足：{collection_step} < {USER_INITIAL_COLLECTION_STEPS}"
         )
     if latent_pretrain_step < USER_INITIAL_LEARNING_STEPS:
         raise RuntimeError(
@@ -468,13 +495,16 @@ def main(argv=None):
     metadata = _validate_environment_model_ready()
     _apply_environment_model_runtime_contract(metadata)
     _configure_roundabout_npc_distribution()
+    cli_defaults = _validated_formal_rl_cli_defaults()
+    algo_config = _formal_rl_algorithm_config()
+    _print_formal_rl_startup_banner(cli_defaults)
     cli(
         argv=argv,
-        training_phase="formal_rl",
-        default_overrides=USER_CLI_DEFAULTS,
+        training_phase=FORMAL_RL_TRAINING_PHASE,
+        default_overrides=cli_defaults,
         scenario_overrides=USER_SCENARIO_OVERRIDES,
         env_param_overrides=USER_ENVIRONMENT_PARAMS,
-        algo_config_overrides=USER_ALGORITHM_CONFIG,
+        algo_config_overrides=algo_config,
     )
 
 

@@ -1050,6 +1050,11 @@ class Trainer:
         return collection_policy
 
     def _run_collection_phase(self, collection_step, latent_pretrain_step, train_step, t):
+        if self.training_phase == "formal_rl":
+            raise RuntimeError(
+                "formal_rl 入口禁止进入环境采集阶段；请确认运行的是 train_ego_rl.py，"
+                "不是 train_env_model.py。"
+            )
         if collection_step >= self.initial_collection_steps:
             return collection_step, t
         self._set_collection_mode(True)
@@ -1468,6 +1473,15 @@ class Trainer:
                 )
                 train_step = 0
                 t = 0
+            if (
+                collection_step < self.initial_collection_steps
+                or latent_pretrain_step < self.initial_learning_steps
+            ):
+                raise RuntimeError(
+                    "formal_rl 入口只能使用已完成的环境模型："
+                    f"collection={collection_step}/{self.initial_collection_steps} "
+                    f"latent={latent_pretrain_step}/{self.initial_learning_steps}"
+                )
             self._announce_formal_rl_environment_model()
             if train_step == 0:
                 print(
