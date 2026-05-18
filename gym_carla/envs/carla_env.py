@@ -49,6 +49,9 @@ class CarlaEnv(gym.Env):
     REWARD_LOW_SPEED_PENALTY = -0.05
     REWARD_LATERAL_PENALTY = -0.08
     REWARD_STEER_PENALTY = -0.04
+    REWARD_ROUTE_PROGRESS = 0.35
+    REWARD_TARGET_SPEED = 0.20
+    REWARD_TARGET_SPEED_PENALTY = -0.15
 
     COST_COLLISION_VALUE = 100.0
     COST_OUT_VALUE = 1.0
@@ -156,6 +159,11 @@ class CarlaEnv(gym.Env):
         self.global_route_blue_line_life_time = max(0.05, float(params.get('global_route_blue_line_life_time', 1.0)))
         self.global_route_blue_line_thickness = max(0.01, float(params.get('global_route_blue_line_thickness', 0.15)))
         self.terminate_on_offroad = bool(params.get('terminate_on_offroad', True))
+        self.terminate_on_route_deviation = bool(params.get('terminate_on_route_deviation', True))
+        self.route_deviation_terminal_distance = max(
+            0.0,
+            float(params.get('route_deviation_terminal_distance', 4.0)),
+        )
 
         # action and observation space
         self.action_space = spaces.Box(
@@ -241,6 +249,9 @@ class CarlaEnv(gym.Env):
         self._last_route_guided_diagnostics = {}
         self._last_route_guided_target_index = 0
         self._last_route_guided_target_path_distance = 0.0
+        self._last_route_progress = 0.0
+        self._last_route_deviation = 0.0
+        self._last_route_progress_delta = 0.0
 
         # A dict used for storing info
         self.info = {}
@@ -336,6 +347,9 @@ class CarlaEnv(gym.Env):
                 self._last_route_guided_diagnostics = {}
                 self._last_route_guided_target_index = 0
                 self._last_route_guided_target_path_distance = 0.0
+                self._last_route_progress = 0.0
+                self._last_route_deviation = 0.0
+                self._last_route_progress_delta = 0.0
                 self.info = {}
 
                 self.time_step = 0
@@ -541,6 +555,10 @@ class CarlaEnv(gym.Env):
                 self.reference_route = route
                 self.reference_route_start = route_start
                 self.reference_route_destination = route_destination
+                self._last_route_progress, self._last_route_deviation = (
+                    self._route_progress_and_deviation(start_transform.location)
+                )
+                self._last_route_progress_delta = 0.0
 
                 if self._route_guided_pid_enabled():
                     self.controller = VehiclePIDController(
@@ -1087,6 +1105,47 @@ class CarlaEnv(gym.Env):
                     persistent_lines=False)
             except TypeError:
                 self.world.debug.draw_line(begin, finish, thickness, color, life_time)
+
+    def _route_progress_and_deviation(self, location):
+        if location is None or len(self.path) < 2:
+            return 0.0, 0.0
+
+        point = np.array([float(location.x), float(location.y)], dtype=np.float64)
+        best_distance = float("inf")
+        best_progress = 0.0
+        accumulated = 0.0
+
+        for start, end in zip(self.path[:-1], self.path[1:]):
+            start_xy = np.array([float(start.x), float(start.y)], dtype=np.float64)
+            end_xy = np.array([float(end.x), float(end.y)], dtype=np.float64)
+            segment = end_xy - start_xy
+            segment_length = float(np.linalg.norm(segment))
+            if segment_length <= 1e-6:
+                continue
+            ratio = float(np.clip(np.dot(point - start_xy, segment) / (segment_length ** 2), 0.0, 1.0))
+            projection = start_xy + ratio * segment
+            distance = float(np.linalg.norm(point - projection))
+            if distance < best_distance:
+                best_distance = distance
+                best_progress = accumulated + ratio * segment_length
+            accumulated += segment_length
+
+        if best_distance == float("inf"):
+            return 0.0, 0.0
+        return best_progress, best_distance
+
+    def _route_deviation_exceeded(self):
+        if (
+            not self.terminate_on_route_deviation
+            or self.ego is None
+            or self.route_deviation_terminal_distance <= 0.0
+            or len(self.path) < 2
+        ):
+            return False
+        progress, deviation = self._route_progress_and_deviation(self.ego.get_location())
+        self._last_route_progress_delta = progress - self._last_route_progress
+        self._last_route_deviation = deviation
+        return deviation > self.route_deviation_terminal_distance
 
     def _refresh_route_from_current_position(self, force=False):
         if not self._route_guided_pid_enabled() or self.ego is None or self.dest is None:
@@ -1826,6 +1885,17 @@ class CarlaEnv(gym.Env):
             self.isCollided = True
             return True
 
+        if self._route_deviation_exceeded():
+            print(
+                'Out of global route! Episode %d cost %d steps deviation %.2fm .' % (
+                    self.reset_step,
+                    self.time_step,
+                    self._last_route_deviation,
+                )
+            )
+            self.isOutOfRoute = True
+            return True
+
         if self._is_off_drivable_road():
             print('Off road! Episode %d cost %d steps .' %(self.reset_step, self.time_step))
             try:
@@ -1898,6 +1968,8 @@ class CarlaEnv(gym.Env):
 
         r_step = self.REWARD_STEP
         r_penalty = 0.0
+        r_progress = 0.0
+        r_speed = 0.0
         try:
             state = self._get_state()
             lateral_distance = abs(float(state[0]))
@@ -1906,16 +1978,33 @@ class CarlaEnv(gym.Env):
             lateral_distance = 0.0
             speed_mps = 0.0
         if not self.collection_mode:
+            if self.ego is not None and len(self.path) >= 2:
+                route_progress, route_deviation = self._route_progress_and_deviation(
+                    self.ego.get_location()
+                )
+                route_delta = route_progress - self._last_route_progress
+                self._last_route_progress = max(self._last_route_progress, route_progress)
+                self._last_route_progress_delta = route_delta
+                self._last_route_deviation = route_deviation
+                r_progress = self.REWARD_ROUTE_PROGRESS * float(np.clip(route_delta, -1.0, 6.0))
+
+            target_speed_mps = max(self.min_ego_speed, self.pid_target_speed_kmh / 3.6)
+            if target_speed_mps > 0 and not bool(getattr(self, 'front_vehicle', False)):
+                speed_ratio = speed_mps / target_speed_mps
+                if speed_ratio < 0.60:
+                    r_speed += self.REWARD_TARGET_SPEED_PENALTY * (0.60 * target_speed_mps - speed_mps)
+                elif speed_ratio <= 1.15:
+                    r_speed += self.REWARD_TARGET_SPEED * min(speed_ratio, 1.0)
+                else:
+                    r_speed += self.REWARD_TARGET_SPEED_PENALTY * 0.25 * (speed_mps - 1.15 * target_speed_mps)
             if speed_mps < 0.2 and not bool(getattr(self, 'front_vehicle', False)):
                 r_penalty += self.REWARD_STALL_PENALTY
-            elif speed_mps < self.min_ego_speed:
-                r_penalty += self.REWARD_LOW_SPEED_PENALTY * (self.min_ego_speed - speed_mps)
             r_penalty += self.REWARD_LATERAL_PENALTY * lateral_distance
             steer_abs = abs(float(self.applied_control[2]))
             if steer_abs > self.COST_STEER_SQUARED_THRESHOLD:
                 r_penalty += self.REWARD_STEER_PENALTY * steer_abs
 
-        r = r_update + r_step + r_penalty
+        r = r_update + r_step + r_progress + r_speed + r_penalty
 
         return r
 
@@ -1930,6 +2019,10 @@ class CarlaEnv(gym.Env):
                 "low_speed_penalty": self.REWARD_LOW_SPEED_PENALTY,
                 "lateral_penalty": self.REWARD_LATERAL_PENALTY,
                 "steer_penalty": self.REWARD_STEER_PENALTY,
+                "route_progress": self.REWARD_ROUTE_PROGRESS,
+                "target_speed": self.REWARD_TARGET_SPEED,
+                "target_speed_penalty": self.REWARD_TARGET_SPEED_PENALTY,
+                "target_speed_mps": float(max(self.min_ego_speed, self.pid_target_speed_kmh / 3.6)),
                 "aggregation": "sum_over_action_repeat",
             },
             "cost": {
@@ -1961,6 +2054,8 @@ class CarlaEnv(gym.Env):
             "terminal": {
                 "collision": True,
                 "off_drivable_road": bool(self.terminate_on_offroad),
+                "route_deviation": bool(self.terminate_on_route_deviation),
+                "route_deviation_terminal_distance_m": float(self.route_deviation_terminal_distance),
                 "destination_distance_m": self.DESTINATION_SUCCESS_DISTANCE_M,
                 "max_time_episode": int(self.max_time_episode),
             },
@@ -1969,6 +2064,7 @@ class CarlaEnv(gym.Env):
                 if self.route_reference_start_to_destination
                 else "current_position_to_destination",
                 "replan_from_current_position": not self.route_reference_start_to_destination,
+                "deviation_metric": "nearest_xy_distance_to_fixed_global_route_polyline",
             },
             "control": {
                 "formal_rl_actor_only": True,
@@ -2010,6 +2106,7 @@ class CarlaEnv(gym.Env):
             "is_collision": bool(self.isCollided),
             "is_timeout": bool(self.isTimeOut),
             "is_offroad": bool(self.isOutOfLane or self.isOutOfRoute),
+            "is_out_of_route": bool(self.isOutOfRoute),
             "route_guided_used": route_guided_used,
             "actor_used": not route_guided_used,
             "episode_step": int(self.time_step),
@@ -2031,8 +2128,12 @@ class CarlaEnv(gym.Env):
             "formal_pid_forbidden": bool(self.formal_pid_forbidden),
             "anti_stall_pid_free": bool(self.anti_stall_pid_free),
             "speed_mps": speed_mps,
+            "target_speed_mps": float(max(self.min_ego_speed, self.pid_target_speed_kmh / 3.6)),
             "front_vehicle": front_vehicle,
             "lateral_distance": lateral_distance,
+            "route_deviation_distance": float(self._last_route_deviation),
+            "route_progress_delta": float(self._last_route_progress_delta),
+            "route_progress": float(self._last_route_progress),
             "yaw_error": yaw_error,
             "distance_to_destination": distance_to_destination,
             "local_waypoints": int(len(getattr(self, "local_waypoints", []) or [])),

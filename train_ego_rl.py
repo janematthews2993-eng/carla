@@ -8,7 +8,7 @@ USER_ENV_MODEL_DIR = "/home/li/桌面/safe-e2e-driving-main/envmodel"
 USER_NUM_STEPS = 300000
 
 # 正式 RL NPC 车辆总数：只改这个数字；train_ego_rl.py 会忽略其它车辆数量入口。
-USER_NPC_VEHICLES = 1
+USER_NPC_VEHICLES = 10
 
 # CARLA 主界面开关：True 打开 CARLA UE4 主窗口；False 使用离屏渲染。
 USER_SHOW_CARLA_WINDOW = False
@@ -34,6 +34,10 @@ USER_INITIAL_LEARNING_STEPS = 20000
 
 # CARLA 根目录：固定使用 CARLA 0.9.16。
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
+
+# Ego 训练目标速度：单位 km/h；20 m/s 只作为超速 cost 阈值。
+USER_EGO_TARGET_SPEED_KMH = 36.0
+USER_COST_DESIRED_SPEED_MPS = 20.0
 
 # 训练输出根目录：正式 RL 的全部日志、模型权重、快照和断点都会写入这里。
 USER_OUTPUT_ROOT = "/home/li/桌面/safe-e2e-driving-main/training_runs"
@@ -83,17 +87,21 @@ USER_NPC_MAP_ROUTE_RADIUS_M = 42.0
 
 # ========================= 用户配置区：正式 RL 算法参数 =========================
 # Formal RL 控制安全夹紧：禁止 PID，只允许对 actor 输出做物理安全约束。
-USER_FORMAL_MAX_STEER = 0.30
-USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.03
+USER_FORMAL_MAX_STEER = 0.50
+USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.12
 USER_FORMAL_BRAKE_DEADBAND = 1.10
 USER_FORMAL_MAX_BRAKE = 0.12
-USER_FORMAL_MIN_EGO_SPEED = 4.0
+USER_FORMAL_MIN_EGO_SPEED = 6.0
 USER_FORMAL_ANTI_STALL_SPEED = 1.8
-USER_FORMAL_MIN_MOVING_THROTTLE = 0.38
-USER_FORMAL_ANTI_STALL_THROTTLE = 0.62
-USER_FORMAL_STEER_SAFETY_CLAMP = True
-USER_FORMAL_STEER_SAFETY_LATERAL_M = 0.18
-USER_FORMAL_STEER_SAFETY_YAW_RAD = 0.08
+USER_FORMAL_MIN_MOVING_THROTTLE = 0.45
+USER_FORMAL_ANTI_STALL_THROTTLE = 0.70
+USER_FORMAL_STEER_SAFETY_CLAMP = False
+USER_FORMAL_STEER_SAFETY_LATERAL_M = 0.60
+USER_FORMAL_STEER_SAFETY_YAW_RAD = 0.25
+
+# 偏离固定全局规划线超过该距离立即结束本回合。
+USER_TERMINATE_ON_ROUTE_DEVIATION = True
+USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M = 4.0
 
 # 任务域名称：只影响日志和环境名称。
 USER_DOMAIN_NAME = "Carla"
@@ -252,6 +260,9 @@ def _make_user_environment_params():
     params["npc_spawn_exclusion_radius"] = USER_NPC_SPAWN_EXCLUSION_RADIUS
     params["tm_randomize_seed_per_reset"] = USER_NPC_RANDOMIZE_EACH_EPISODE
     params["enable_display"] = USER_SHOW_PYGAME_WINDOW
+    params["desired_speed"] = USER_EGO_TARGET_SPEED_KMH
+    params["pid_target_speed_kmh"] = USER_EGO_TARGET_SPEED_KMH
+    params["cost_desired_speed_mps"] = USER_COST_DESIRED_SPEED_MPS
     params["formal_rl_disable_anti_stall"] = False
     params["formal_pid_forbidden"] = True
     params["anti_stall_pid_free"] = True
@@ -266,6 +277,10 @@ def _make_user_environment_params():
     params["anti_stall_speed"] = USER_FORMAL_ANTI_STALL_SPEED
     params["min_moving_throttle"] = USER_FORMAL_MIN_MOVING_THROTTLE
     params["anti_stall_throttle"] = USER_FORMAL_ANTI_STALL_THROTTLE
+    params["terminate_on_route_deviation"] = USER_TERMINATE_ON_ROUTE_DEVIATION
+    params["route_deviation_terminal_distance"] = (
+        USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M
+    )
     return params
 
 
@@ -413,6 +428,8 @@ def _make_user_cli_defaults():
             "export_tensorboard_images": USER_EXPORT_TENSORBOARD_IMAGES,
             "tensorboard_image_format": USER_TENSORBOARD_IMAGE_FORMAT,
             "tensorboard_image_dir_name": USER_TENSORBOARD_IMAGE_DIR_NAME,
+            "desired_speed": USER_EGO_TARGET_SPEED_KMH,
+            "cost_desired_speed_mps": USER_COST_DESIRED_SPEED_MPS,
             "formal_max_steer": USER_FORMAL_MAX_STEER,
             "formal_max_steer_control_delta": USER_FORMAL_MAX_STEER_CONTROL_DELTA,
             "brake_deadband": USER_FORMAL_BRAKE_DEADBAND,
@@ -421,6 +438,10 @@ def _make_user_cli_defaults():
             "anti_stall_speed": USER_FORMAL_ANTI_STALL_SPEED,
             "min_moving_throttle": USER_FORMAL_MIN_MOVING_THROTTLE,
             "anti_stall_throttle": USER_FORMAL_ANTI_STALL_THROTTLE,
+            "terminate_on_route_deviation": USER_TERMINATE_ON_ROUTE_DEVIATION,
+            "route_deviation_terminal_distance": (
+                USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M
+            ),
             "port": USER_ENVIRONMENT_PARAMS["port"],
             "town": USER_ENVIRONMENT_PARAMS["town"],
             "npc_spawn_exclusion_radius": USER_NPC_SPAWN_EXCLUSION_RADIUS,

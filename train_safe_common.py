@@ -218,6 +218,8 @@ params = {
     "global_route_blue_line_life_time": USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME,
     "global_route_blue_line_thickness": USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS,
     "terminate_on_offroad": True,
+    "terminate_on_route_deviation": True,
+    "route_deviation_terminal_distance": 4.0,
     # NOTE Task1:Roundabout
     "start": ROUNDABOUT_START.copy(),  # start waypoint
     "destination": ROUNDABOUT_DESTINATION.copy(),  # destination
@@ -395,6 +397,10 @@ def _make_env_params(args, scenario):
         args.global_route_blue_line_thickness
     )
     env_params["terminate_on_offroad"] = args.terminate_on_offroad
+    env_params["terminate_on_route_deviation"] = args.terminate_on_route_deviation
+    env_params["route_deviation_terminal_distance"] = (
+        args.route_deviation_terminal_distance
+    )
     return env_params
 
 
@@ -574,6 +580,12 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 ),
                 "steer_safety_yaw_threshold": float(
                     env_params.get("steer_safety_yaw_threshold", 0.0)
+                ),
+                "terminate_on_route_deviation": bool(
+                    env_params.get("terminate_on_route_deviation", False)
+                ),
+                "route_deviation_terminal_distance": float(
+                    env_params.get("route_deviation_terminal_distance", 0.0)
                 ),
                 "physics_ticks_per_step": int(env_params["physics_ticks_per_step"]),
                 "sensor_wait_timeout": float(env_params["sensor_wait_timeout"]),
@@ -1280,6 +1292,18 @@ def build_parser(default_overrides=None):
         action=argparse.BooleanOptionalAction,
         default=params["terminate_on_offroad"],
         help="End the episode as soon as ego leaves drivable road",
+    )
+    parser.add_argument(
+        "--terminate-on-route-deviation",
+        action=argparse.BooleanOptionalAction,
+        default=params["terminate_on_route_deviation"],
+        help="End the episode as soon as ego strays too far from the fixed global route",
+    )
+    parser.add_argument(
+        "--route-deviation-terminal-distance",
+        type=float,
+        default=params["route_deviation_terminal_distance"],
+        help="Maximum allowed XY distance in meters from ego to the fixed global route",
     )
     parser.add_argument(
         "--show-all-visualization-pages",
