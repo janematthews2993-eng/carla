@@ -55,6 +55,8 @@ class CarlaEnv(gym.Env):
     COST_STEER_SQUARED_THRESHOLD = 0.1
 
     DESTINATION_SUCCESS_DISTANCE_M = 5.0
+    NPC_ROUTE_SPAWN_SPACING_M = 6.0
+    NPC_MAP_ROUTE_RADIUS_M = 45.0
 
     def __init__(self, params):
         super().__init__()
@@ -329,6 +331,13 @@ class CarlaEnv(gym.Env):
                 # Spawn surrounding vehicles. The configured number is the target
                 # NPC count, excluding the ego vehicle.
                 requested_npc_vehicles = max(0, int(self.number_of_vehicles))
+                route_vehicle_spawn_candidates = (
+                    self._build_route_vehicle_spawn_candidates()
+                )
+                route_candidate_locations = [
+                    spawn_point.location
+                    for spawn_point in route_vehicle_spawn_candidates
+                ]
                 nearby_vehicle_spawn_candidates = []
                 distant_vehicle_spawn_candidates = []
                 for spawn_point in self.vehicle_spawn_points:
@@ -336,15 +345,23 @@ class CarlaEnv(gym.Env):
                         self.start_transform.location)
                     if distance_from_ego_start < self.npc_spawn_exclusion_radius:
                         continue
-                    if distance_from_ego_start < 100:
+                    if (
+                            distance_from_ego_start < 100
+                            or self._is_near_any_location(
+                                spawn_point.location,
+                                route_candidate_locations,
+                                self.NPC_MAP_ROUTE_RADIUS_M)):
                         nearby_vehicle_spawn_candidates.append(spawn_point)
                     else:
                         distant_vehicle_spawn_candidates.append(spawn_point)
 
+                random.shuffle(route_vehicle_spawn_candidates)
                 random.shuffle(nearby_vehicle_spawn_candidates)
                 random.shuffle(distant_vehicle_spawn_candidates)
                 vehicle_spawn_candidates = (
-                    nearby_vehicle_spawn_candidates + distant_vehicle_spawn_candidates
+                    route_vehicle_spawn_candidates
+                    + nearby_vehicle_spawn_candidates
+                    + distant_vehicle_spawn_candidates
                 )
                 spawned_npc_vehicles = 0
                 for spawn_point in vehicle_spawn_candidates:
@@ -361,6 +378,15 @@ class CarlaEnv(gym.Env):
                             spawned_npc_vehicles,
                             len(vehicle_spawn_candidates),
                         ))
+                print(
+                    "NPC vehicles spawned: requested={}, spawned={}, "
+                    "route_candidates={}, map_candidates={}.".format(
+                        requested_npc_vehicles,
+                        spawned_npc_vehicles,
+                        len(route_vehicle_spawn_candidates),
+                        len(nearby_vehicle_spawn_candidates)
+                        + len(distant_vehicle_spawn_candidates),
+                    ))
 
                 # Spawn pedestrians
                 random.shuffle(self.walker_spawn_points)
@@ -646,6 +672,107 @@ class CarlaEnv(gym.Env):
             self._route_cache = self.global_route_planer.trace_route(start_location, dest_location)
             self._route_cache_key = key
         return self._route_cache
+
+    @staticmethod
+    def _copy_spawn_transform(transform, z_offset=0.0):
+        location = transform.location
+        rotation = transform.rotation
+        return carla.Transform(
+            carla.Location(
+                x=location.x,
+                y=location.y,
+                z=location.z + z_offset),
+            carla.Rotation(
+                pitch=rotation.pitch,
+                yaw=rotation.yaw,
+                roll=rotation.roll))
+
+    @staticmethod
+    def _is_near_any_location(location, locations, radius):
+        radius_squared = radius * radius
+        for candidate in locations:
+            dx = location.x - candidate.x
+            dy = location.y - candidate.y
+            dz = location.z - candidate.z
+            if dx * dx + dy * dy + dz * dz <= radius_squared:
+                return True
+        return False
+
+    @staticmethod
+    def _is_driving_waypoint(waypoint):
+        return (
+            waypoint is not None
+            and waypoint.lane_type == carla.LaneType.Driving
+        )
+
+    def _route_vehicle_spawn_waypoints(self, waypoint):
+        candidate_waypoints = []
+        seen_lanes = set()
+        for candidate in (waypoint,):
+            if not self._is_driving_waypoint(candidate):
+                continue
+            lane_key = (
+                getattr(candidate, 'road_id', 0),
+                getattr(candidate, 'section_id', 0),
+                getattr(candidate, 'lane_id', 0),
+            )
+            seen_lanes.add(lane_key)
+            candidate_waypoints.append(candidate)
+
+        for getter_name in ('get_left_lane', 'get_right_lane'):
+            try:
+                candidate = getattr(waypoint, getter_name)()
+            except (AttributeError, RuntimeError):
+                candidate = None
+            if not self._is_driving_waypoint(candidate):
+                continue
+            lane_key = (
+                getattr(candidate, 'road_id', 0),
+                getattr(candidate, 'section_id', 0),
+                getattr(candidate, 'lane_id', 0),
+            )
+            if lane_key in seen_lanes:
+                continue
+            seen_lanes.add(lane_key)
+            candidate_waypoints.append(candidate)
+        return candidate_waypoints
+
+    def _build_route_vehicle_spawn_candidates(self):
+        try:
+            route_start = self._project_to_driving_location(
+                self.start_transform.location)
+            route_destination = self._project_to_driving_location(
+                vec2carla_transform(self.destination).location)
+            route = self._trace_route(route_start, route_destination)
+        except Exception as exc:
+            print("NPC route spawn warning: {}.".format(exc))
+            return []
+
+        candidates = []
+        last_location_by_lane = {}
+        for waypoint, _ in route:
+            for candidate in self._route_vehicle_spawn_waypoints(waypoint):
+                location = candidate.transform.location
+                if (
+                        location.distance(self.start_transform.location)
+                        < self.npc_spawn_exclusion_radius):
+                    continue
+                lane_key = (
+                    getattr(candidate, 'road_id', 0),
+                    getattr(candidate, 'section_id', 0),
+                    getattr(candidate, 'lane_id', 0),
+                )
+                last_location = last_location_by_lane.get(lane_key)
+                if (
+                        last_location is not None
+                        and last_location.distance(location)
+                        < self.NPC_ROUTE_SPAWN_SPACING_M):
+                    continue
+                candidates.append(
+                    self._copy_spawn_transform(candidate.transform, z_offset=0.35)
+                )
+                last_location_by_lane[lane_key] = self._location_copy(location)
+        return candidates
 
     @staticmethod
     def _location_copy(location):
