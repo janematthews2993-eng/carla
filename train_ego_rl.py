@@ -1,41 +1,59 @@
 from train_safe_common import cli
 
 
+# 文件用途：正式训练ego强化学习策略，只执行formal RL阶段。
+# 用户配置入口：只需要修改下方 USER_* 常量和字典；命令行参数仍可覆盖同名默认值。
+# 固定约束：CARLA=/home/li/桌面/CARLA_0.9.16，训练环境=/home/li/桌面/safe_e2e_env，GPU固定为0。
+# 输入产物：USER_ENV_MODEL_DIR 必须已有 latent.pth、replay_buffer.pt、metadata.json。
+
 # ========================= 本文件可直接修改的ego正式强化学习配置 =========================
 # formal RL只会从这个目录加载第一阶段产物：latent.pth、replay_buffer.pt、metadata.json。
 USER_ENV_MODEL_DIR = "/home/li/桌面/safe-e2e-driving-main/envmodel"
+# CARLA根目录：固定使用0.9.16，不要改成其他版本。
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
+# 环岛路线：必须和环境模型训练阶段一致，否则会触发契约不匹配或训练失真。
 USER_ROUNDABOUT_ROUTE = {
+    # 起点：[x, y, z, pitch, roll, yaw]，yaw必须和CARLA出生点方向一致。
     "start": [35.548183, -7.843905, 0.275307, 0.0, 0.0, -179.144165],
+    # 终点：[x, y, z, pitch, roll, yaw]。
     "destination": [-6.573557, 43.506363, 0.275307, 0.0, 0.0, 89.637466],
 }
 
+# 算法参数：formal RL会从环境模型初始化latent，然后继续按原SLAC流程更新latent/SAC/安全critic。
 USER_ALGORITHM_CONFIG = {
+    # 任务标识：只影响日志和环境名称。
     "domain_name": "Carla",
     "task_name": "Sensors",
+    # 时序建模：必须和第一阶段环境模型训练保持一致。
     "action_repeat": 4,
     "image_size": 64,
     "image_noise": 0.4,
     "seed": 0,
     "num_sequences": 10,
+    # 安全折扣和buffer容量：formal阶段会加载第一阶段replay buffer。
     "gamma_c": 0.995,
     "buffer_size": 2 * 10**5,
+    # latent和策略网络结构：必须和保存的latent.pth一致。
     "feature_dim": 256,
     "z1_dim": 32,
     "z2_dim": 256,
     "hidden_units": (256, 256),
+    # batch和学习率：formal阶段同时更新latent、actor、critic、安全critic。
     "batch_size_latent": 32,
     "batch_size_sac": 128,
     "lr_sac": 1e-4,
     "lr_latent": 1e-4,
+    # 熵系数、安全拉格朗日和安全预算。
     "start_alpha": 4e-3,
     "start_lagrange": 0.02,
     "budget": 75,
+    # 训练调度：formal阶段主要使用num_steps；initial_*用于契约和进度记录。
     "num_steps": 300000,
     "initial_learning_steps": 500,
     "initial_collection_steps": 500,
     "collect_with_policy": False,
+    # 评估/记录/梯度参数。
     "eval_interval": 25 * 10**3,
     "record_interval": 10**3,
     "num_eval_episodes": 10,
@@ -45,9 +63,12 @@ USER_ALGORITHM_CONFIG = {
     "env_steps_per_train_step": 100,
 }
 
+# CARLA环境参数：formal RL阶段不使用PID接管，但仍需要完整环境参数保证契约一致。
 USER_ENVIRONMENT_PARAMS = {
+    # 交通参与者：应和环境模型训练阶段保持一致。
     "number_of_vehicles": 20,
     "number_of_walkers": 0,
+    # CARLA基础环境：地图、时间步、动作范围、ego车型和RPC端口。
     "town": "Town03",
     "dt": 0.1,
     "continuous_accel_range": [-3.0, 3.0],
@@ -55,23 +76,27 @@ USER_ENVIRONMENT_PARAMS = {
     "ego_vehicle_filter": "vehicle.lincoln*",
     "port": 2000,
     "env_mode": "train",
+    # episode和速度目标：formal阶段actor控制ego，cost仍使用m/s阈值。
     "max_time_episode": 500,
     "max_past_step": 1,
     "desired_speed": 36.0,
     "pid_target_speed_kmh": 36.0,
     "cost_desired_speed_mps": 20.0,
     "max_ego_spawn_times": 10,
+    # 观测和BEV栅格：必须和训练出的latent模型输入一致。
     "spectator": True,
     "obs_size": 256,
     "grid_size": [2, 3],
     "obs_range": 40,
     "d_behind": 8,
     "distances_from_start": 20,
+    # Traffic Manager：控制NPC车距、混合物理、速度差和换道。
     "tm_distance": 3.0,
     "tm_hybrid_physics": False,
     "tm_hybrid_radius": 70.0,
     "tm_speed_difference": -40.0,
     "tm_disable_auto_lane_change": True,
+    # ego控制平滑：限制actor输出对应的实际车辆控制突变。
     "control_smoothing_alpha": 0.55,
     "max_accel_delta": 0.9,
     "max_steer_delta": 0.12,
@@ -82,16 +107,19 @@ USER_ENVIRONMENT_PARAMS = {
     "max_steer_control_delta": 0.05,
     "formal_max_steer": 0.30,
     "formal_max_steer_control_delta": 0.03,
+    # 防停滞：formal_rl_disable_anti_stall=True保证正式RL不被PID/防停滞策略接管。
     "min_ego_speed": 5.0,
     "anti_stall_speed": 2.0,
     "min_moving_throttle": 0.45,
     "anti_stall_throttle": 0.85,
     "formal_rl_disable_anti_stall": True,
     "reset_start_speed": 3.0,
+    # 仿真和传感器：physics_ticks_per_step越小越快，no_rendering会让相机为空。
     "physics_ticks_per_step": 2,
     "sensor_wait_timeout": 1.0,
     "carla_no_rendering_mode": False,
     "npc_spawn_exclusion_radius": 45.0,
+    # 采集相关参数：formal阶段不会启用collection_mode，但保留以保证契约一致。
     "route_guided_collection": True,
     "route_guided_lookahead": 5,
     "route_guided_target_distance": 6.0,
@@ -103,18 +131,23 @@ USER_ENVIRONMENT_PARAMS = {
     "route_guided_strict_control": True,
     "route_reference_start_to_destination": True,
     "force_route_guided_pid_control": False,
+    # 采集噪声参数：formal阶段不使用，保留用于和环境模型元数据一致。
     "collection_pid_noise": True,
     "collection_steer_noise_std": 0.03,
     "collection_accel_noise_std": 0.05,
     "collection_noise_decay_steps": 5000,
+    # 调试蓝线和终止规则。
     "draw_global_route_blue_line": False,
     "global_route_blue_line_life_time": 1.0,
     "global_route_blue_line_thickness": 0.15,
     "terminate_on_offroad": True,
+    # 传感器窗口显示：True会打开额外窗口，训练更慢。
     "enable_display": True,
 }
 
+# 命令行默认值：这里覆盖parser默认值；用户仍可在启动命令中传入同名参数覆盖。
 USER_CLI_DEFAULTS = {
+    # 算法/训练步数默认值。
     "domain_name": "Carla",
     "task_name": "Sensors",
     "initial_collection_steps": 500,
@@ -125,12 +158,15 @@ USER_CLI_DEFAULTS = {
     "num_eval_episodes": 10,
     "seed": 0,
     "buffer_size": 2 * 10**5,
+    # 运行设备：必须CUDA，项目禁止CPU回退。
     "cpu_threads": None,
     "cuda": True,
+    # 播放相关参数：本文件不支持--play，保留是为了parser完整。
     "play": False,
     "play_episodes": 50,
     "scenario": "roundabout",
     "model_dir": None,
+    # 输出路径和环境模型输入目录。
     "output_root": "training_runs",
     "env_model_dir": USER_ENV_MODEL_DIR,
     "run_name": "active",
@@ -138,9 +174,11 @@ USER_CLI_DEFAULTS = {
     "resume_training": None,
     "checkpoint_interval": 0,
     "checkpoint_keep": 5,
+    # TensorBoard导出。
     "export_tensorboard_images": True,
     "tensorboard_image_format": "png",
     "tensorboard_image_dir_name": "tensorboard_images",
+    # CARLA和交通流命令行默认值。
     "port": 2000,
     "town": "Town03",
     "num_vehicles": 20,
@@ -150,6 +188,7 @@ USER_CLI_DEFAULTS = {
     "tm_speed_difference": -40.0,
     "desired_speed": 36.0,
     "cost_desired_speed_mps": 20.0,
+    # ego控制命令行默认值。
     "control_smoothing_alpha": 0.55,
     "max_accel_delta": 0.9,
     "max_steer_delta": 0.12,
@@ -165,6 +204,7 @@ USER_CLI_DEFAULTS = {
     "min_moving_throttle": 0.45,
     "anti_stall_throttle": 0.85,
     "reset_start_speed": 3.0,
+    # 仿真、传感器和采集契约参数命令行默认值。
     "physics_ticks_per_step": 2,
     "sensor_wait_timeout": 1.0,
     "carla_no_rendering_mode": False,
@@ -183,6 +223,7 @@ USER_CLI_DEFAULTS = {
     "collection_steer_noise_std": 0.03,
     "collection_accel_noise_std": 0.05,
     "collection_noise_decay_steps": 5000,
+    # 调试显示和终止规则。
     "draw_global_route_blue_line": False,
     "global_route_blue_line_life_time": 1.0,
     "global_route_blue_line_thickness": 0.15,
@@ -190,6 +231,7 @@ USER_CLI_DEFAULTS = {
     "show_all_visualization_pages": True,
     "enable_display": None,
     "show_opencv_display": None,
+    # CARLA启动参数：固定根目录，默认自动启动且离屏渲染。
     "carla_root": USER_CARLA_ROOT,
     "auto_start_carla": True,
     "keep_carla_alive": False,
@@ -201,10 +243,12 @@ USER_CLI_DEFAULTS = {
     "carla_res_y": 576,
 }
 
+# 场景覆盖：把本文件顶部的环岛路线写入公共训练入口。
 USER_SCENARIO_OVERRIDES = {"roundabout": USER_ROUNDABOUT_ROUTE}
 
 
 def main(argv=None):
+    # 执行入口：把本文件的全部USER_*配置交给公共训练逻辑。
     cli(
         argv=argv,
         training_phase="formal_rl",
