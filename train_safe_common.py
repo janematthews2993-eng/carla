@@ -325,7 +325,8 @@ def _scenario_names(args):
 
 def _make_env_params(args, scenario):
     env_params = dict(params)
-    env_params.update(getattr(args, "env_param_overrides", {}) or {})
+    env_param_overrides = getattr(args, "env_param_overrides", {}) or {}
+    env_params.update(env_param_overrides)
     scenario_config = dict(SCENARIOS[scenario])
     scenario_overrides = getattr(args, "scenario_overrides", {}) or {}
     scenario_config.update(scenario_overrides.get(scenario, {}))
@@ -339,7 +340,12 @@ def _make_env_params(args, scenario):
     env_params["town"] = args.town
     env_params["enable_display"] = args.enable_display
     env_params["env_mode"] = "evaluate" if args.play else "train"
-    env_params["number_of_vehicles"] = args.num_vehicles
+    if getattr(args, "lock_npc_vehicles_to_user_config", False):
+        if "number_of_vehicles" not in env_param_overrides:
+            raise RuntimeError("正式 RL 缺少 USER_NPC_VEHICLES 对应的车辆数量配置。")
+        env_params["number_of_vehicles"] = int(env_param_overrides["number_of_vehicles"])
+    else:
+        env_params["number_of_vehicles"] = args.num_vehicles
     env_params["tm_distance"] = args.tm_distance
     env_params["tm_hybrid_physics"] = args.tm_hybrid_physics
     env_params["tm_hybrid_radius"] = args.tm_hybrid_radius
@@ -473,6 +479,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "training_phase": str(getattr(args, "training_phase", "full")),
                 "training_start_mode": str(args.training_start_mode),
                 "resume_training": bool(resume_training),
+                "lock_npc_vehicles_to_user_config": bool(
+                    getattr(args, "lock_npc_vehicles_to_user_config", False)
+                ),
                 "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", ""),
                 "required_device": "cuda:0",
                 "venv": "/home/li/桌面/safe_e2e_env",
@@ -817,6 +826,10 @@ def main(args):
 def build_parser(default_overrides=None):
     default_config = get_default_config()
     parser = argparse.ArgumentParser()
+    lock_npc_vehicles_to_user_config = bool(
+        default_overrides
+        and default_overrides.get("lock_npc_vehicles_to_user_config", False)
+    )
     parser.add_argument(
         "--domain_name",
         type=str,
@@ -987,7 +1000,9 @@ def build_parser(default_overrides=None):
         "--num-vehicles",
         type=int,
         default=params["number_of_vehicles"],
-        help="NPC vehicles for roundabout training",
+        help=argparse.SUPPRESS
+        if lock_npc_vehicles_to_user_config
+        else "NPC vehicles for roundabout training",
     )
     parser.add_argument(
         "--tm-distance",

@@ -7,8 +7,8 @@ USER_ENV_MODEL_DIR = "/home/li/桌面/safe-e2e-driving-main/envmodel"
 # 正式 RL 总环境步数：actor、critic、安全 critic、lagrange 和 latent 会一起更新。
 USER_NUM_STEPS = 300000
 
-# NPC 车辆数量：必须和环境模型训练时的交通密度一致，默认使用 train_env_model.py 的 95。
-USER_NPC_VEHICLES = 95
+# 正式 RL NPC 车辆总数：只改这个数字；train_ego_rl.py 会忽略其它车辆数量入口。
+USER_NPC_VEHICLES = 30
 
 # CARLA 主界面开关：True 打开 CARLA UE4 主窗口；False 使用离屏渲染。
 USER_SHOW_CARLA_WINDOW = False
@@ -166,6 +166,7 @@ USER_ENV_STEPS_PER_TRAIN_STEP = 100
 
 import json
 import os
+import sys
 from copy import deepcopy
 
 import train_env_model as env_model_config
@@ -224,10 +225,17 @@ def _make_user_algorithm_config():
     return config
 
 
+def _validated_user_npc_vehicles():
+    npc_vehicles = int(USER_NPC_VEHICLES)
+    if npc_vehicles < 0:
+        raise ValueError("USER_NPC_VEHICLES 必须是大于等于 0 的整数。")
+    return npc_vehicles
+
+
 def _make_user_environment_params():
     # 从环境模型训练环境继承底座，再用顶部 NPC 和 pygame 配置覆盖。
     params = deepcopy(env_model_config.USER_ENVIRONMENT_PARAMS)
-    params["number_of_vehicles"] = USER_NPC_VEHICLES
+    params["number_of_vehicles"] = _validated_user_npc_vehicles()
     params["npc_spawn_exclusion_radius"] = USER_NPC_SPAWN_EXCLUSION_RADIUS
     params["tm_randomize_seed_per_reset"] = USER_NPC_RANDOMIZE_EACH_EPISODE
     params["enable_display"] = USER_SHOW_PYGAME_WINDOW
@@ -323,6 +331,7 @@ def _validated_formal_rl_cli_defaults():
     defaults["entrypoint_script"] = FORMAL_RL_ENTRYPOINT_SCRIPT
     defaults["entrypoint_training_phase"] = FORMAL_RL_TRAINING_PHASE
     defaults["training_phase"] = FORMAL_RL_TRAINING_PHASE
+    defaults["lock_npc_vehicles_to_user_config"] = True
     return defaults
 
 
@@ -337,6 +346,7 @@ def _print_formal_rl_startup_banner(cli_defaults):
     print(f"ENTRYPOINT={FORMAL_RL_ENTRYPOINT_SCRIPT}")
     print(f"TRAINING_PHASE={FORMAL_RL_TRAINING_PHASE}")
     print(f"NUM_STEPS={USER_NUM_STEPS}")
+    print(f"NPC_VEHICLES={_validated_user_npc_vehicles()}")
     print(f"ENV_MODEL_DIR={USER_ENV_MODEL_DIR}")
     print(f"TRAINING_START_MODE={cli_defaults['training_start_mode']}")
     print(f"EXPECTED_FORMAL_RL_PROGRESS_TOTAL={USER_NUM_STEPS // USER_ACTION_REPEAT}")
@@ -346,6 +356,7 @@ def _print_formal_rl_startup_banner(cli_defaults):
 def _make_user_cli_defaults():
     # 从环境模型训练 CLI 继承底座，再用顶部正式 RL 配置覆盖。
     defaults = deepcopy(env_model_config.USER_CLI_DEFAULTS)
+    defaults.pop("num_vehicles", None)
     run_name, training_start_mode, resume_training = _resolved_training_start_defaults()
     defaults.update(
         {
@@ -377,7 +388,6 @@ def _make_user_cli_defaults():
             "tensorboard_image_dir_name": USER_TENSORBOARD_IMAGE_DIR_NAME,
             "port": USER_ENVIRONMENT_PARAMS["port"],
             "town": USER_ENVIRONMENT_PARAMS["town"],
-            "num_vehicles": USER_NPC_VEHICLES,
             "npc_spawn_exclusion_radius": USER_NPC_SPAWN_EXCLUSION_RADIUS,
             "carla_root": USER_CARLA_ROOT,
             "auto_start_carla": True,
@@ -491,7 +501,18 @@ def _apply_environment_model_runtime_contract(metadata):
     )
 
 
+def _reject_cli_npc_vehicle_override(argv):
+    cli_args = sys.argv[1:] if argv is None else list(argv)
+    for arg in cli_args:
+        if arg == "--num-vehicles" or arg.startswith("--num-vehicles="):
+            raise RuntimeError(
+                "train_ego_rl.py 的 NPC 车辆总数只允许修改顶部 "
+                "USER_NPC_VEHICLES；请删除 --num-vehicles。"
+            )
+
+
 def main(argv=None):
+    _reject_cli_npc_vehicle_override(argv)
     metadata = _validate_environment_model_ready()
     _apply_environment_model_runtime_contract(metadata)
     _configure_roundabout_npc_distribution()
