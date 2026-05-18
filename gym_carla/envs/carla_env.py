@@ -13,6 +13,7 @@
 from __future__ import division
 
 import copy
+import math
 import numpy as np
 import random
 import time
@@ -56,6 +57,9 @@ class CarlaEnv(gym.Env):
 
     DESTINATION_SUCCESS_DISTANCE_M = 5.0
     NPC_ROUTE_SPAWN_SPACING_M = 6.0
+    NPC_ROUNDABOUT_INNER_RADIUS_M = 18.0
+    NPC_ROUNDABOUT_OUTER_RADIUS_M = 90.0
+    NPC_ROUNDABOUT_ANGLE_BINS = 16
     NPC_MAP_ROUTE_RADIUS_M = 45.0
 
     def __init__(self, params):
@@ -175,6 +179,8 @@ class CarlaEnv(gym.Env):
         self.reference_route_destination = None
         self._last_route_replan_step = -1
         self._last_route_replan_location = None
+        self._roundabout_spawn_center_cache = None
+        self._roundabout_spawn_candidates_cache = None
             
         # Controller
         self.controller = None
@@ -331,6 +337,10 @@ class CarlaEnv(gym.Env):
                 # Spawn surrounding vehicles. The configured number is the target
                 # NPC count, excluding the ego vehicle.
                 requested_npc_vehicles = max(0, int(self.number_of_vehicles))
+                (
+                    roundabout_vehicle_spawn_candidates,
+                    roundabout_spawn_center,
+                ) = self._build_roundabout_vehicle_spawn_candidates()
                 route_vehicle_spawn_candidates = (
                     self._build_route_vehicle_spawn_candidates()
                 )
@@ -358,10 +368,28 @@ class CarlaEnv(gym.Env):
                 random.shuffle(route_vehicle_spawn_candidates)
                 random.shuffle(nearby_vehicle_spawn_candidates)
                 random.shuffle(distant_vehicle_spawn_candidates)
-                vehicle_spawn_candidates = (
+                roundabout_vehicle_spawn_candidates = self._dedupe_spawn_candidates(
+                    roundabout_vehicle_spawn_candidates)
+                roundabout_vehicle_spawn_candidates = (
+                    self._spread_spawn_candidates_by_angle(
+                        roundabout_vehicle_spawn_candidates,
+                        roundabout_spawn_center)
+                )
+                supplemental_vehicle_spawn_candidates = self._dedupe_spawn_candidates(
                     route_vehicle_spawn_candidates
                     + nearby_vehicle_spawn_candidates
-                    + distant_vehicle_spawn_candidates
+                    + distant_vehicle_spawn_candidates)
+                supplemental_vehicle_spawn_candidates = (
+                    self._remove_existing_spawn_candidates(
+                        supplemental_vehicle_spawn_candidates,
+                        roundabout_vehicle_spawn_candidates)
+                )
+                supplemental_vehicle_spawn_candidates = self._spread_spawn_candidates_by_angle(
+                    supplemental_vehicle_spawn_candidates,
+                    roundabout_spawn_center)
+                vehicle_spawn_candidates = (
+                    roundabout_vehicle_spawn_candidates
+                    + supplemental_vehicle_spawn_candidates
                 )
                 spawned_npc_vehicles = 0
                 for spawn_point in vehicle_spawn_candidates:
@@ -380,9 +408,11 @@ class CarlaEnv(gym.Env):
                         ))
                 print(
                     "NPC vehicles spawned: requested={}, spawned={}, "
-                    "route_candidates={}, map_candidates={}.".format(
+                    "roundabout_candidates={}, route_candidates={}, "
+                    "map_candidates={}.".format(
                         requested_npc_vehicles,
                         spawned_npc_vehicles,
+                        len(roundabout_vehicle_spawn_candidates),
                         len(route_vehicle_spawn_candidates),
                         len(nearby_vehicle_spawn_candidates)
                         + len(distant_vehicle_spawn_candidates),
@@ -672,6 +702,167 @@ class CarlaEnv(gym.Env):
             self._route_cache = self.global_route_planer.trace_route(start_location, dest_location)
             self._route_cache_key = key
         return self._route_cache
+
+    @staticmethod
+    def _distance_xy(location, center):
+        dx = location.x - center.x
+        dy = location.y - center.y
+        return math.sqrt(dx * dx + dy * dy)
+
+    def _angle_bucket(self, location, center):
+        angle = math.atan2(location.y - center.y, location.x - center.x)
+        normalized = (angle + math.pi) / (2.0 * math.pi)
+        return int(normalized * self.NPC_ROUNDABOUT_ANGLE_BINS) % (
+            self.NPC_ROUNDABOUT_ANGLE_BINS
+        )
+
+    def _roundabout_center_score(self, center, waypoints):
+        bins = set()
+        count = 0
+        for waypoint in waypoints:
+            if not self._is_driving_waypoint(waypoint):
+                continue
+            distance = self._distance_xy(waypoint.transform.location, center)
+            if (
+                    self.NPC_ROUNDABOUT_INNER_RADIUS_M
+                    <= distance
+                    <= self.NPC_ROUNDABOUT_OUTER_RADIUS_M):
+                count += 1
+                bins.add(self._angle_bucket(waypoint.transform.location, center))
+
+        start_yaw = math.radians(self.start_transform.rotation.yaw)
+        start_heading_x = math.cos(start_yaw)
+        start_heading_y = math.sin(start_yaw)
+        start_location = self.start_transform.location
+        center_dx = center.x - start_location.x
+        center_dy = center.y - start_location.y
+        center_distance = math.sqrt(center_dx * center_dx + center_dy * center_dy)
+        heading_alignment = 0.0
+        if center_distance > 1e-6:
+            heading_alignment = max(
+                0.0,
+                (center_dx * start_heading_x + center_dy * start_heading_y)
+                / center_distance)
+        return len(bins), heading_alignment, count
+
+    def _infer_roundabout_spawn_center(self, waypoints):
+        start_location = self.start_transform.location
+        destination = vec2carla_transform(self.destination)
+        destination_location = destination.location
+        center_candidates = [
+            carla.Location(
+                x=destination_location.x,
+                y=start_location.y,
+                z=start_location.z),
+            carla.Location(
+                x=start_location.x,
+                y=destination_location.y,
+                z=start_location.z),
+            carla.Location(
+                x=(start_location.x + destination_location.x) * 0.5,
+                y=(start_location.y + destination_location.y) * 0.5,
+                z=start_location.z),
+        ]
+        return max(
+            center_candidates,
+            key=lambda center: self._roundabout_center_score(center, waypoints))
+
+    @staticmethod
+    def _spawn_candidate_key(transform, resolution=2.0):
+        return (
+            round(transform.location.x / resolution),
+            round(transform.location.y / resolution),
+        )
+
+    def _dedupe_spawn_candidates(self, candidates):
+        deduped_candidates = []
+        seen_locations = set()
+        for candidate in candidates:
+            key = self._spawn_candidate_key(candidate)
+            if key in seen_locations:
+                continue
+            seen_locations.add(key)
+            deduped_candidates.append(candidate)
+        return deduped_candidates
+
+    def _remove_existing_spawn_candidates(self, candidates, existing_candidates):
+        existing_keys = {
+            self._spawn_candidate_key(candidate)
+            for candidate in existing_candidates
+        }
+        return [
+            candidate
+            for candidate in candidates
+            if self._spawn_candidate_key(candidate) not in existing_keys
+        ]
+
+    def _spread_spawn_candidates_by_angle(self, candidates, center):
+        if center is None:
+            random.shuffle(candidates)
+            return candidates
+
+        buckets = [[] for _ in range(self.NPC_ROUNDABOUT_ANGLE_BINS)]
+        for candidate in candidates:
+            buckets[self._angle_bucket(candidate.location, center)].append(candidate)
+        for bucket in buckets:
+            random.shuffle(bucket)
+
+        ordered_candidates = []
+        start_bucket = random.randrange(self.NPC_ROUNDABOUT_ANGLE_BINS)
+        while any(buckets):
+            for offset in range(self.NPC_ROUNDABOUT_ANGLE_BINS):
+                bucket = buckets[
+                    (start_bucket + offset) % self.NPC_ROUNDABOUT_ANGLE_BINS
+                ]
+                if bucket:
+                    ordered_candidates.append(bucket.pop())
+        return ordered_candidates
+
+    def _build_roundabout_vehicle_spawn_candidates(self):
+        if self._roundabout_spawn_candidates_cache is not None:
+            return (
+                [
+                    self._copy_spawn_transform(spawn_transform)
+                    for spawn_transform in self._roundabout_spawn_candidates_cache
+                ],
+                self._location_copy(self._roundabout_spawn_center_cache),
+            )
+
+        try:
+            waypoints = self.map.generate_waypoints(
+                self.NPC_ROUTE_SPAWN_SPACING_M)
+        except Exception as exc:
+            print("NPC roundabout spawn warning: {}.".format(exc))
+            return [], None
+
+        center = self._infer_roundabout_spawn_center(waypoints)
+        candidates = []
+        for waypoint in waypoints:
+            if not self._is_driving_waypoint(waypoint):
+                continue
+            location = waypoint.transform.location
+            distance_from_center = self._distance_xy(location, center)
+            if (
+                    distance_from_center < self.NPC_ROUNDABOUT_INNER_RADIUS_M
+                    or distance_from_center > self.NPC_ROUNDABOUT_OUTER_RADIUS_M):
+                continue
+            if (
+                    location.distance(self.start_transform.location)
+                    < self.npc_spawn_exclusion_radius):
+                continue
+            candidates.append(
+                self._copy_spawn_transform(waypoint.transform, z_offset=0.35)
+            )
+
+        candidates = self._dedupe_spawn_candidates(candidates)
+        self._roundabout_spawn_center_cache = self._location_copy(center)
+        self._roundabout_spawn_candidates_cache = [
+            self._copy_spawn_transform(candidate) for candidate in candidates
+        ]
+        return (
+            [self._copy_spawn_transform(candidate) for candidate in candidates],
+            self._location_copy(center),
+        )
 
     @staticmethod
     def _copy_spawn_transform(transform, z_offset=0.0):
