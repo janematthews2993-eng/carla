@@ -15,6 +15,9 @@ USER_SHOW_CARLA_WINDOW = False
 # 是否打开pygame传感器窗口：True显示训练观测窗口；False关闭额外pygame窗口。
 USER_SHOW_PYGAME_WINDOW = True
 
+# NPC车辆数量：环岛训练中的周围车辆数量；默认值和train_safe.py源文件一致。
+USER_NPC_VEHICLES = 20
+
 from copy import deepcopy
 
 from train_safe import (
@@ -46,8 +49,9 @@ USER_ROUNDABOUT_ROUTE = {
 
 
 def _make_user_environment_params():
-    # NPC车辆、Traffic Manager、route-guided采集和采集噪声全部严格复用train_safe.py。
+    # 先严格复用train_safe.py，再只用本文件顶部配置覆盖NPC车辆数量。
     environment_params = deepcopy(TRAIN_SAFE_ENVIRONMENT_PARAMS)
+    environment_params["number_of_vehicles"] = USER_NPC_VEHICLES
     # pygame窗口显示仍由本文件顶部用户开关控制，不改变NPC相关配置。
     environment_params["enable_display"] = USER_SHOW_PYGAME_WINDOW
     return environment_params
