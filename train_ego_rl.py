@@ -1,75 +1,279 @@
 # ruff: noqa: E402
 
+# ========================= 用户配置区：最常用参数，必须放在最前面 =========================
+# 已训练环境模型目录：必须包含 latent.pth、replay_buffer.pt、metadata.json。
+USER_ENV_MODEL_DIR = "/home/li/桌面/safe-e2e-driving-main/envmodel"
+
+# 正式 RL 总环境步数：actor、critic、安全 critic、lagrange 和 latent 会一起更新。
+USER_NUM_STEPS = 300000
+
+# NPC 车辆数量：必须和环境模型训练时的交通密度一致，默认使用 train_env_model.py 的 95。
+USER_NPC_VEHICLES = 95
+
+# CARLA 主界面开关：True 打开 CARLA UE4 主窗口；False 使用离屏渲染。
+USER_SHOW_CARLA_WINDOW = False
+
+# pygame 传感器窗口开关：True 打开 pygame 观测窗口；False 关闭 pygame 窗口。
+USER_SHOW_PYGAME_WINDOW = False
+
+# ========================= 用户配置区：环境模型契约参数 =========================
+# 环境模型采集步数：必须小于等于已训练环境模型 metadata.json 中的 collection_step。
+USER_INITIAL_COLLECTION_STEPS = 10000
+
+# 环境模型预训练步数：必须小于等于已训练环境模型 metadata.json 中的 latent_pretrain_step。
+USER_INITIAL_LEARNING_STEPS = 20000
+
+# CARLA 根目录：固定使用 CARLA 0.9.16。
+USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
+
+# 训练输出根目录：正式 RL 的日志、模型、断点会写入这里。
+USER_OUTPUT_ROOT = "training_runs"
+
+# 训练运行名称：最终目录为 training_runs/roundabout/<名称>-restart-时间戳。
+USER_RUN_NAME = "active"
+
+# 断点保存间隔：0 表示按阶段长度自动设置；正整数表示按环境步固定间隔保存。
+USER_CHECKPOINT_INTERVAL = 0
+
+# 每个阶段保留的断点数量：latest 断点始终保留。
+USER_CHECKPOINT_KEEP = 5
+
+# TensorBoard 图片导出开关：True 在训练完成后导出图片；False 只保留事件文件。
+USER_EXPORT_TENSORBOARD_IMAGES = True
+
+# TensorBoard 图片格式：只能使用 png 或 jpg。
+USER_TENSORBOARD_IMAGE_FORMAT = "png"
+
+# TensorBoard 图片导出目录名：位于当前训练 run 目录下。
+USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
+
+# ========================= 用户配置区：NPC 分布参数 =========================
+# NPC 生成排除半径：只保护 ego 起点附近，避免 NPC 直接刷在 ego 身边。
+USER_NPC_SPAWN_EXCLUSION_RADIUS = 8.0
+
+# NPC 每回合随机化开关：True 每回合更换 Traffic Manager 随机种子。
+USER_NPC_RANDOMIZE_EACH_EPISODE = True
+
+# 环岛 NPC 角度分区数：越大越倾向让 NPC 覆盖完整环岛。
+USER_NPC_ROUNDABOUT_ANGLE_BINS = 32
+
+# 环岛密集生成间距：越大越不容易局部扎堆。
+USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = 4.5
+
+# 环岛内圈候选半径：控制 NPC 候选点覆盖的内侧边界。
+USER_NPC_ROUNDABOUT_INNER_RADIUS_M = 12.0
+
+# 环岛外圈候选半径：控制 NPC 候选点覆盖的外侧边界。
+USER_NPC_ROUNDABOUT_OUTER_RADIUS_M = 72.0
+
+# 环岛补充候选半径：补充入口、出口和外侧道路候选点。
+USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = 84.0
+
+# 路线附近补充候选半径：补足环岛入口、出口和并线区域车辆。
+USER_NPC_MAP_ROUTE_RADIUS_M = 42.0
+
+# ========================= 用户配置区：正式 RL 算法参数 =========================
+# 任务域名称：只影响日志和环境名称。
+USER_DOMAIN_NAME = "Carla"
+
+# 任务名称：只影响日志和环境名称。
+USER_TASK_NAME = "Sensors"
+
+# 动作重复次数：每个策略动作重复执行多少个 CARLA 环境步。
+USER_ACTION_REPEAT = 4
+
+# 图像输入尺寸：camera、lidar、birdeye 都会缩放到该尺寸。
+USER_IMAGE_SIZE = 64
+
+# 图像噪声强度：latent 模型训练时使用。
+USER_IMAGE_NOISE = 0.4
+
+# 随机种子：控制 PyTorch、buffer 和策略初始化。
+USER_SEED = 0
+
+# latent 时序长度：训练 latent 模型时采样的序列长度。
+USER_NUM_SEQUENCES = 10
+
+# 安全 cost 折扣因子：用于安全 critic。
+USER_GAMMA_C = 0.995
+
+# replay buffer 容量：必须大于环境模型 replay_buffer 的有效样本规模。
+USER_BUFFER_SIZE = 2 * 10**5
+
+# 编码特征维度：必须和已训练 latent.pth 的结构一致。
+USER_FEATURE_DIM = 256
+
+# latent z1 维度：必须和已训练 latent.pth 的结构一致。
+USER_Z1_DIM = 32
+
+# latent z2 维度：必须和已训练 latent.pth 的结构一致。
+USER_Z2_DIM = 256
+
+# MLP 隐藏层宽度：必须和策略、critic、latent 相关网络结构一致。
+USER_HIDDEN_UNITS = (256, 256)
+
+# latent batch 大小：正式 RL 中继续更新 latent 时使用。
+USER_BATCH_SIZE_LATENT = 32
+
+# SAC batch 大小：正式 RL 中更新 actor、critic、安全 critic 时使用。
+USER_BATCH_SIZE_SAC = 128
+
+# SAC 学习率：actor、critic、安全 critic 使用。
+USER_LR_SAC = 1e-4
+
+# latent 学习率：latent 环境模型继续更新时使用。
+USER_LR_LATENT = 1e-4
+
+# 初始熵系数：控制 SAC 探索强度。
+USER_START_ALPHA = 4e-3
+
+# 初始安全拉格朗日乘子：控制安全约束强度。
+USER_START_LAGRANGE = 0.02
+
+# 安全预算：cost 约束目标。
+USER_BUDGET = 75
+
+# 评估间隔：按环境步计数。
+USER_EVAL_INTERVAL = 25 * 10**3
+
+# 训练标量记录间隔：按环境步计数。
+USER_RECORD_INTERVAL = 10**3
+
+# 每次评估回合数：正式训练中周期性评估使用。
+USER_NUM_EVAL_EPISODES = 10
+
+# 梯度裁剪范数：防止梯度爆炸。
+USER_GRAD_CLIP_NORM = 40.0
+
+# 目标网络软更新系数。
+USER_TAU = 5e-3
+
+# 每轮训练更新步数：保留与 train_env_model.py 一致。
+USER_TRAIN_STEPS_PER_ITER = 100
+
+# 每次训练更新对应的环境步数：保留与 train_env_model.py 一致。
+USER_ENV_STEPS_PER_TRAIN_STEP = 100
+
+
 import json
 import os
 from copy import deepcopy
 
 from gym_carla.envs.carla_env import CarlaEnv
-from train_env_model import (
-    USER_ALGORITHM_CONFIG as ENV_MODEL_ALGORITHM_CONFIG,
-    USER_CARLA_ROOT as ENV_MODEL_CARLA_ROOT,
-    USER_CLI_DEFAULTS as ENV_MODEL_CLI_DEFAULTS,
-    USER_ENVIRONMENT_PARAMS as ENV_MODEL_ENVIRONMENT_PARAMS,
-    USER_ENV_MODEL_DIR as ENV_MODEL_DIR,
-    USER_INITIAL_COLLECTION_STEPS as ENV_MODEL_INITIAL_COLLECTION_STEPS,
-    USER_INITIAL_LEARNING_STEPS as ENV_MODEL_INITIAL_LEARNING_STEPS,
-    USER_NPC_MAP_ROUTE_RADIUS_M as ENV_MODEL_NPC_MAP_ROUTE_RADIUS_M,
-    USER_NPC_RANDOMIZE_EACH_EPISODE as ENV_MODEL_NPC_RANDOMIZE_EACH_EPISODE,
-    USER_NPC_ROUNDABOUT_ANGLE_BINS as ENV_MODEL_NPC_ROUNDABOUT_ANGLE_BINS,
-    USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M as ENV_MODEL_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M,
-    USER_NPC_ROUNDABOUT_INNER_RADIUS_M as ENV_MODEL_NPC_ROUNDABOUT_INNER_RADIUS_M,
-    USER_NPC_ROUNDABOUT_OUTER_RADIUS_M as ENV_MODEL_NPC_ROUNDABOUT_OUTER_RADIUS_M,
-    USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M as ENV_MODEL_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M,
-    USER_NPC_SPAWN_EXCLUSION_RADIUS as ENV_MODEL_NPC_SPAWN_EXCLUSION_RADIUS,
-    USER_NPC_VEHICLES as ENV_MODEL_NPC_VEHICLES,
-    USER_NUM_STEPS as ENV_MODEL_NUM_STEPS,
-    USER_ROUNDABOUT_ROUTE as ENV_MODEL_ROUNDABOUT_ROUTE,
-    USER_SCENARIO_OVERRIDES as ENV_MODEL_SCENARIO_OVERRIDES,
-    USER_SHOW_CARLA_WINDOW as ENV_MODEL_SHOW_CARLA_WINDOW,
-    USER_SHOW_PYGAME_WINDOW as ENV_MODEL_SHOW_PYGAME_WINDOW,
-)
+import train_env_model as env_model_config
 from train_safe_common import cli
 
 
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
-# 文件用途：正式训练ego强化学习策略，只执行formal RL阶段。
-# 本文件的环境、算法、CLI默认值全部继承train_env_model.py，避免formal RL与环境模型契约漂移。
-# 固定约束：CARLA=/home/li/桌面/CARLA_0.9.16，训练环境=/home/li/桌面/safe_e2e_env，GPU固定为0。
-# 输入产物：USER_ENV_MODEL_DIR 必须已有 latent.pth、replay_buffer.pt、metadata.json。
+# 文件用途：正式训练 ego 强化学习策略，只执行 formal RL 阶段。
+# 核心原则：顶部 USER_* 是唯一用户配置区；未显式覆盖的参数继承 train_env_model.py。
 
-# ========================= ego正式强化学习配置：继承环境模型训练配置 =========================
-USER_ENV_MODEL_DIR = ENV_MODEL_DIR
-USER_CARLA_ROOT = ENV_MODEL_CARLA_ROOT
-USER_ROUNDABOUT_ROUTE = deepcopy(ENV_MODEL_ROUNDABOUT_ROUTE)
 
-USER_NUM_STEPS = ENV_MODEL_NUM_STEPS
-USER_INITIAL_COLLECTION_STEPS = ENV_MODEL_INITIAL_COLLECTION_STEPS
-USER_INITIAL_LEARNING_STEPS = ENV_MODEL_INITIAL_LEARNING_STEPS
-
-USER_SHOW_CARLA_WINDOW = ENV_MODEL_SHOW_CARLA_WINDOW
-USER_SHOW_PYGAME_WINDOW = ENV_MODEL_SHOW_PYGAME_WINDOW
-
-USER_NPC_VEHICLES = ENV_MODEL_NPC_VEHICLES
-USER_NPC_SPAWN_EXCLUSION_RADIUS = ENV_MODEL_NPC_SPAWN_EXCLUSION_RADIUS
-USER_NPC_RANDOMIZE_EACH_EPISODE = ENV_MODEL_NPC_RANDOMIZE_EACH_EPISODE
-USER_NPC_ROUNDABOUT_ANGLE_BINS = ENV_MODEL_NPC_ROUNDABOUT_ANGLE_BINS
-USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = (
-    ENV_MODEL_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M
-)
-USER_NPC_ROUNDABOUT_INNER_RADIUS_M = ENV_MODEL_NPC_ROUNDABOUT_INNER_RADIUS_M
-USER_NPC_ROUNDABOUT_OUTER_RADIUS_M = ENV_MODEL_NPC_ROUNDABOUT_OUTER_RADIUS_M
-USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = (
-    ENV_MODEL_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M
-)
-USER_NPC_MAP_ROUTE_RADIUS_M = ENV_MODEL_NPC_MAP_ROUTE_RADIUS_M
+def _make_user_algorithm_config():
+    # 从环境模型训练配置继承底座，再用顶部正式 RL 配置覆盖。
+    config = deepcopy(env_model_config.USER_ALGORITHM_CONFIG)
+    config.update(
+        {
+            "domain_name": USER_DOMAIN_NAME,
+            "task_name": USER_TASK_NAME,
+            "action_repeat": USER_ACTION_REPEAT,
+            "image_size": USER_IMAGE_SIZE,
+            "image_noise": USER_IMAGE_NOISE,
+            "seed": USER_SEED,
+            "num_sequences": USER_NUM_SEQUENCES,
+            "gamma_c": USER_GAMMA_C,
+            "buffer_size": USER_BUFFER_SIZE,
+            "feature_dim": USER_FEATURE_DIM,
+            "z1_dim": USER_Z1_DIM,
+            "z2_dim": USER_Z2_DIM,
+            "hidden_units": USER_HIDDEN_UNITS,
+            "batch_size_latent": USER_BATCH_SIZE_LATENT,
+            "batch_size_sac": USER_BATCH_SIZE_SAC,
+            "lr_sac": USER_LR_SAC,
+            "lr_latent": USER_LR_LATENT,
+            "start_alpha": USER_START_ALPHA,
+            "start_lagrange": USER_START_LAGRANGE,
+            "budget": USER_BUDGET,
+            "num_steps": USER_NUM_STEPS,
+            "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
+            "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
+            "collect_with_policy": False,
+            "eval_interval": USER_EVAL_INTERVAL,
+            "record_interval": USER_RECORD_INTERVAL,
+            "num_eval_episodes": USER_NUM_EVAL_EPISODES,
+            "grad_clip_norm": USER_GRAD_CLIP_NORM,
+            "tau": USER_TAU,
+            "train_steps_per_iter": USER_TRAIN_STEPS_PER_ITER,
+            "env_steps_per_train_step": USER_ENV_STEPS_PER_TRAIN_STEP,
+        }
+    )
+    return config
 
 
 def _make_user_environment_params():
-    return deepcopy(ENV_MODEL_ENVIRONMENT_PARAMS)
+    # 从环境模型训练环境继承底座，再用顶部 NPC 和 pygame 配置覆盖。
+    params = deepcopy(env_model_config.USER_ENVIRONMENT_PARAMS)
+    params["number_of_vehicles"] = USER_NPC_VEHICLES
+    params["npc_spawn_exclusion_radius"] = USER_NPC_SPAWN_EXCLUSION_RADIUS
+    params["tm_randomize_seed_per_reset"] = USER_NPC_RANDOMIZE_EACH_EPISODE
+    params["enable_display"] = USER_SHOW_PYGAME_WINDOW
+    return params
+
+
+def _make_user_cli_defaults():
+    # 从环境模型训练 CLI 继承底座，再用顶部正式 RL 配置覆盖。
+    defaults = deepcopy(env_model_config.USER_CLI_DEFAULTS)
+    defaults.update(
+        {
+            "domain_name": USER_DOMAIN_NAME,
+            "task_name": USER_TASK_NAME,
+            "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
+            "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
+            "num_steps": USER_NUM_STEPS,
+            "eval_interval": USER_EVAL_INTERVAL,
+            "record_interval": USER_RECORD_INTERVAL,
+            "num_eval_episodes": USER_NUM_EVAL_EPISODES,
+            "seed": USER_SEED,
+            "buffer_size": USER_BUFFER_SIZE,
+            "cpu_threads": None,
+            "cuda": True,
+            "play": False,
+            "play_episodes": 50,
+            "scenario": "roundabout",
+            "model_dir": None,
+            "output_root": USER_OUTPUT_ROOT,
+            "env_model_dir": USER_ENV_MODEL_DIR,
+            "run_name": USER_RUN_NAME,
+            "training_start_mode": "restart_from_collection",
+            "resume_training": None,
+            "checkpoint_interval": USER_CHECKPOINT_INTERVAL,
+            "checkpoint_keep": USER_CHECKPOINT_KEEP,
+            "export_tensorboard_images": USER_EXPORT_TENSORBOARD_IMAGES,
+            "tensorboard_image_format": USER_TENSORBOARD_IMAGE_FORMAT,
+            "tensorboard_image_dir_name": USER_TENSORBOARD_IMAGE_DIR_NAME,
+            "port": USER_ENVIRONMENT_PARAMS["port"],
+            "town": USER_ENVIRONMENT_PARAMS["town"],
+            "num_vehicles": USER_NPC_VEHICLES,
+            "npc_spawn_exclusion_radius": USER_NPC_SPAWN_EXCLUSION_RADIUS,
+            "carla_root": USER_CARLA_ROOT,
+            "auto_start_carla": True,
+            "keep_carla_alive": False,
+            "carla_start_timeout": 180,
+            "carla_quality_level": None,
+            "carla_sound": False,
+        }
+    )
+    # 内部窗口映射：用户只改顶部两个窗口按钮；OpenCV 播放窗口固定关闭。
+    defaults["carla_render_offscreen"] = not USER_SHOW_CARLA_WINDOW
+    defaults["show_all_visualization_pages"] = False
+    defaults["enable_display"] = USER_SHOW_PYGAME_WINDOW
+    defaults["show_opencv_display"] = False
+    return defaults
 
 
 def _configure_roundabout_npc_distribution():
+    # 把顶部 NPC 分布参数写入 CARLA 环境类。
     CarlaEnv.NPC_ROUNDABOUT_ANGLE_BINS = USER_NPC_ROUNDABOUT_ANGLE_BINS
     CarlaEnv.NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = (
         USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M
@@ -82,17 +286,12 @@ def _configure_roundabout_npc_distribution():
     CarlaEnv.NPC_MAP_ROUTE_RADIUS_M = USER_NPC_MAP_ROUTE_RADIUS_M
 
 
-# formal RL从环境模型阶段继承全部SLAC、SAC、安全critic和调度参数。
-USER_ALGORITHM_CONFIG = deepcopy(ENV_MODEL_ALGORITHM_CONFIG)
-
-# CARLA环境参数：直接继承train_env_model.py生成环境模型时使用的参数。
+USER_ALGORITHM_CONFIG = _make_user_algorithm_config()
 USER_ENVIRONMENT_PARAMS = _make_user_environment_params()
+USER_CLI_DEFAULTS = _make_user_cli_defaults()
 
-# CLI默认值：继承train_env_model.py，确保--num-vehicles、initial_*、CARLA、显示和路径一致。
-USER_CLI_DEFAULTS = deepcopy(ENV_MODEL_CLI_DEFAULTS)
-
-# 场景覆盖：继承环境模型训练阶段的环岛路线。
-USER_SCENARIO_OVERRIDES = deepcopy(ENV_MODEL_SCENARIO_OVERRIDES)
+# 正式 RL 路线必须继承环境模型训练路线，避免同一个 latent 模型被用于不同任务路线。
+USER_SCENARIO_OVERRIDES = deepcopy(env_model_config.USER_SCENARIO_OVERRIDES)
 
 
 def _environment_model_required_paths():
@@ -108,7 +307,7 @@ def _load_environment_model_metadata():
     missing = [path for path in required_paths if not os.path.exists(path)]
     if missing:
         raise RuntimeError(
-            "formal RL缺少环境模型产物，先运行train_env_model.py。missing="
+            "formal RL 缺少环境模型产物，先运行 train_env_model.py。missing="
             f"{missing}"
         )
     with open(required_paths[-1], encoding="utf-8") as f:
@@ -118,7 +317,7 @@ def _load_environment_model_metadata():
 def _environment_model_contract_path(metadata):
     source_log_dir = metadata.get("source_log_dir")
     if not source_log_dir:
-        raise RuntimeError("环境模型metadata缺少source_log_dir，无法校验训练契约。")
+        raise RuntimeError("环境模型 metadata 缺少 source_log_dir，无法校验训练契约。")
     if not os.path.isabs(source_log_dir):
         source_log_dir = os.path.join(PROJECT_ROOT, source_log_dir)
     return os.path.join(source_log_dir, "reward_cost_contract.json")
@@ -134,7 +333,7 @@ def _load_environment_model_contract(metadata):
     contract_hash = contract.get("sha256")
     if metadata_hash and contract_hash != metadata_hash:
         raise RuntimeError(
-            "环境模型metadata与reward_cost_contract hash不一致："
+            "环境模型 metadata 与 reward_cost_contract hash 不一致："
             f"{metadata_hash} != {contract_hash}"
         )
     return contract
@@ -160,7 +359,7 @@ def _validate_environment_model_ready():
             f"{latent_pretrain_step} < {USER_INITIAL_LEARNING_STEPS}"
         )
     if replay_samples <= 0:
-        raise RuntimeError("环境模型replay_buffer无有效样本。")
+        raise RuntimeError("环境模型 replay_buffer 无有效样本。")
     return metadata
 
 
