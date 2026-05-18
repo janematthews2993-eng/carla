@@ -1450,17 +1450,31 @@ class Trainer:
         final_train_step = self.num_steps // self.action_repeat
 
         if self.training_phase == "formal_rl":
-            collection_step, latent_pretrain_step = (
-                self._load_environment_model_for_formal_rl()
-            )
-            train_step = 0
-            t = 0
+            checkpoint_phase = str(checkpoint.get("phase", "")) if checkpoint else ""
+            resume_formal_rl = "formal" in checkpoint_phase or "rl" in checkpoint_phase
+            if resume_formal_rl:
+                collection_step, latent_pretrain_step, train_step = (
+                    self._initial_phase_steps(checkpoint, final_train_step)
+                )
+                t = int(checkpoint.get("episode_t", 0))
+                print(
+                    "# Resume formal ego RL checkpoint: "
+                    f"formal_rl_step={train_step} "
+                    f"formal_env_step={train_step * self.action_repeat}"
+                )
+            else:
+                collection_step, latent_pretrain_step = (
+                    self._load_environment_model_for_formal_rl()
+                )
+                train_step = 0
+                t = 0
             self._announce_formal_rl_environment_model()
-            print(
-                "# Formal ego RL starts from step 1; "
-                "environment collection steps are not counted. "
-                "formal_rl_step=0"
-            )
+            if train_step == 0:
+                print(
+                    "# Formal ego RL starts from step 1; "
+                    "environment collection steps are not counted. "
+                    "formal_rl_step=0"
+                )
             self._set_collection_mode(False)
             t = self._reset_training_episode()
             self._remember_progress(

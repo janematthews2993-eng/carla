@@ -14,7 +14,12 @@ USER_NPC_VEHICLES = 95
 USER_SHOW_CARLA_WINDOW = False
 
 # pygame 传感器窗口开关：True 打开 pygame 观测窗口；False 关闭 pygame 窗口。
-USER_SHOW_PYGAME_WINDOW = False
+USER_SHOW_PYGAME_WINDOW = True
+
+# 训练启动按钮：
+# 第一个选择 "restart_from_collection"：重新开始整个正式 RL 训练。
+# 第二个选择 "resume_latest_unfinished"：自动读取最近的未完成训练断点继续训练。
+USER_RL_TRAINING_START_BUTTON = "resume_latest_unfinished"
 
 # ========================= 用户配置区：环境模型契约参数 =========================
 # 环境模型采集步数：必须小于等于已训练环境模型 metadata.json 中的 collection_step。
@@ -26,13 +31,13 @@ USER_INITIAL_LEARNING_STEPS = 20000
 # CARLA 根目录：固定使用 CARLA 0.9.16。
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
-# 训练输出根目录：正式 RL 的日志、模型、断点会写入这里。
-USER_OUTPUT_ROOT = "training_runs"
+# 训练输出根目录：正式 RL 的全部日志、模型权重、快照和断点都会写入这里。
+USER_OUTPUT_ROOT = "/home/li/桌面/safe-e2e-driving-main/training_runs"
 
-# 训练运行名称：最终目录为 training_runs/roundabout/<名称>-restart-时间戳。
+# 训练运行名称：新训练目录为 training_runs/roundabout/<名称>-restart-时间戳。
 USER_RUN_NAME = "active"
 
-# 断点保存间隔：0 表示按阶段长度自动设置；正整数表示按环境步固定间隔保存。
+# 断点保存间隔：0 表示按 USER_NUM_STEPS 自动设置；正整数表示按环境步固定间隔保存。
 USER_CHECKPOINT_INTERVAL = 0
 
 # 每个阶段保留的断点数量：latest 断点始终保留。
@@ -165,6 +170,9 @@ from train_safe_common import cli
 
 
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+ROUNDABOUT_SCENARIO = "roundabout"
+RESTART_FROM_ENV_MODEL = "restart_from_collection"
+RESUME_LATEST_UNFINISHED = "resume_latest_unfinished"
 
 # 文件用途：正式训练 ego 强化学习策略，只执行 formal RL 阶段。
 # 核心原则：顶部 USER_* 是唯一用户配置区；未显式覆盖的参数继承 train_env_model.py。
@@ -221,9 +229,80 @@ def _make_user_environment_params():
     return params
 
 
+def _training_progress_env_step(progress):
+    if "formal_rl_env_step" in progress:
+        return int(progress["formal_rl_env_step"])
+    if "train_env_step" in progress:
+        return int(progress["train_env_step"])
+    return int(progress.get("train_step", 0)) * int(progress.get("action_repeat", 1))
+
+
+def _progress_is_unfinished(progress):
+    if not progress:
+        return True
+    return _training_progress_env_step(progress) < int(USER_NUM_STEPS)
+
+
+def _progress_is_formal_rl(progress):
+    return "formal" in str(progress.get("phase", "")) or "rl" in str(
+        progress.get("phase", "")
+    )
+
+
+def _run_name_matches_user_prefix(run_name):
+    return run_name == USER_RUN_NAME or run_name.startswith(f"{USER_RUN_NAME}-")
+
+
+def _latest_unfinished_run_name():
+    scenario_root = os.path.join(USER_OUTPUT_ROOT, ROUNDABOUT_SCENARIO)
+    if not os.path.isdir(scenario_root):
+        return None
+    candidates = []
+    for run_name in os.listdir(scenario_root):
+        if not _run_name_matches_user_prefix(run_name):
+            continue
+        run_dir = os.path.join(scenario_root, run_name)
+        progress_path = os.path.join(run_dir, "results", "progress.json")
+        checkpoint_path = os.path.join(run_dir, "checkpoints", "latest.pt")
+        if not os.path.isdir(run_dir) or not os.path.exists(checkpoint_path):
+            continue
+        try:
+            with open(progress_path, encoding="utf-8") as f:
+                progress = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            continue
+        if _progress_is_formal_rl(progress) and _progress_is_unfinished(progress):
+            candidates.append((os.path.getmtime(checkpoint_path), run_name))
+    if not candidates:
+        return None
+    candidates.sort(reverse=True)
+    return candidates[0][1]
+
+
+def _resolved_training_start_defaults():
+    if USER_RL_TRAINING_START_BUTTON == RESTART_FROM_ENV_MODEL:
+        return USER_RUN_NAME, "restart_from_collection", False
+    if USER_RL_TRAINING_START_BUTTON == RESUME_LATEST_UNFINISHED:
+        run_name = _latest_unfinished_run_name()
+        if run_name is not None:
+            return run_name, "resume_latest", True
+        return USER_RUN_NAME, "restart_from_collection", False
+    raise ValueError(
+        "USER_RL_TRAINING_START_BUTTON 只能是 "
+        f"{RESTART_FROM_ENV_MODEL!r} 或 {RESUME_LATEST_UNFINISHED!r}"
+    )
+
+
+def _resolved_checkpoint_interval():
+    if USER_CHECKPOINT_INTERVAL and USER_CHECKPOINT_INTERVAL > 0:
+        return int(USER_CHECKPOINT_INTERVAL)
+    return max(USER_ACTION_REPEAT, min(5000, max(1, USER_NUM_STEPS // 20)))
+
+
 def _make_user_cli_defaults():
     # 从环境模型训练 CLI 继承底座，再用顶部正式 RL 配置覆盖。
     defaults = deepcopy(env_model_config.USER_CLI_DEFAULTS)
+    run_name, training_start_mode, resume_training = _resolved_training_start_defaults()
     defaults.update(
         {
             "domain_name": USER_DOMAIN_NAME,
@@ -244,10 +323,10 @@ def _make_user_cli_defaults():
             "model_dir": None,
             "output_root": USER_OUTPUT_ROOT,
             "env_model_dir": USER_ENV_MODEL_DIR,
-            "run_name": USER_RUN_NAME,
-            "training_start_mode": "restart_from_collection",
-            "resume_training": None,
-            "checkpoint_interval": USER_CHECKPOINT_INTERVAL,
+            "run_name": run_name,
+            "training_start_mode": training_start_mode,
+            "resume_training": resume_training,
+            "checkpoint_interval": _resolved_checkpoint_interval(),
             "checkpoint_keep": USER_CHECKPOINT_KEEP,
             "export_tensorboard_images": USER_EXPORT_TENSORBOARD_IMAGES,
             "tensorboard_image_format": USER_TENSORBOARD_IMAGE_FORMAT,

@@ -551,7 +551,7 @@ def _make_training_context(args, env_params, config, scenario, log_dir):
 def _apply_training_start_mode(args):
     if args.play:
         return
-    if getattr(args, "training_phase", "full") in ("env_model", "formal_rl"):
+    if getattr(args, "training_phase", "full") == "env_model":
         args.training_start_mode = "restart_from_collection"
         args.resume_training = False
         return
