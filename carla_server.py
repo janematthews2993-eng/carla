@@ -50,6 +50,47 @@ def _kill_port_owners(*ports):
         )
 
 
+def _carla_root_process_ids(carla_root):
+    root = str(Path(carla_root).expanduser().resolve())
+    current_pid = os.getpid()
+    process_ids = []
+    for proc_dir in Path("/proc").iterdir():
+        if not proc_dir.name.isdigit():
+            continue
+        pid = int(proc_dir.name)
+        if pid == current_pid:
+            continue
+        try:
+            cmdline = (proc_dir / "cmdline").read_bytes().replace(b"\x00", b" ").decode(
+                "utf-8",
+                errors="replace",
+            )
+        except OSError:
+            continue
+        if root in cmdline and "CarlaUE4" in cmdline:
+            process_ids.append(pid)
+    return process_ids
+
+
+def _kill_carla_root_processes(carla_root, timeout=10):
+    process_ids = _carla_root_process_ids(carla_root)
+    for pid in process_ids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if not _carla_root_process_ids(carla_root):
+            return
+        time.sleep(0.5)
+    for pid in _carla_root_process_ids(carla_root):
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
 def _wait_ports_closed(host, ports, timeout=10):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -88,6 +129,7 @@ def _build_carla_launch_envs(carla_root):
         offscreen_env.setdefault("VK_ICD_FILENAMES", str(NVIDIA_VULKAN_ICD))
     offscreen_env.pop("DISPLAY", None)
     offscreen_env.pop("WAYLAND_DISPLAY", None)
+    offscreen_env["SDL_HINT_CUDA_DEVICE"] = "0"
     return base_env, gpu_env, offscreen_env
 
 
@@ -150,6 +192,15 @@ def _start_carla_launch_process(
         log_file.write(f"attempt: {attempt_index}/{total_attempts}\n".encode("utf-8"))
         log_file.write(f"command: {shlex.join(cmd)}\n".encode("utf-8"))
         log_file.write(f"cwd: {launch_context.carla_root}\n".encode("utf-8"))
+        log_file.write(
+            (
+                "env: "
+                f"DISPLAY={env.get('DISPLAY')} "
+                f"WAYLAND_DISPLAY={env.get('WAYLAND_DISPLAY')} "
+                f"SDL_VIDEODRIVER={env.get('SDL_VIDEODRIVER')} "
+                f"CUDA_VISIBLE_DEVICES={env.get('CUDA_VISIBLE_DEVICES')}\n"
+            ).encode("utf-8")
+        )
         return subprocess.Popen(
             cmd,
             cwd=str(launch_context.carla_root),
@@ -305,6 +356,7 @@ def start_carla_server(
     stream_port = port + 1
     secondary_port = port + 2
     if render_offscreen:
+        _kill_carla_root_processes(carla_root)
         if any(_port_is_open(host, used_port) for used_port in (port, stream_port, secondary_port)):
             _kill_port_owners(port, stream_port, secondary_port)
             _wait_ports_closed(host, (port, stream_port, secondary_port))
