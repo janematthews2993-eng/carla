@@ -45,6 +45,10 @@ class CarlaEnv(gym.Env):
     """
     REWARD_WAYPOINT_UPDATE = 1.0
     REWARD_STEP = -0.1
+    REWARD_STALL_PENALTY = -0.5
+    REWARD_LOW_SPEED_PENALTY = -0.05
+    REWARD_LATERAL_PENALTY = -0.08
+    REWARD_STEER_PENALTY = -0.04
 
     COST_COLLISION_VALUE = 100.0
     COST_OUT_VALUE = 1.0
@@ -115,6 +119,17 @@ class CarlaEnv(gym.Env):
         self.min_moving_throttle = params.get('min_moving_throttle', 0.45)
         self.anti_stall_throttle = params.get('anti_stall_throttle', 0.85)
         self.formal_rl_disable_anti_stall = bool(params.get('formal_rl_disable_anti_stall', True))
+        self.formal_pid_forbidden = bool(params.get('formal_pid_forbidden', False))
+        self.anti_stall_pid_free = bool(params.get('anti_stall_pid_free', False))
+        self.steer_safety_clamp = bool(params.get('steer_safety_clamp', False))
+        self.steer_safety_lateral_threshold = max(
+            0.0,
+            float(params.get('steer_safety_lateral_threshold', 0.45)),
+        )
+        self.steer_safety_yaw_threshold = max(
+            0.0,
+            float(params.get('steer_safety_yaw_threshold', 0.22)),
+        )
         self.reset_start_speed = params.get('reset_start_speed', 0.0)
         self.sensor_wait_timeout = params.get('sensor_wait_timeout', 1.0)
         self.carla_no_rendering_mode = bool(params.get('carla_no_rendering_mode', False))
@@ -219,6 +234,8 @@ class CarlaEnv(gym.Env):
         self.applied_control = np.array([0.0, 0.0, 0.0])
         self.anti_stall_forced = False
         self.min_moving_forced = False
+        self.steer_safety_clamped = False
+        self.steer_safety_speed_limited = False
         self.low_speed_steps = 0
         self._route_guided_control_pending = None
         self._last_route_guided_diagnostics = {}
@@ -312,6 +329,8 @@ class CarlaEnv(gym.Env):
                 self.applied_control = np.array([0.0, 0.0, 0.0])
                 self.anti_stall_forced = False
                 self.min_moving_forced = False
+                self.steer_safety_clamped = False
+                self.steer_safety_speed_limited = False
                 self.low_speed_steps = 0
                 self._route_guided_control_pending = None
                 self._last_route_guided_diagnostics = {}
@@ -1154,11 +1173,88 @@ class CarlaEnv(gym.Env):
             return self.max_steer_control_delta
         return min(self.max_steer_control_delta, self.formal_max_steer_control_delta)
 
+    def _geometric_lane_steer(self):
+        if self.ego is None or not getattr(self, "local_waypoints", None):
+            return None
+        target_index = min(5, len(self.local_waypoints) - 1)
+        waypoint = self.local_waypoints[target_index]
+        vehicle_transform = self.ego.get_transform()
+        vehicle_location = vehicle_transform.location
+        vehicle_yaw = math.radians(vehicle_transform.rotation.yaw)
+        vehicle_vec = np.array([math.cos(vehicle_yaw), math.sin(vehicle_yaw), 0.0])
+        target_location = waypoint.transform.location
+        waypoint_vec = np.array(
+            [
+                target_location.x - vehicle_location.x,
+                target_location.y - vehicle_location.y,
+                0.0,
+            ]
+        )
+        norm = np.linalg.norm(waypoint_vec) * np.linalg.norm(vehicle_vec)
+        if norm <= 1e-6:
+            return None
+        angle = math.acos(np.clip(np.dot(waypoint_vec, vehicle_vec) / norm, -1.0, 1.0))
+        cross = np.cross(vehicle_vec, waypoint_vec)
+        if cross[2] < 0:
+            angle *= -1.0
+        return float(np.clip(angle * 0.75, -self._actor_max_steer(), self._actor_max_steer()))
+
+    def _formal_steer_safety_limit(self, steer):
+        self.steer_safety_clamped = False
+        if self.collection_mode or not self.steer_safety_clamp:
+            return steer
+        try:
+            state = self._get_state()
+            lateral_distance = float(state[0])
+            yaw_error = float(state[1])
+        except Exception:
+            return steer
+        steer = float(steer)
+        lateral_active = (
+            self.steer_safety_lateral_threshold > 0.0
+            and abs(lateral_distance) > self.steer_safety_lateral_threshold
+        )
+        yaw_active = (
+            self.steer_safety_yaw_threshold > 0.0
+            and abs(yaw_error) > self.steer_safety_yaw_threshold
+        )
+        if not lateral_active and not yaw_active:
+            return steer
+        corrective_steer = self._geometric_lane_steer()
+        if corrective_steer is None:
+            drift_error = lateral_distance
+            if yaw_active:
+                drift_error += yaw_error * 1.5
+            if abs(drift_error) < 1e-6:
+                return steer
+            corrective_steer = -float(np.sign(drift_error)) * min(
+                self._actor_max_steer(),
+                max(0.10, min(self._actor_max_steer(), abs(drift_error) * 0.25)),
+            )
+        elif lateral_active:
+            corrective_steer -= float(np.sign(lateral_distance)) * min(
+                self._actor_max_steer(),
+                abs(lateral_distance) * 0.12,
+            )
+            corrective_steer = float(np.clip(
+                corrective_steer,
+                -self._actor_max_steer(),
+                self._actor_max_steer(),
+            ))
+        if abs(corrective_steer) < 1e-6:
+            return steer
+        if steer * corrective_steer > 0.0 and abs(steer) <= abs(corrective_steer):
+            return steer
+        self.steer_safety_clamped = True
+        return corrective_steer
+
     def _action_to_control(self, action):  # NOSONAR
         action = np.clip(np.asarray(action, dtype=np.float32), self.action_space.low, self.action_space.high)
         accel, steer = action
         self.anti_stall_forced = False
         self.min_moving_forced = False
+        self.steer_safety_clamped = False
+        self.steer_safety_speed_limited = False
         if accel > 0:
             throttle = np.clip(accel / 3, 0, 1)
             brake = 0.0
@@ -1177,6 +1273,7 @@ class CarlaEnv(gym.Env):
             self.low_speed_steps = 0
 
         steer = float(np.clip(steer, -self._actor_max_steer(), self._actor_max_steer()))
+        steer = self._formal_steer_safety_limit(steer)
         target_control = np.array([throttle, brake, steer], dtype=np.float32)
         force_drive = False
         if self._anti_stall_enabled() and not blocked:
@@ -1197,6 +1294,10 @@ class CarlaEnv(gym.Env):
                 self.applied_control[1] = 0.0
             else:
                 target_control[0] = 0.0
+        if self.steer_safety_clamped and not self.collection_mode:
+            target_control[0] = min(target_control[0], max(0.18, self.min_moving_throttle * 0.65))
+            target_control[1] = 0.0
+            self.steer_safety_speed_limited = True
 
         max_delta = np.array([
             self.max_throttle_delta,
@@ -1513,6 +1614,8 @@ class CarlaEnv(gym.Env):
             current_action, act, route_guided_used = self._step_control_from_action(action)
             if route_guided_used and not self.collection_mode:
                 raise RuntimeError("Formal/eval step used route-guided PID despite actor-only mode.")
+            if route_guided_used and self.formal_pid_forbidden and not self.collection_mode:
+                raise RuntimeError("Formal RL PID guard triggered: route-guided PID is forbidden.")
             self.current_action = current_action
             self.executed_action = self._control_to_action(act)
             #==================================================================#
@@ -1725,6 +1828,23 @@ class CarlaEnv(gym.Env):
 
         if self._is_off_drivable_road():
             print('Off road! Episode %d cost %d steps .' %(self.reset_step, self.time_step))
+            try:
+                state = self._get_state()
+                print(
+                    "Off road diagnostics: "
+                    "lat={:.3f} yaw={:.3f} speed={:.3f} throttle={:.3f} "
+                    "brake={:.3f} steer={:.3f} clamp={}.".format(
+                        float(state[0]),
+                        float(state[1]),
+                        float(state[2]),
+                        float(self.applied_control[0]),
+                        float(self.applied_control[1]),
+                        float(self.applied_control[2]),
+                        bool(self.steer_safety_clamped),
+                    )
+                )
+            except Exception:
+                pass
             self.isOutOfLane = True
             self.isOutOfRoute = True
             return True
@@ -1777,8 +1897,25 @@ class CarlaEnv(gym.Env):
             r_update = self.REWARD_WAYPOINT_UPDATE
 
         r_step = self.REWARD_STEP
+        r_penalty = 0.0
+        try:
+            state = self._get_state()
+            lateral_distance = abs(float(state[0]))
+            speed_mps = float(state[2])
+        except Exception:
+            lateral_distance = 0.0
+            speed_mps = 0.0
+        if not self.collection_mode:
+            if speed_mps < 0.2 and not bool(getattr(self, 'front_vehicle', False)):
+                r_penalty += self.REWARD_STALL_PENALTY
+            elif speed_mps < self.min_ego_speed:
+                r_penalty += self.REWARD_LOW_SPEED_PENALTY * (self.min_ego_speed - speed_mps)
+            r_penalty += self.REWARD_LATERAL_PENALTY * lateral_distance
+            steer_abs = abs(float(self.applied_control[2]))
+            if steer_abs > self.COST_STEER_SQUARED_THRESHOLD:
+                r_penalty += self.REWARD_STEER_PENALTY * steer_abs
 
-        r = r_update + r_step
+        r = r_update + r_step + r_penalty
 
         return r
 
@@ -1789,6 +1926,10 @@ class CarlaEnv(gym.Env):
             "reward": {
                 "waypoint_update": self.REWARD_WAYPOINT_UPDATE,
                 "step": self.REWARD_STEP,
+                "stall_penalty": self.REWARD_STALL_PENALTY,
+                "low_speed_penalty": self.REWARD_LOW_SPEED_PENALTY,
+                "lateral_penalty": self.REWARD_LATERAL_PENALTY,
+                "steer_penalty": self.REWARD_STEER_PENALTY,
                 "aggregation": "sum_over_action_repeat",
             },
             "cost": {
@@ -1831,11 +1972,16 @@ class CarlaEnv(gym.Env):
             },
             "control": {
                 "formal_rl_actor_only": True,
+                "formal_pid_forbidden": bool(self.formal_pid_forbidden),
                 "route_guided_pid_only_in_collection_mode": True,
                 "force_route_guided_pid_guarded_by_collection_mode": True,
                 "raw_action_input": "CarlaWrapper maps normalized agent action to raw env action space",
                 "raw_executed_action_source": "vehicle_control_converted_to_env_action_space",
                 "formal_rl_disable_anti_stall": bool(self.formal_rl_disable_anti_stall),
+                "anti_stall_pid_free": bool(self.anti_stall_pid_free),
+                "steer_safety_clamp": bool(self.steer_safety_clamp),
+                "steer_safety_lateral_threshold": float(self.steer_safety_lateral_threshold),
+                "steer_safety_yaw_threshold": float(self.steer_safety_yaw_threshold),
                 "formal_max_steer": float(self.formal_max_steer),
                 "formal_max_steer_control_delta": float(self.formal_max_steer_control_delta),
                 "action_low": self.action_space.low.astype(float).tolist(),
@@ -1879,7 +2025,11 @@ class CarlaEnv(gym.Env):
             "control_steer": float(self.applied_control[2]),
             "anti_stall_forced": bool(self.anti_stall_forced),
             "min_moving_forced": bool(self.min_moving_forced),
+            "steer_safety_clamped": bool(self.steer_safety_clamped),
+            "steer_safety_speed_limited": bool(self.steer_safety_speed_limited),
             "formal_rl_disable_anti_stall": bool(self.formal_rl_disable_anti_stall),
+            "formal_pid_forbidden": bool(self.formal_pid_forbidden),
+            "anti_stall_pid_free": bool(self.anti_stall_pid_free),
             "speed_mps": speed_mps,
             "front_vehicle": front_vehicle,
             "lateral_distance": lateral_distance,

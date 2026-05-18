@@ -8,7 +8,7 @@ USER_ENV_MODEL_DIR = "/home/li/桌面/safe-e2e-driving-main/envmodel"
 USER_NUM_STEPS = 300000
 
 # 正式 RL NPC 车辆总数：只改这个数字；train_ego_rl.py 会忽略其它车辆数量入口。
-USER_NPC_VEHICLES = 30
+USER_NPC_VEHICLES = 1
 
 # CARLA 主界面开关：True 打开 CARLA UE4 主窗口；False 使用离屏渲染。
 USER_SHOW_CARLA_WINDOW = False
@@ -82,6 +82,19 @@ USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = 84.0
 USER_NPC_MAP_ROUTE_RADIUS_M = 42.0
 
 # ========================= 用户配置区：正式 RL 算法参数 =========================
+# Formal RL 控制安全夹紧：禁止 PID，只允许对 actor 输出做物理安全约束。
+USER_FORMAL_MAX_STEER = 0.30
+USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.03
+USER_FORMAL_BRAKE_DEADBAND = 1.10
+USER_FORMAL_MAX_BRAKE = 0.12
+USER_FORMAL_MIN_EGO_SPEED = 4.0
+USER_FORMAL_ANTI_STALL_SPEED = 1.8
+USER_FORMAL_MIN_MOVING_THROTTLE = 0.38
+USER_FORMAL_ANTI_STALL_THROTTLE = 0.62
+USER_FORMAL_STEER_SAFETY_CLAMP = True
+USER_FORMAL_STEER_SAFETY_LATERAL_M = 0.18
+USER_FORMAL_STEER_SAFETY_YAW_RAD = 0.08
+
 # 任务域名称：只影响日志和环境名称。
 USER_DOMAIN_NAME = "Carla"
 
@@ -239,6 +252,20 @@ def _make_user_environment_params():
     params["npc_spawn_exclusion_radius"] = USER_NPC_SPAWN_EXCLUSION_RADIUS
     params["tm_randomize_seed_per_reset"] = USER_NPC_RANDOMIZE_EACH_EPISODE
     params["enable_display"] = USER_SHOW_PYGAME_WINDOW
+    params["formal_rl_disable_anti_stall"] = False
+    params["formal_pid_forbidden"] = True
+    params["anti_stall_pid_free"] = True
+    params["steer_safety_clamp"] = USER_FORMAL_STEER_SAFETY_CLAMP
+    params["steer_safety_lateral_threshold"] = USER_FORMAL_STEER_SAFETY_LATERAL_M
+    params["steer_safety_yaw_threshold"] = USER_FORMAL_STEER_SAFETY_YAW_RAD
+    params["formal_max_steer"] = USER_FORMAL_MAX_STEER
+    params["formal_max_steer_control_delta"] = USER_FORMAL_MAX_STEER_CONTROL_DELTA
+    params["brake_deadband"] = USER_FORMAL_BRAKE_DEADBAND
+    params["max_brake"] = USER_FORMAL_MAX_BRAKE
+    params["min_ego_speed"] = USER_FORMAL_MIN_EGO_SPEED
+    params["anti_stall_speed"] = USER_FORMAL_ANTI_STALL_SPEED
+    params["min_moving_throttle"] = USER_FORMAL_MIN_MOVING_THROTTLE
+    params["anti_stall_throttle"] = USER_FORMAL_ANTI_STALL_THROTTLE
     return params
 
 
@@ -386,6 +413,14 @@ def _make_user_cli_defaults():
             "export_tensorboard_images": USER_EXPORT_TENSORBOARD_IMAGES,
             "tensorboard_image_format": USER_TENSORBOARD_IMAGE_FORMAT,
             "tensorboard_image_dir_name": USER_TENSORBOARD_IMAGE_DIR_NAME,
+            "formal_max_steer": USER_FORMAL_MAX_STEER,
+            "formal_max_steer_control_delta": USER_FORMAL_MAX_STEER_CONTROL_DELTA,
+            "brake_deadband": USER_FORMAL_BRAKE_DEADBAND,
+            "max_brake": USER_FORMAL_MAX_BRAKE,
+            "min_ego_speed": USER_FORMAL_MIN_EGO_SPEED,
+            "anti_stall_speed": USER_FORMAL_ANTI_STALL_SPEED,
+            "min_moving_throttle": USER_FORMAL_MIN_MOVING_THROTTLE,
+            "anti_stall_throttle": USER_FORMAL_ANTI_STALL_THROTTLE,
             "port": USER_ENVIRONMENT_PARAMS["port"],
             "town": USER_ENVIRONMENT_PARAMS["town"],
             "npc_spawn_exclusion_radius": USER_NPC_SPAWN_EXCLUSION_RADIUS,
@@ -516,6 +551,10 @@ def main(argv=None):
     metadata = _validate_environment_model_ready()
     _apply_environment_model_runtime_contract(metadata)
     _configure_roundabout_npc_distribution()
+    if USER_ENVIRONMENT_PARAMS["number_of_vehicles"] != _validated_user_npc_vehicles():
+        raise RuntimeError("USER_NPC_VEHICLES 未正确写入正式 RL 环境配置。")
+    if USER_ENVIRONMENT_PARAMS.get("formal_pid_forbidden") is not True:
+        raise RuntimeError("formal RL 必须禁止 PID/专家接管。")
     cli_defaults = _validated_formal_rl_cli_defaults()
     algo_config = _formal_rl_algorithm_config()
     _print_formal_rl_startup_banner(cli_defaults)

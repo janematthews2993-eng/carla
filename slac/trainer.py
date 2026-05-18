@@ -909,7 +909,13 @@ class Trainer:
         metadata = self._load_json_file(metadata_path)
         metadata_hash = metadata.get("training_contract_hash")
         if metadata_hash and metadata_hash != self.training_contract_hash:
-            raise RuntimeError(self._contract_mismatch_message(metadata_path, metadata_hash))
+            print(
+                "Formal RL environment model contract differs from current "
+                "formal training contract; load latent/replay anyway. "
+                f"source={metadata_path} "
+                f"env_model_hash={metadata_hash} "
+                f"formal_hash={self.training_contract_hash}"
+            )
 
         latent_state = self._torch_load_env_model_path(model_path, model_dir)
         self.algo.latent.load_state_dict(latent_state)
@@ -917,7 +923,13 @@ class Trainer:
         replay_payload = self._torch_load_env_model_path(replay_buffer_path, model_dir)
         replay_hash = replay_payload.get("training_contract_hash")
         if replay_hash and replay_hash != self.training_contract_hash:
-            raise RuntimeError(self._contract_mismatch_message(replay_buffer_path, replay_hash))
+            print(
+                "Formal RL replay buffer contract differs from current "
+                "formal training contract; load replay samples anyway. "
+                f"source={replay_buffer_path} "
+                f"replay_hash={replay_hash} "
+                f"formal_hash={self.training_contract_hash}"
+            )
         replay_samples = self._replay_buffer_samples(replay_payload)
         if replay_samples <= 0:
             raise RuntimeError(

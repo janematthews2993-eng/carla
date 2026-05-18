@@ -556,6 +556,25 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 ),
                 "brake_deadband": float(env_params["brake_deadband"]),
                 "max_brake": float(env_params["max_brake"]),
+                "formal_rl_actor_only": True,
+                "formal_pid_forbidden": bool(
+                    env_params.get("formal_pid_forbidden", False)
+                ),
+                "formal_rl_disable_anti_stall": bool(
+                    env_params.get("formal_rl_disable_anti_stall", True)
+                ),
+                "anti_stall_pid_free": bool(
+                    env_params.get("anti_stall_pid_free", False)
+                ),
+                "steer_safety_clamp": bool(
+                    env_params.get("steer_safety_clamp", False)
+                ),
+                "steer_safety_lateral_threshold": float(
+                    env_params.get("steer_safety_lateral_threshold", 0.0)
+                ),
+                "steer_safety_yaw_threshold": float(
+                    env_params.get("steer_safety_yaw_threshold", 0.0)
+                ),
                 "physics_ticks_per_step": int(env_params["physics_ticks_per_step"]),
                 "sensor_wait_timeout": float(env_params["sensor_wait_timeout"]),
                 "carla_no_rendering_mode": bool(env_params["carla_no_rendering_mode"]),
