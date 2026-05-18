@@ -57,10 +57,12 @@ class CarlaEnv(gym.Env):
 
     DESTINATION_SUCCESS_DISTANCE_M = 5.0
     NPC_ROUTE_SPAWN_SPACING_M = 6.0
-    NPC_ROUNDABOUT_INNER_RADIUS_M = 18.0
-    NPC_ROUNDABOUT_OUTER_RADIUS_M = 90.0
+    NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = 2.0
+    NPC_ROUNDABOUT_INNER_RADIUS_M = 20.0
+    NPC_ROUNDABOUT_OUTER_RADIUS_M = 55.0
+    NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = 65.0
     NPC_ROUNDABOUT_ANGLE_BINS = 16
-    NPC_MAP_ROUTE_RADIUS_M = 45.0
+    NPC_MAP_ROUTE_RADIUS_M = 25.0
 
     def __init__(self, params):
         super().__init__()
@@ -348,26 +350,28 @@ class CarlaEnv(gym.Env):
                     spawn_point.location
                     for spawn_point in route_vehicle_spawn_candidates
                 ]
-                nearby_vehicle_spawn_candidates = []
-                distant_vehicle_spawn_candidates = []
+                supplemental_map_spawn_candidates = []
                 for spawn_point in self.vehicle_spawn_points:
                     distance_from_ego_start = spawn_point.location.distance(
                         self.start_transform.location)
                     if distance_from_ego_start < self.npc_spawn_exclusion_radius:
                         continue
+                    is_roundabout_supplement = (
+                        self._is_roundabout_supplemental_location(
+                            spawn_point.location,
+                            roundabout_spawn_center)
+                    )
+                    is_near_route = self._is_near_any_location(
+                        spawn_point.location,
+                        route_candidate_locations,
+                        self.NPC_MAP_ROUTE_RADIUS_M)
                     if (
-                            distance_from_ego_start < 100
-                            or self._is_near_any_location(
-                                spawn_point.location,
-                                route_candidate_locations,
-                                self.NPC_MAP_ROUTE_RADIUS_M)):
-                        nearby_vehicle_spawn_candidates.append(spawn_point)
-                    else:
-                        distant_vehicle_spawn_candidates.append(spawn_point)
+                            is_roundabout_supplement
+                            and (distance_from_ego_start < 100 or is_near_route)):
+                        supplemental_map_spawn_candidates.append(spawn_point)
 
                 random.shuffle(route_vehicle_spawn_candidates)
-                random.shuffle(nearby_vehicle_spawn_candidates)
-                random.shuffle(distant_vehicle_spawn_candidates)
+                random.shuffle(supplemental_map_spawn_candidates)
                 roundabout_vehicle_spawn_candidates = self._dedupe_spawn_candidates(
                     roundabout_vehicle_spawn_candidates)
                 roundabout_vehicle_spawn_candidates = (
@@ -376,9 +380,14 @@ class CarlaEnv(gym.Env):
                         roundabout_spawn_center)
                 )
                 supplemental_vehicle_spawn_candidates = self._dedupe_spawn_candidates(
-                    route_vehicle_spawn_candidates
-                    + nearby_vehicle_spawn_candidates
-                    + distant_vehicle_spawn_candidates)
+                    [
+                        spawn_point
+                        for spawn_point in route_vehicle_spawn_candidates
+                        if self._is_roundabout_supplemental_location(
+                            spawn_point.location,
+                            roundabout_spawn_center)
+                    ]
+                    + supplemental_map_spawn_candidates)
                 supplemental_vehicle_spawn_candidates = (
                     self._remove_existing_spawn_candidates(
                         supplemental_vehicle_spawn_candidates,
@@ -392,12 +401,18 @@ class CarlaEnv(gym.Env):
                     + supplemental_vehicle_spawn_candidates
                 )
                 spawned_npc_vehicles = 0
+                spawned_sector_counts = [0] * self.NPC_ROUNDABOUT_ANGLE_BINS
                 for spawn_point in vehicle_spawn_candidates:
                     if spawned_npc_vehicles >= requested_npc_vehicles:
                         break
                     if self._try_spawn_random_vehicle_at(
                             spawn_point, number_of_wheels=[4]):
                         spawned_npc_vehicles += 1
+                        if roundabout_spawn_center is not None:
+                            sector = self._angle_bucket(
+                                spawn_point.location,
+                                roundabout_spawn_center)
+                            spawned_sector_counts[sector] += 1
                 if spawned_npc_vehicles < requested_npc_vehicles:
                     print(
                         "NPC vehicle spawn warning: requested={}, spawned={}, "
@@ -409,13 +424,13 @@ class CarlaEnv(gym.Env):
                 print(
                     "NPC vehicles spawned: requested={}, spawned={}, "
                     "roundabout_candidates={}, route_candidates={}, "
-                    "map_candidates={}.".format(
+                    "map_candidates={}, sector_counts={}.".format(
                         requested_npc_vehicles,
                         spawned_npc_vehicles,
                         len(roundabout_vehicle_spawn_candidates),
                         len(route_vehicle_spawn_candidates),
-                        len(nearby_vehicle_spawn_candidates)
-                        + len(distant_vehicle_spawn_candidates),
+                        len(supplemental_map_spawn_candidates),
+                        spawned_sector_counts,
                     ))
 
                 # Spawn pedestrians
@@ -716,6 +731,26 @@ class CarlaEnv(gym.Env):
             self.NPC_ROUNDABOUT_ANGLE_BINS
         )
 
+    def _roundabout_spawn_spacing(self):
+        requested_npc_vehicles = max(1, int(self.number_of_vehicles))
+        if requested_npc_vehicles >= 90:
+            return self.NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M
+        if requested_npc_vehicles >= 60:
+            return 3.0
+        if requested_npc_vehicles >= 40:
+            return 4.0
+        return self.NPC_ROUTE_SPAWN_SPACING_M
+
+    def _is_roundabout_supplemental_location(self, location, center):
+        if center is None:
+            return False
+        distance_from_center = self._distance_xy(location, center)
+        return (
+            self.NPC_ROUNDABOUT_INNER_RADIUS_M
+            <= distance_from_center
+            <= self.NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M
+        )
+
     def _roundabout_center_score(self, center, waypoints):
         bins = set()
         count = 0
@@ -743,7 +778,7 @@ class CarlaEnv(gym.Env):
                 0.0,
                 (center_dx * start_heading_x + center_dy * start_heading_y)
                 / center_distance)
-        return len(bins), heading_alignment, count
+        return heading_alignment, len(bins), count
 
     def _infer_roundabout_spawn_center(self, waypoints):
         start_location = self.start_transform.location
@@ -828,9 +863,9 @@ class CarlaEnv(gym.Env):
                 self._location_copy(self._roundabout_spawn_center_cache),
             )
 
+        spawn_spacing = self._roundabout_spawn_spacing()
         try:
-            waypoints = self.map.generate_waypoints(
-                self.NPC_ROUTE_SPAWN_SPACING_M)
+            waypoints = self.map.generate_waypoints(spawn_spacing)
         except Exception as exc:
             print("NPC roundabout spawn warning: {}.".format(exc))
             return [], None
@@ -940,6 +975,7 @@ class CarlaEnv(gym.Env):
             return []
 
         candidates = []
+        spawn_spacing = self._roundabout_spawn_spacing()
         last_location_by_lane = {}
         for waypoint, _ in route:
             for candidate in self._route_vehicle_spawn_waypoints(waypoint):
@@ -957,7 +993,7 @@ class CarlaEnv(gym.Env):
                 if (
                         last_location is not None
                         and last_location.distance(location)
-                        < self.NPC_ROUTE_SPAWN_SPACING_M):
+                        < spawn_spacing):
                     continue
                 candidates.append(
                     self._copy_spawn_transform(candidate.transform, z_offset=0.35)
