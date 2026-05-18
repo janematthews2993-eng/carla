@@ -318,10 +318,14 @@ def _scenario_names(args):
 
 def _make_env_params(args, scenario):
     env_params = dict(params)
+    env_params.update(getattr(args, "env_param_overrides", {}) or {})
+    scenario_config = dict(SCENARIOS[scenario])
+    scenario_overrides = getattr(args, "scenario_overrides", {}) or {}
+    scenario_config.update(scenario_overrides.get(scenario, {}))
     env_params.update(
         {
-            "start": SCENARIOS[scenario]["start"],
-            "destination": SCENARIOS[scenario]["destination"],
+            "start": list(scenario_config["start"]),
+            "destination": list(scenario_config["destination"]),
         }
     )
     env_params["port"] = args.port
@@ -383,6 +387,7 @@ def _make_env_params(args, scenario):
 
 def _make_config(args):
     config = get_default_config()
+    config.update(getattr(args, "algo_config_overrides", {}) or {})
     config["domain_name"] = args.domain_name
     config["task_name"] = args.task_name
     config["initial_collection_steps"] = args.initial_collection_steps
@@ -793,7 +798,7 @@ def main(args):
             _run_scenario(args, scenario, device)
 
 
-def build_parser():
+def build_parser(default_overrides=None):
     default_config = get_default_config()
     parser = argparse.ArgumentParser()
     parser.add_argument(
@@ -1289,14 +1294,26 @@ def build_parser():
     parser.add_argument(
         "--carla-res-y", type=int, default=576, help="Visible CARLA window height"
     )
+    if default_overrides:
+        parser.set_defaults(**default_overrides)
     return parser
 
 
-def cli(argv=None, training_phase="full"):
-    parser = build_parser()
+def cli(
+    argv=None,
+    training_phase="full",
+    default_overrides=None,
+    scenario_overrides=None,
+    env_param_overrides=None,
+    algo_config_overrides=None,
+):
+    parser = build_parser(default_overrides=default_overrides)
     args = parser.parse_args(argv)
     args.training_phase = training_phase
     args.env_model_source_dir = args.env_model_dir
+    args.scenario_overrides = scenario_overrides or {}
+    args.env_param_overrides = env_param_overrides or {}
+    args.algo_config_overrides = algo_config_overrides or {}
     main(args)
 
 
