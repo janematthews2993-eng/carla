@@ -13,7 +13,16 @@ import cv2
 gym.logger.set_level(40)
 
 class CarlaWrapper(gym.Wrapper):
-    def __init__(self, env, action_repeat=4, image_size=64):
+    REPLAY_ACTION_LAST = "normalized_executed_action"
+    REPLAY_ACTION_MEAN = "normalized_mean_executed_action_over_action_repeat"
+
+    def __init__(
+        self,
+        env,
+        action_repeat=4,
+        image_size=64,
+        replay_action_source=REPLAY_ACTION_MEAN,
+    ):
         super().__init__(env)
         self.env = env
         self.low = self.action_space.low
@@ -21,6 +30,9 @@ class CarlaWrapper(gym.Wrapper):
         self.action_space = Box(shape=self.env.action_space.shape, low=-1.0, high=1.0,dtype=np.float32)
         self.action_repeat = action_repeat
         self.image_size = image_size
+        if replay_action_source not in (self.REPLAY_ACTION_LAST, self.REPLAY_ACTION_MEAN):
+            raise ValueError(f"Unknown replay_action_source: {replay_action_source}")
+        self.replay_action_source = replay_action_source
         self.observation_space = Box(shape=(3, image_size, image_size), low=0, high=255,dtype=np.uint8)
         self._max_episode_steps = self._resolve_max_episode_steps()
 
@@ -95,7 +107,7 @@ class CarlaWrapper(gym.Wrapper):
                 "high": self.action_space.high.astype(float).tolist(),
                 "raw_low": self.low.astype(float).tolist(),
                 "raw_high": self.high.astype(float).tolist(),
-                "replay_action_source": "normalized_mean_executed_action_over_action_repeat",
+                "replay_action_source": self.replay_action_source,
             },
             "reward_aggregation": "sum",
             "cost_aggregation": "sum",
@@ -127,7 +139,10 @@ class CarlaWrapper(gym.Wrapper):
             for key, value in info.items():
                 if key == "cost" or key.startswith("cost_"):
                     cost_totals[key] = cost_totals.get(key, 0.0) + float(value)
-            if "executed_action" in info:
+            if (
+                self.replay_action_source == self.REPLAY_ACTION_MEAN
+                and "executed_action" in info
+            ):
                 executed_actions.append(np.asarray(info["executed_action"], dtype=np.float32))
             route_guided_used = route_guided_used or bool(info.get("route_guided_used", False))
             actor_used = actor_used or bool(info.get("actor_used", False))
@@ -180,7 +195,11 @@ def make_carla(env_name, params, action_repeat=4, image_size=64, seed =0):
     env =CarlaWrapper(
         gym.make('carla-bev', params=params),
         action_repeat=action_repeat,
-        image_size=image_size)
+        image_size=image_size,
+        replay_action_source=params.get(
+            "replay_action_source",
+            CarlaWrapper.REPLAY_ACTION_MEAN,
+        ))
     setattr(env, 'action_repeat', action_repeat)
     setattr(env, 'seed', seed)
     setattr(env, '_max_episode_steps', env._max_episode_steps)
