@@ -15,7 +15,11 @@ USER_SHOW_CARLA_WINDOW = False
 # 是否打开pygame传感器窗口：True显示训练观测窗口；False关闭额外pygame窗口。
 USER_SHOW_PYGAME_WINDOW = True
 
-USER_NPC_VEHICLES = 20  # NPC车辆数量：只改这个数字即可配置环岛周围车辆数量。
+USER_NPC_VEHICLES = 100  # NPC车辆数量：只改这个数字即可配置环岛周围车辆数量。
+# NPC生成排除半径：只保护ego出生点近距离区域，避免大半径把环岛一整块区域排除掉。
+USER_NPC_SPAWN_EXCLUSION_RADIUS = 8.0
+# NPC每回合随机化：让Traffic Manager每回合使用不同随机种子，NPC路径和起始位置更分散。
+USER_NPC_RANDOMIZE_EACH_EPISODE = True
 
 from copy import deepcopy
 
@@ -50,6 +54,10 @@ USER_ROUNDABOUT_ROUTE = {
 def _make_user_environment_params():
     # 严格复用train_safe.py；NPC数量只由顶部USER_NPC_VEHICLES通过CLI默认值覆盖。
     environment_params = deepcopy(TRAIN_SAFE_ENVIRONMENT_PARAMS)
+    # 让NPC主要覆盖环岛内外圈各个角度区域，而不是被ego起点大半径排除到局部区域。
+    environment_params["number_of_vehicles"] = USER_NPC_VEHICLES
+    environment_params["npc_spawn_exclusion_radius"] = USER_NPC_SPAWN_EXCLUSION_RADIUS
+    environment_params["tm_randomize_seed_per_reset"] = USER_NPC_RANDOMIZE_EACH_EPISODE
     # pygame窗口显示仍由本文件顶部用户开关控制，不改变NPC相关配置。
     environment_params["enable_display"] = USER_SHOW_PYGAME_WINDOW
     return environment_params

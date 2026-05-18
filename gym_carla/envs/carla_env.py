@@ -95,6 +95,8 @@ class CarlaEnv(gym.Env):
         self.tm_hybrid_radius = params.get('tm_hybrid_radius', 70.0)
         self.tm_speed_difference = params.get('tm_speed_difference', -10.0)
         self.tm_disable_auto_lane_change = params.get('tm_disable_auto_lane_change', True)
+        self.tm_random_seed = int(params.get('tm_random_seed', 0))
+        self.tm_randomize_seed_per_reset = bool(params.get('tm_randomize_seed_per_reset', False))
         self.control_smoothing_alpha = params.get('control_smoothing_alpha', 0.45)
         self.max_accel_delta = params.get('max_accel_delta', 0.9)
         self.max_steer_delta = params.get('max_steer_delta', 0.12)
@@ -602,7 +604,10 @@ class CarlaEnv(gym.Env):
         self.traffic_manager.set_synchronous_mode(True)
         self.traffic_manager.set_global_distance_to_leading_vehicle(float(self.tm_distance))
         self.traffic_manager.set_respawn_dormant_vehicles(True)
-        self.traffic_manager.set_random_device_seed(0)
+        tm_random_seed = self.tm_random_seed
+        if self.tm_randomize_seed_per_reset:
+            tm_random_seed = random.randrange(0, 2 ** 31)
+        self.traffic_manager.set_random_device_seed(tm_random_seed)
         self.traffic_manager.global_percentage_speed_difference(float(self.tm_speed_difference))
         self.traffic_manager.set_hybrid_physics_mode(bool(self.tm_hybrid_physics))
         if self.tm_hybrid_physics:
