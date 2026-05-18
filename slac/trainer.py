@@ -92,6 +92,8 @@ class TrainerSettings:
     checkpoint_interval: int = 0
     checkpoint_keep: int = 5
     env_model_dir: str = "envmodel"
+    env_model_source_dir: str = "envmodel"
+    training_phase: str = "full"
     training_contract: object = None
     training_context: object = None
 
@@ -145,6 +147,8 @@ class Trainer:
         self.model_root_dir = os.path.join(log_dir, "models")
         self.model_dir = os.path.join(self.model_root_dir, "latest")
         self.env_model_dir = settings.env_model_dir
+        self.env_model_source_dir = settings.env_model_source_dir
+        self.training_phase = settings.training_phase
         self.checkpoint_dir = os.path.join(log_dir, "checkpoints")
         self.checkpoint_archive_dir = os.path.join(self.checkpoint_dir, "archive")
         self.replay_buffer_dir = os.path.join(log_dir, "replay_buffer")
@@ -266,6 +270,24 @@ class Trainer:
 
     def _torch_load_replay_buffer_path(self, path):
         path = self._safe_replay_buffer_path(path)
+        try:
+            return torch.load(  # NOSONAR
+                path,
+                map_location=self.algo.device,
+                weights_only=False,
+            )
+        except TypeError:
+            return torch.load(path, map_location=self.algo.device)  # NOSONAR
+
+    def _safe_env_model_path(self, path, model_dir):
+        model_root = os.path.realpath(model_dir)
+        model_path = os.path.realpath(path)
+        if os.path.commonpath([model_root, model_path]) != model_root:
+            raise ValueError(f"Unexpected environment model path: {path}")
+        return model_path
+
+    def _torch_load_env_model_path(self, path, model_dir):
+        path = self._safe_env_model_path(path, model_dir)
         try:
             return torch.load(  # NOSONAR
                 path,
@@ -801,22 +823,43 @@ class Trainer:
         self._atomic_json_save(progress, self.progress_path)
         return progress
 
-    def _environment_model_paths(self):
+    def _environment_model_paths(self, model_dir=None):
         model_name = "latent.pth"
-        model_dir = os.path.abspath(self.env_model_dir)
+        model_dir = os.path.abspath(model_dir or self.env_model_dir)
         model_path = os.path.join(model_dir, model_name)
+        replay_buffer_path = os.path.join(model_dir, "replay_buffer.pt")
         metadata_path = os.path.join(model_dir, "metadata.json")
-        return model_name, model_dir, model_path, metadata_path
+        return model_name, model_dir, model_path, replay_buffer_path, metadata_path
 
     def _save_environment_model(self, phase, collection_step, latent_pretrain_step, train_step):
-        model_name, model_dir, model_path, metadata_path = self._environment_model_paths()
+        (
+            model_name,
+            model_dir,
+            model_path,
+            replay_buffer_path,
+            metadata_path,
+        ) = self._environment_model_paths()
         os.makedirs(model_dir, exist_ok=True)
         torch.save(self.algo.latent.state_dict(), model_path)
+        replay_samples = self._current_replay_samples()
+        replay_payload = {
+            "version": 1,
+            "phase": phase,
+            "collection_step": int(collection_step),
+            "latent_pretrain_step": int(latent_pretrain_step),
+            "train_step": int(train_step),
+            "training_contract_hash": self.training_contract_hash,
+            "replay_samples": replay_samples,
+            "buffer": self.algo.buffer,
+        }
+        self._atomic_torch_save(replay_payload, replay_buffer_path)
         metadata = {
             "phase": phase,
             "model_name": model_name,
             "model_dir": model_dir,
             "model_path": model_path,
+            "replay_buffer_path": replay_buffer_path,
+            "replay_samples": replay_samples,
             "collection_step": int(collection_step),
             "latent_pretrain_step": int(latent_pretrain_step),
             "train_step": int(train_step),
@@ -824,15 +867,73 @@ class Trainer:
             "training_contract_hash": self.training_contract_hash,
         }
         self._atomic_json_save(metadata, metadata_path)
-        print(f"Environment model saved: name={model_name} dir={model_dir}")
+        print(
+            "Environment model saved: "
+            f"name={model_name} dir={model_dir} replay_samples={replay_samples}"
+        )
 
     def _announce_formal_rl_environment_model(self):
-        model_name, model_dir, model_path, _ = self._environment_model_paths()
+        model_name, model_dir, model_path, _, _ = self._environment_model_paths(
+            self.env_model_source_dir
+        )
         source = model_path if os.path.exists(model_path) else "checkpoint latent state"
         print(
             "# Formal ego RL uses environment model: "
             f"name={model_name} dir={model_dir} source={source}"
         )
+
+    def _load_environment_model_for_formal_rl(self):
+        (
+            model_name,
+            model_dir,
+            model_path,
+            replay_buffer_path,
+            metadata_path,
+        ) = self._environment_model_paths(self.env_model_source_dir)
+        missing = [
+            path
+            for path in (model_path, replay_buffer_path, metadata_path)
+            if not os.path.exists(path)
+        ]
+        if missing:
+            raise RuntimeError(
+                "Formal ego RL requires a complete environment model directory. "
+                f"missing={missing}"
+            )
+        metadata = self._load_json_file(metadata_path)
+        metadata_hash = metadata.get("training_contract_hash")
+        if metadata_hash and metadata_hash != self.training_contract_hash:
+            raise RuntimeError(self._contract_mismatch_message(metadata_path, metadata_hash))
+
+        latent_state = self._torch_load_env_model_path(model_path, model_dir)
+        self.algo.latent.load_state_dict(latent_state)
+
+        replay_payload = self._torch_load_env_model_path(replay_buffer_path, model_dir)
+        replay_hash = replay_payload.get("training_contract_hash")
+        if replay_hash and replay_hash != self.training_contract_hash:
+            raise RuntimeError(self._contract_mismatch_message(replay_buffer_path, replay_hash))
+        replay_samples = self._replay_buffer_samples(replay_payload)
+        if replay_samples <= 0:
+            raise RuntimeError(
+                "Formal ego RL requires replay_buffer.pt with at least one replay sample."
+            )
+        self.algo.buffer = replay_payload["buffer"]
+        self._move_buffer_to_device()
+        self._reset_latent_state()
+        collection_step = int(
+            metadata.get("collection_step", replay_payload.get("collection_step", 0))
+        )
+        latent_pretrain_step = int(
+            metadata.get(
+                "latent_pretrain_step",
+                replay_payload.get("latent_pretrain_step", 0),
+            )
+        )
+        print(
+            "# Loaded formal RL environment model: "
+            f"name={model_name} dir={model_dir} replay_samples={replay_samples}"
+        )
+        return collection_step, latent_pretrain_step
 
     def _prune_model_snapshots(self, phase):
         phase_dir = os.path.join(self.model_root_dir, self._phase_folder(phase))
@@ -1323,9 +1424,50 @@ class Trainer:
         checkpoint = self._load_checkpoint_if_available()
         self._write_training_contract_snapshot()
         self._write_training_context_snapshot()
+        final_train_step = self.num_steps // self.action_repeat
+
+        if self.training_phase == "formal_rl":
+            collection_step, latent_pretrain_step = (
+                self._load_environment_model_for_formal_rl()
+            )
+            train_step = 0
+            t = 0
+            self._announce_formal_rl_environment_model()
+            print(
+                "# Formal ego RL starts from step 1; "
+                "environment collection steps are not counted. "
+                "formal_rl_step=0"
+            )
+            self._set_collection_mode(False)
+            t = self._reset_training_episode()
+            self._remember_progress(
+                "formal_rl_training",
+                collection_step,
+                latent_pretrain_step,
+                train_step,
+                t,
+            )
+            try:
+                self._run_formal_rl_phase(
+                    collection_step,
+                    latent_pretrain_step,
+                    train_step,
+                    final_train_step,
+                    t,
+                )
+            except Exception:
+                try:
+                    self._save_emergency_checkpoint()
+                except (OSError, RuntimeError, ValueError) as save_exc:
+                    print(f"Failed to save emergency checkpoint: {save_exc}")
+                raise
+            finally:
+                self.writer.flush()
+                sleep(1)
+            return
+
         checkpoint_phase = str(checkpoint.get("phase", "")) if checkpoint else ""
         resume_formal_rl = "formal" in checkpoint_phase or "rl" in checkpoint_phase
-        final_train_step = self.num_steps // self.action_repeat
         collection_step, latent_pretrain_step, train_step = self._initial_phase_steps(
             checkpoint,
             final_train_step,
@@ -1363,6 +1505,9 @@ class Trainer:
                 train_step,
                 t,
             )
+            if self.training_phase == "env_model":
+                print("# Environment model training complete; skip formal ego RL.")
+                return
             if not resume_formal_rl:
                 train_step = 0
             if train_step < final_train_step:
