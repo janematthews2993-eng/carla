@@ -1,3 +1,12 @@
+# formal ego RL总环境步数：actor、critic、安全critic、lagrange和latent会一起更新。
+USER_NUM_STEPS = 300000
+
+# 环境模型采集步数：formal阶段不重新采集，但该值必须和第一阶段环境模型契约一致。
+USER_INITIAL_COLLECTION_STEPS = 500
+
+# 环境模型预训练步数：formal阶段不预训练，但该值必须和第一阶段环境模型契约一致。
+USER_INITIAL_LEARNING_STEPS = 500
+
 from train_safe_common import cli
 
 
@@ -49,9 +58,9 @@ USER_ALGORITHM_CONFIG = {
     "start_lagrange": 0.02,
     "budget": 75,
     # 训练调度：formal阶段主要使用num_steps；initial_*用于契约和进度记录。
-    "num_steps": 300000,
-    "initial_learning_steps": 500,
-    "initial_collection_steps": 500,
+    "num_steps": USER_NUM_STEPS,
+    "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
+    "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
     "collect_with_policy": False,
     # 评估/记录/梯度参数。
     "eval_interval": 25 * 10**3,
@@ -150,9 +159,9 @@ USER_CLI_DEFAULTS = {
     # 算法/训练步数默认值。
     "domain_name": "Carla",
     "task_name": "Sensors",
-    "initial_collection_steps": 500,
-    "initial_learning_steps": 500,
-    "num_steps": 300000,
+    "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
+    "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
+    "num_steps": USER_NUM_STEPS,
     "eval_interval": 25 * 10**3,
     "record_interval": 10**3,
     "num_eval_episodes": 10,

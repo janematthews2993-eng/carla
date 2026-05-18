@@ -1,3 +1,12 @@
+# 环境采集阶段总步数：用route-guided PID采集环岛经验并写入replay buffer。
+USER_INITIAL_COLLECTION_STEPS = 500
+
+# 环境模型预训练步数：只用已采集数据训练SLAC latent环境模型。
+USER_INITIAL_LEARNING_STEPS = 500
+
+# formal RL总环境步数：本文件只训练环境模型，保留该值用于配置一致性，实际formal阶段会跳过。
+USER_NUM_STEPS = 300000
+
 from train_safe_common import cli
 
 
@@ -49,9 +58,9 @@ USER_ALGORITHM_CONFIG = {
     "start_lagrange": 0.02,
     "budget": 75,
     # 训练调度：本文件只使用initial_collection_steps和initial_learning_steps，formal阶段会跳过。
-    "num_steps": 300000,
-    "initial_learning_steps": 500,
-    "initial_collection_steps": 500,
+    "num_steps": USER_NUM_STEPS,
+    "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
+    "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
     "collect_with_policy": False,
     # 评估/记录/梯度参数：保留完整配置，便于和formal脚本一致。
     "eval_interval": 25 * 10**3,
@@ -150,9 +159,9 @@ USER_CLI_DEFAULTS = {
     # 算法/训练步数默认值。
     "domain_name": "Carla",
     "task_name": "Sensors",
-    "initial_collection_steps": 500,
-    "initial_learning_steps": 500,
-    "num_steps": 300000,
+    "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
+    "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
+    "num_steps": USER_NUM_STEPS,
     "eval_interval": 25 * 10**3,
     "record_interval": 10**3,
     "num_eval_episodes": 10,
