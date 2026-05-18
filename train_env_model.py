@@ -22,9 +22,11 @@ from copy import deepcopy
 from train_safe import (
     ROUNDABOUT_DESTINATION as TRAIN_SAFE_ROUNDABOUT_DESTINATION,
     ROUNDABOUT_START as TRAIN_SAFE_ROUNDABOUT_START,
-    params as TRAIN_SAFE_ENVIRONMENT_PARAMS,
+    params as _TRAIN_SAFE_ENVIRONMENT_PARAMS,
 )
 from train_safe_common import cli
+
+TRAIN_SAFE_ENVIRONMENT_PARAMS = _TRAIN_SAFE_ENVIRONMENT_PARAMS
 
 # 文件用途：训练环岛环境模型，只执行环境采集和latent环境模型预训练。
 # 用户配置入口：只需要修改下方 USER_* 常量和字典；命令行参数仍可覆盖同名默认值。
