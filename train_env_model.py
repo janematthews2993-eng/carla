@@ -17,16 +17,12 @@ USER_SHOW_PYGAME_WINDOW = True
 
 USER_NPC_VEHICLES = 40  # NPC车辆数量：只改这个数字即可配置环岛周围车辆数量。
 
-from copy import deepcopy
-
 from train_safe import (
     ROUNDABOUT_DESTINATION as TRAIN_SAFE_ROUNDABOUT_DESTINATION,
     ROUNDABOUT_START as TRAIN_SAFE_ROUNDABOUT_START,
-    params as _TRAIN_SAFE_ENVIRONMENT_PARAMS,
+    params as TRAIN_SAFE_ENVIRONMENT_PARAMS,
 )
 from train_safe_common import cli
-
-TRAIN_SAFE_ENVIRONMENT_PARAMS = _TRAIN_SAFE_ENVIRONMENT_PARAMS
 
 # 文件用途：训练环岛环境模型，只执行环境采集和latent环境模型预训练。
 # 用户配置入口：只需要修改下方 USER_* 常量和字典；命令行参数仍可覆盖同名默认值。
@@ -48,9 +44,22 @@ USER_ROUNDABOUT_ROUTE = {
 }
 
 
+def _clone_config_value(value):
+    if isinstance(value, dict):
+        return {key: _clone_config_value(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_clone_config_value(item) for item in value]
+    if isinstance(value, tuple):
+        return tuple(_clone_config_value(item) for item in value)
+    return value
+
+
 def _make_user_environment_params():
     # 严格复用train_safe.py；NPC数量只由顶部USER_NPC_VEHICLES通过CLI默认值覆盖。
-    environment_params = deepcopy(TRAIN_SAFE_ENVIRONMENT_PARAMS)
+    environment_params = {
+        key: _clone_config_value(value)
+        for key, value in TRAIN_SAFE_ENVIRONMENT_PARAMS.items()
+    }
     # pygame窗口显示仍由本文件顶部用户开关控制，不改变NPC相关配置。
     environment_params["enable_display"] = USER_SHOW_PYGAME_WINDOW
     return environment_params
