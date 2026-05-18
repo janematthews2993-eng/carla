@@ -86,6 +86,8 @@ def _build_carla_launch_envs(carla_root):
     offscreen_env = gpu_env.copy()
     if NVIDIA_VULKAN_ICD.is_file():
         offscreen_env.setdefault("VK_ICD_FILENAMES", str(NVIDIA_VULKAN_ICD))
+    offscreen_env.pop("DISPLAY", None)
+    offscreen_env.pop("WAYLAND_DISPLAY", None)
     return base_env, gpu_env, offscreen_env
 
 
@@ -302,7 +304,11 @@ def start_carla_server(
     carla_root, launcher = _check_carla_root(carla_root)
     stream_port = port + 1
     secondary_port = port + 2
-    if _recover_existing_carla_server(host, port, stream_port, secondary_port, town, timeout):
+    if render_offscreen:
+        if any(_port_is_open(host, used_port) for used_port in (port, stream_port, secondary_port)):
+            _kill_port_owners(port, stream_port, secondary_port)
+            _wait_ports_closed(host, (port, stream_port, secondary_port))
+    elif _recover_existing_carla_server(host, port, stream_port, secondary_port, town, timeout):
         return None
     if _port_is_open(host, stream_port):
         raise RuntimeError(f"CARLA streaming port is already in use: {host}:{stream_port}")
