@@ -15,6 +15,13 @@ USER_SHOW_CARLA_WINDOW = False
 # 是否打开pygame传感器窗口：True显示训练观测窗口；False关闭额外pygame窗口。
 USER_SHOW_PYGAME_WINDOW = True
 
+from copy import deepcopy
+
+from train_safe import (
+    ROUNDABOUT_DESTINATION as TRAIN_SAFE_ROUNDABOUT_DESTINATION,
+    ROUNDABOUT_START as TRAIN_SAFE_ROUNDABOUT_START,
+    params as TRAIN_SAFE_ENVIRONMENT_PARAMS,
+)
 from train_safe_common import cli
 
 # 文件用途：训练环岛环境模型，只执行环境采集和latent环境模型预训练。
@@ -31,10 +38,18 @@ USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 # 环岛路线：start是ego初始点，destination是环岛任务终点。
 USER_ROUNDABOUT_ROUTE = {
     # 起点：[x, y, z, pitch, roll, yaw]，yaw必须和CARLA出生点方向一致。
-    "start": [35.548183, -7.843905, 0.275307, 0.0, 0.0, -179.144165],
+    "start": list(TRAIN_SAFE_ROUNDABOUT_START),
     # 终点：[x, y, z, pitch, roll, yaw]。
-    "destination": [-6.573557, 43.506363, 0.275307, 0.0, 0.0, 89.637466],
+    "destination": list(TRAIN_SAFE_ROUNDABOUT_DESTINATION),
 }
+
+
+def _make_user_environment_params():
+    # NPC车辆、Traffic Manager、route-guided采集和采集噪声全部严格复用train_safe.py。
+    environment_params = deepcopy(TRAIN_SAFE_ENVIRONMENT_PARAMS)
+    # pygame窗口显示仍由本文件顶部用户开关控制，不改变NPC相关配置。
+    environment_params["enable_display"] = USER_SHOW_PYGAME_WINDOW
+    return environment_params
 
 # 算法参数：控制SLAC latent模型、SAC、安全critic、buffer和训练步数。
 USER_ALGORITHM_CONFIG = {
@@ -79,87 +94,8 @@ USER_ALGORITHM_CONFIG = {
     "env_steps_per_train_step": 100,
 }
 
-# CARLA环境参数：控制场景、交通流、传感器、PID采集、安全终止和可视化。
-USER_ENVIRONMENT_PARAMS = {
-    # 交通参与者：环岛NPC车和行人数量。
-    "number_of_vehicles": 20,
-    "number_of_walkers": 0,
-    # CARLA基础环境：地图、时间步、动作范围、ego车型和RPC端口。
-    "town": "Town03",
-    "dt": 0.1,
-    "continuous_accel_range": [-3.0, 3.0],
-    "continuous_steer_range": [-0.5, 0.5],
-    "ego_vehicle_filter": "vehicle.lincoln*",
-    "port": 2000,
-    "env_mode": "train",
-    # episode和速度目标：采集阶段PID使用km/h，cost超速阈值使用m/s。
-    "max_time_episode": 500,
-    "max_past_step": 1,
-    "desired_speed": 36.0,
-    "pid_target_speed_kmh": 36.0,
-    "cost_desired_speed_mps": 20.0,
-    "max_ego_spawn_times": 10,
-    # 观测和BEV栅格：保持和原网络输入一致。
-    "spectator": True,
-    "obs_size": 256,
-    "grid_size": [2, 3],
-    "obs_range": 40,
-    "d_behind": 8,
-    "distances_from_start": 20,
-    # Traffic Manager：控制NPC车距、混合物理、速度差和换道。
-    "tm_distance": 3.0,
-    "tm_hybrid_physics": False,
-    "tm_hybrid_radius": 70.0,
-    "tm_speed_difference": -40.0,
-    "tm_disable_auto_lane_change": True,
-    # ego控制平滑：限制加速度、转向、油门和刹车突变。
-    "control_smoothing_alpha": 0.55,
-    "max_accel_delta": 0.9,
-    "max_steer_delta": 0.12,
-    "brake_deadband": 0.75,
-    "max_brake": 0.25,
-    "max_throttle_delta": 0.18,
-    "max_brake_delta": 0.06,
-    "max_steer_control_delta": 0.05,
-    "formal_max_steer": 0.30,
-    "formal_max_steer_control_delta": 0.03,
-    # 防停滞：用于低速起步和异常停滞恢复。
-    "min_ego_speed": 5.0,
-    "anti_stall_speed": 2.0,
-    "min_moving_throttle": 0.45,
-    "anti_stall_throttle": 0.85,
-    "formal_rl_disable_anti_stall": True,
-    "reset_start_speed": 3.0,
-    # 仿真和传感器：physics_ticks_per_step越小越快，no_rendering会让相机为空。
-    "physics_ticks_per_step": 2,
-    "sensor_wait_timeout": 1.0,
-    "carla_no_rendering_mode": False,
-    "npc_spawn_exclusion_radius": 45.0,
-    # 环境模型采集策略：本文件使用route-guided PID采集完整环岛轨迹。
-    "route_guided_collection": True,
-    "route_guided_lookahead": 5,
-    "route_guided_target_distance": 6.0,
-    "route_guided_replan_interval": 5,
-    "route_guided_replan_distance": 2.0,
-    "route_guided_max_steer": 0.85,
-    "route_guided_min_start_throttle": 0.70,
-    "route_guided_reset_warmup_ticks": 20,
-    "route_guided_strict_control": True,
-    "route_reference_start_to_destination": True,
-    "force_route_guided_pid_control": False,
-    # 采集噪声：给PID控制加入小扰动，增加环境模型训练样本覆盖。
-    "collection_pid_noise": True,
-    "collection_steer_noise_std": 0.03,
-    "collection_accel_noise_std": 0.05,
-    "collection_noise_decay_steps": 5000,
-    # 调试蓝线和终止规则。
-    "draw_global_route_blue_line": False,
-    "global_route_blue_line_life_time": 1.0,
-    "global_route_blue_line_thickness": 0.15,
-    "terminate_on_offroad": True,
-    # pygame传感器窗口显示：True会打开额外窗口，训练更慢。
-    "enable_display": USER_SHOW_PYGAME_WINDOW,
-}
+# CARLA环境参数：直接继承train_safe.py源配置，保证NPC和交通流参数完全一致。
+USER_ENVIRONMENT_PARAMS = _make_user_environment_params()
 
 # 命令行默认值：这里覆盖parser默认值；用户仍可在启动命令中传入同名参数覆盖。
 USER_CLI_DEFAULTS = {
@@ -195,55 +131,85 @@ USER_CLI_DEFAULTS = {
     "tensorboard_image_format": "png",
     "tensorboard_image_dir_name": "tensorboard_images",
     # CARLA和交通流命令行默认值。
-    "port": 2000,
-    "town": "Town03",
-    "num_vehicles": 20,
-    "tm_distance": 3.0,
-    "tm_hybrid_physics": False,
-    "tm_hybrid_radius": 70.0,
-    "tm_speed_difference": -40.0,
-    "desired_speed": 36.0,
-    "cost_desired_speed_mps": 20.0,
+    "port": USER_ENVIRONMENT_PARAMS["port"],
+    "town": USER_ENVIRONMENT_PARAMS["town"],
+    "num_vehicles": USER_ENVIRONMENT_PARAMS["number_of_vehicles"],
+    "tm_distance": USER_ENVIRONMENT_PARAMS["tm_distance"],
+    "tm_hybrid_physics": USER_ENVIRONMENT_PARAMS["tm_hybrid_physics"],
+    "tm_hybrid_radius": USER_ENVIRONMENT_PARAMS["tm_hybrid_radius"],
+    "tm_speed_difference": USER_ENVIRONMENT_PARAMS["tm_speed_difference"],
+    "desired_speed": USER_ENVIRONMENT_PARAMS["desired_speed"],
+    "cost_desired_speed_mps": USER_ENVIRONMENT_PARAMS["cost_desired_speed_mps"],
     # ego控制命令行默认值。
-    "control_smoothing_alpha": 0.55,
-    "max_accel_delta": 0.9,
-    "max_steer_delta": 0.12,
-    "brake_deadband": 0.75,
-    "max_brake": 0.25,
-    "max_throttle_delta": 0.18,
-    "max_brake_delta": 0.06,
-    "max_steer_control_delta": 0.05,
-    "formal_max_steer": 0.30,
-    "formal_max_steer_control_delta": 0.03,
-    "min_ego_speed": 5.0,
-    "anti_stall_speed": 2.0,
-    "min_moving_throttle": 0.45,
-    "anti_stall_throttle": 0.85,
-    "reset_start_speed": 3.0,
+    "control_smoothing_alpha": USER_ENVIRONMENT_PARAMS["control_smoothing_alpha"],
+    "max_accel_delta": USER_ENVIRONMENT_PARAMS["max_accel_delta"],
+    "max_steer_delta": USER_ENVIRONMENT_PARAMS["max_steer_delta"],
+    "brake_deadband": USER_ENVIRONMENT_PARAMS["brake_deadband"],
+    "max_brake": USER_ENVIRONMENT_PARAMS["max_brake"],
+    "max_throttle_delta": USER_ENVIRONMENT_PARAMS["max_throttle_delta"],
+    "max_brake_delta": USER_ENVIRONMENT_PARAMS["max_brake_delta"],
+    "max_steer_control_delta": USER_ENVIRONMENT_PARAMS["max_steer_control_delta"],
+    "formal_max_steer": USER_ENVIRONMENT_PARAMS["formal_max_steer"],
+    "formal_max_steer_control_delta": USER_ENVIRONMENT_PARAMS[
+        "formal_max_steer_control_delta"
+    ],
+    "min_ego_speed": USER_ENVIRONMENT_PARAMS["min_ego_speed"],
+    "anti_stall_speed": USER_ENVIRONMENT_PARAMS["anti_stall_speed"],
+    "min_moving_throttle": USER_ENVIRONMENT_PARAMS["min_moving_throttle"],
+    "anti_stall_throttle": USER_ENVIRONMENT_PARAMS["anti_stall_throttle"],
+    "reset_start_speed": USER_ENVIRONMENT_PARAMS["reset_start_speed"],
     # 仿真、传感器和采集策略命令行默认值。
-    "physics_ticks_per_step": 2,
-    "sensor_wait_timeout": 1.0,
-    "carla_no_rendering_mode": False,
-    "npc_spawn_exclusion_radius": 45.0,
-    "route_guided_collection": True,
-    "route_guided_lookahead": 5,
-    "route_guided_target_distance": 6.0,
-    "route_guided_replan_interval": 5,
-    "route_guided_replan_distance": 2.0,
-    "route_guided_max_steer": 0.85,
-    "route_guided_min_start_throttle": 0.70,
-    "route_guided_reset_warmup_ticks": 20,
-    "route_guided_strict_control": True,
-    "force_route_guided_pid_control": False,
-    "collection_pid_noise": True,
-    "collection_steer_noise_std": 0.03,
-    "collection_accel_noise_std": 0.05,
-    "collection_noise_decay_steps": 5000,
+    "physics_ticks_per_step": USER_ENVIRONMENT_PARAMS["physics_ticks_per_step"],
+    "sensor_wait_timeout": USER_ENVIRONMENT_PARAMS["sensor_wait_timeout"],
+    "carla_no_rendering_mode": USER_ENVIRONMENT_PARAMS["carla_no_rendering_mode"],
+    "npc_spawn_exclusion_radius": USER_ENVIRONMENT_PARAMS[
+        "npc_spawn_exclusion_radius"
+    ],
+    "route_guided_collection": USER_ENVIRONMENT_PARAMS["route_guided_collection"],
+    "route_guided_lookahead": USER_ENVIRONMENT_PARAMS["route_guided_lookahead"],
+    "route_guided_target_distance": USER_ENVIRONMENT_PARAMS[
+        "route_guided_target_distance"
+    ],
+    "route_guided_replan_interval": USER_ENVIRONMENT_PARAMS[
+        "route_guided_replan_interval"
+    ],
+    "route_guided_replan_distance": USER_ENVIRONMENT_PARAMS[
+        "route_guided_replan_distance"
+    ],
+    "route_guided_max_steer": USER_ENVIRONMENT_PARAMS["route_guided_max_steer"],
+    "route_guided_min_start_throttle": USER_ENVIRONMENT_PARAMS[
+        "route_guided_min_start_throttle"
+    ],
+    "route_guided_reset_warmup_ticks": USER_ENVIRONMENT_PARAMS[
+        "route_guided_reset_warmup_ticks"
+    ],
+    "route_guided_strict_control": USER_ENVIRONMENT_PARAMS[
+        "route_guided_strict_control"
+    ],
+    "force_route_guided_pid_control": USER_ENVIRONMENT_PARAMS[
+        "force_route_guided_pid_control"
+    ],
+    "collection_pid_noise": USER_ENVIRONMENT_PARAMS["collection_pid_noise"],
+    "collection_steer_noise_std": USER_ENVIRONMENT_PARAMS[
+        "collection_steer_noise_std"
+    ],
+    "collection_accel_noise_std": USER_ENVIRONMENT_PARAMS[
+        "collection_accel_noise_std"
+    ],
+    "collection_noise_decay_steps": USER_ENVIRONMENT_PARAMS[
+        "collection_noise_decay_steps"
+    ],
     # 调试显示和终止规则。
-    "draw_global_route_blue_line": False,
-    "global_route_blue_line_life_time": 1.0,
-    "global_route_blue_line_thickness": 0.15,
-    "terminate_on_offroad": True,
+    "draw_global_route_blue_line": USER_ENVIRONMENT_PARAMS[
+        "draw_global_route_blue_line"
+    ],
+    "global_route_blue_line_life_time": USER_ENVIRONMENT_PARAMS[
+        "global_route_blue_line_life_time"
+    ],
+    "global_route_blue_line_thickness": USER_ENVIRONMENT_PARAMS[
+        "global_route_blue_line_thickness"
+    ],
+    "terminate_on_offroad": USER_ENVIRONMENT_PARAMS["terminate_on_offroad"],
     "show_all_visualization_pages": USER_SHOW_PYGAME_WINDOW,
     "enable_display": USER_SHOW_PYGAME_WINDOW,
     "show_opencv_display": USER_SHOW_PYGAME_WINDOW,
