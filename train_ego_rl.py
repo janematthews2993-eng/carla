@@ -16,10 +16,14 @@ USER_SHOW_CARLA_WINDOW = False
 # pygame 传感器窗口开关：True 打开 pygame 观测窗口；False 关闭 pygame 窗口。
 USER_SHOW_PYGAME_WINDOW = True
 
-# 训练启动按钮：
-# 第一个选择 "restart_from_collection"：重新开始整个正式 RL 训练。
-# 第二个选择 "resume_latest_unfinished"：自动读取最近的未完成训练断点继续训练。
-USER_RL_TRAINING_START_BUTTON = "resume_latest_unfinished"
+# 正式 RL 训练启动按钮：只改下面这个数字。
+# 1 = restart_from_collection：重新开始整个正式 RL 训练。
+# 2 = resume_latest_unfinished：自动读取最近未完成的正式 RL 断点继续训练。
+USER_RL_TRAINING_START_BUTTON = 2
+USER_RL_TRAINING_START_BUTTON_OPTIONS = {
+    1: "restart_from_collection",
+    2: "resume_latest_unfinished",
+}
 
 # ========================= 用户配置区：环境模型契约参数 =========================
 # 环境模型采集步数：必须小于等于已训练环境模型 metadata.json 中的 collection_step。
@@ -171,8 +175,8 @@ from train_safe_common import cli
 
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 ROUNDABOUT_SCENARIO = "roundabout"
-RESTART_FROM_ENV_MODEL = "restart_from_collection"
-RESUME_LATEST_UNFINISHED = "resume_latest_unfinished"
+RESTART_FROM_ENV_MODEL = USER_RL_TRAINING_START_BUTTON_OPTIONS[1]
+RESUME_LATEST_UNFINISHED = USER_RL_TRAINING_START_BUTTON_OPTIONS[2]
 
 # 文件用途：正式训练 ego 强化学习策略，只执行 formal RL 阶段。
 # 核心原则：顶部 USER_* 是唯一用户配置区；未显式覆盖的参数继承 train_env_model.py。
@@ -229,6 +233,19 @@ def _make_user_environment_params():
     return params
 
 
+def _selected_training_start_mode():
+    button = USER_RL_TRAINING_START_BUTTON
+    if isinstance(button, str):
+        stripped = button.strip()
+        if stripped.isdigit():
+            button = int(stripped)
+        elif stripped in USER_RL_TRAINING_START_BUTTON_OPTIONS.values():
+            return stripped
+    if button in USER_RL_TRAINING_START_BUTTON_OPTIONS:
+        return USER_RL_TRAINING_START_BUTTON_OPTIONS[button]
+    raise ValueError("USER_RL_TRAINING_START_BUTTON 只能配置为 1 或 2。")
+
+
 def _training_progress_env_step(progress):
     if "formal_rl_env_step" in progress:
         return int(progress["formal_rl_env_step"])
@@ -280,17 +297,15 @@ def _latest_unfinished_run_name():
 
 
 def _resolved_training_start_defaults():
-    if USER_RL_TRAINING_START_BUTTON == RESTART_FROM_ENV_MODEL:
+    start_mode = _selected_training_start_mode()
+    if start_mode == RESTART_FROM_ENV_MODEL:
         return USER_RUN_NAME, "restart_from_collection", False
-    if USER_RL_TRAINING_START_BUTTON == RESUME_LATEST_UNFINISHED:
+    if start_mode == RESUME_LATEST_UNFINISHED:
         run_name = _latest_unfinished_run_name()
         if run_name is not None:
             return run_name, "resume_latest", True
         return USER_RUN_NAME, "restart_from_collection", False
-    raise ValueError(
-        "USER_RL_TRAINING_START_BUTTON 只能是 "
-        f"{RESTART_FROM_ENV_MODEL!r} 或 {RESUME_LATEST_UNFINISHED!r}"
-    )
+    raise ValueError(f"未知正式 RL 训练启动模式：{start_mode}")
 
 
 def _resolved_checkpoint_interval():
