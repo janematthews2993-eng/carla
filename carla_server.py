@@ -1,4 +1,5 @@
 import os
+import shutil
 import shlex
 import signal
 import socket
@@ -124,31 +125,42 @@ def _build_carla_launch_envs(carla_root):
     gpu_env.setdefault("__VK_LAYER_NV_optimus", "NVIDIA_only")
     gpu_env.setdefault("VK_LOADER_DRIVERS_SELECT", "nvidia_icd.json")
 
-    offscreen_env = gpu_env.copy()
+    native_offscreen_env = gpu_env.copy()
     if NVIDIA_VULKAN_ICD.is_file():
-        offscreen_env.setdefault("VK_ICD_FILENAMES", str(NVIDIA_VULKAN_ICD))
-    offscreen_env.pop("DISPLAY", None)
-    offscreen_env.pop("WAYLAND_DISPLAY", None)
-    offscreen_env["SDL_VIDEODRIVER"] = "offscreen"
-    offscreen_env["SDL_AUDIODRIVER"] = "dummy"
-    offscreen_env["SDL_HINT_CUDA_DEVICE"] = "0"
-    return base_env, gpu_env, offscreen_env
+        native_offscreen_env.setdefault("VK_ICD_FILENAMES", str(NVIDIA_VULKAN_ICD))
+    native_offscreen_env.pop("DISPLAY", None)
+    native_offscreen_env.pop("WAYLAND_DISPLAY", None)
+    native_offscreen_env.pop("SDL_VIDEODRIVER", None)
+    native_offscreen_env["SDL_AUDIODRIVER"] = "dummy"
+    native_offscreen_env["SDL_HINT_CUDA_DEVICE"] = "0"
+
+    xvfb_offscreen_env = native_offscreen_env.copy()
+    return base_env, gpu_env, native_offscreen_env, xvfb_offscreen_env
 
 
 def _build_carla_launch_attempts(render_offscreen, quality_level):
     if render_offscreen:
-        # Offscreen training is more stable here without an explicit quality-level flag.
-        return [(None, True), ("Low", True)]
-    return [(quality_level or "Low", False), (None, True), ("Low", True)]
+        attempts = []
+        if shutil.which("xvfb-run"):
+            attempts.extend([(None, True, "xvfb"), ("Low", True, "xvfb")])
+        # Native offscreen keeps DISPLAY unset. It is the fallback when Xvfb is unavailable.
+        attempts.extend([(None, True, "native"), ("Low", True, "native")])
+        return attempts
+    return [
+        (quality_level or "Low", False, "visible"),
+        (None, True, "native"),
+        ("Low", True, "native"),
+    ]
 
 
 def _build_carla_launch_command(
     launch_context,
     attempt_quality,
     attempt_offscreen,
+    attempt_backend,
 ):
-    cmd = [str(launch_context.launcher)]
-    cmd.extend(
+    carla_cmd = [str(launch_context.launcher)]
+    carla_cmd.extend(
         [
             "-preferNvidia",
             f"-carla-rpc-port={launch_context.port}",
@@ -159,11 +171,11 @@ def _build_carla_launch_command(
         ]
     )
     if attempt_quality is not None:
-        cmd.insert(2, f"-quality-level={attempt_quality}")
+        carla_cmd.insert(2, f"-quality-level={attempt_quality}")
     if attempt_offscreen:
-        cmd.append("-RenderOffScreen")
+        carla_cmd.append("-RenderOffScreen")
     else:
-        cmd.extend(
+        carla_cmd.extend(
             [
                 "-windowed",
                 f"-ResX={int(launch_context.res_x)}",
@@ -172,8 +184,19 @@ def _build_carla_launch_command(
             ]
         )
     if launch_context.no_sound:
-        cmd.append("-nosound")
-    return cmd
+        carla_cmd.append("-nosound")
+    if attempt_offscreen and attempt_backend == "xvfb":
+        xvfb_run = shutil.which("xvfb-run")
+        if xvfb_run is None:
+            raise RuntimeError("xvfb-run is required for Xvfb CARLA offscreen launch.")
+        return [
+            xvfb_run,
+            "-a",
+            "-s",
+            f"-screen 0 {int(launch_context.res_x)}x{int(launch_context.res_y)}x24 -nolisten tcp",
+            *carla_cmd,
+        ]
+    return carla_cmd
 
 
 def _start_carla_launch_process(
@@ -182,16 +205,19 @@ def _start_carla_launch_process(
     total_attempts,
     attempt_quality,
     attempt_offscreen,
+    attempt_backend,
     env,
 ):
     cmd = _build_carla_launch_command(
         launch_context=launch_context,
         attempt_quality=attempt_quality,
         attempt_offscreen=attempt_offscreen,
+        attempt_backend=attempt_backend,
     )
     log_file = launch_context.log_path.open("ab", buffering=0)
     try:
         log_file.write(f"attempt: {attempt_index}/{total_attempts}\n".encode("utf-8"))
+        log_file.write(f"backend: {attempt_backend}\n".encode("utf-8"))
         log_file.write(f"command: {shlex.join(cmd)}\n".encode("utf-8"))
         log_file.write(f"cwd: {launch_context.carla_root}\n".encode("utf-8"))
         log_file.write(
@@ -232,17 +258,28 @@ def _launch_carla_server_with_retries(
     launch_context,
     attempts,
     gpu_env,
-    offscreen_env,
+    native_offscreen_env,
+    xvfb_offscreen_env,
 ):
     last_error = None
-    for attempt, (attempt_quality, attempt_offscreen) in enumerate(attempts, start=1):
+    for attempt, (attempt_quality, attempt_offscreen, attempt_backend) in enumerate(
+        attempts,
+        start=1,
+    ):
+        if attempt_backend == "visible":
+            env = gpu_env
+        elif attempt_backend == "xvfb":
+            env = xvfb_offscreen_env
+        else:
+            env = native_offscreen_env
         proc = _start_carla_launch_process(
             launch_context=launch_context,
             attempt_index=attempt,
             total_attempts=len(attempts),
             attempt_quality=attempt_quality,
             attempt_offscreen=attempt_offscreen,
-            env=offscreen_env if attempt_offscreen else gpu_env,
+            attempt_backend=attempt_backend,
+            env=env,
         )
         try:
             wait_for_carla_process(
@@ -274,8 +311,8 @@ def _launch_carla_server_with_retries(
             )
             if attempt == len(attempts):
                 raise
-            next_quality, next_offscreen = attempts[attempt]
-            next_mode = "offscreen" if next_offscreen else "visible"
+            next_quality, next_offscreen, next_backend = attempts[attempt]
+            next_mode = next_backend if next_offscreen else "visible"
             with launch_context.log_path.open("ab", buffering=0) as retry_log:
                 retry_log.write(
                     f"retry: requested CARLA launch failed; trying {next_quality} {next_mode} Vulkan mode\n".encode(
@@ -372,7 +409,9 @@ def start_carla_server(
     log_dir.mkdir(exist_ok=True)
     log_path = log_dir / f"carla_server_{port}.log"
     log_path.write_text("", encoding="utf-8")
-    _, gpu_env, offscreen_env = _build_carla_launch_envs(carla_root)
+    _, gpu_env, native_offscreen_env, xvfb_offscreen_env = _build_carla_launch_envs(
+        carla_root
+    )
     attempts = _build_carla_launch_attempts(render_offscreen, quality_level)
     launch_context = _CarlaLaunchContext(
         launcher=launcher,
@@ -392,7 +431,8 @@ def start_carla_server(
         launch_context=launch_context,
         attempts=attempts,
         gpu_env=gpu_env,
-        offscreen_env=offscreen_env,
+        native_offscreen_env=native_offscreen_env,
+        xvfb_offscreen_env=xvfb_offscreen_env,
     )
 
 
