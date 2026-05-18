@@ -129,6 +129,8 @@ def _build_carla_launch_envs(carla_root):
         offscreen_env.setdefault("VK_ICD_FILENAMES", str(NVIDIA_VULKAN_ICD))
     offscreen_env.pop("DISPLAY", None)
     offscreen_env.pop("WAYLAND_DISPLAY", None)
+    offscreen_env["SDL_VIDEODRIVER"] = "offscreen"
+    offscreen_env["SDL_AUDIODRIVER"] = "dummy"
     offscreen_env["SDL_HINT_CUDA_DEVICE"] = "0"
     return base_env, gpu_env, offscreen_env
 
@@ -198,6 +200,7 @@ def _start_carla_launch_process(
                 f"DISPLAY={env.get('DISPLAY')} "
                 f"WAYLAND_DISPLAY={env.get('WAYLAND_DISPLAY')} "
                 f"SDL_VIDEODRIVER={env.get('SDL_VIDEODRIVER')} "
+                f"SDL_AUDIODRIVER={env.get('SDL_AUDIODRIVER')} "
                 f"CUDA_VISIBLE_DEVICES={env.get('CUDA_VISIBLE_DEVICES')}\n"
             ).encode("utf-8")
         )
