@@ -304,7 +304,7 @@ class LatentModel(nn.Module):
         reward_std_ = reward_std_.view(B, S, 1)
         reward_noise_ = (reward_ - reward_mean_) / (reward_std_ + 1e-8)
         log_likelihood_reward_ = (-0.5 * reward_noise_.pow(2) - reward_std_.log()) - 0.5 * math.log(2 * math.pi)
-        loss_reward = -log_likelihood_reward_.mul_(1 - done_).mean(dim=0).sum()
+        loss_reward = -log_likelihood_reward_.mean(dim=0).sum()
         return loss_kld, loss_image, loss_reward
     
     #@torch.jit.script_method
@@ -410,7 +410,7 @@ class LatentModel(nn.Module):
         birdeye_pri, _ = self.birdeye_decoder(z_pri)
         pri = torch.cat([camera_pri,lidar_pri,birdeye_pri], dim=-1) 
 
-        idx = torch.randint(low=0, high=32,size=(1,))
+        idx = torch.randint(low=0, high=ground_truth.size(0), size=(1,), device=ground_truth.device)
         img_concat = torch.cat([ground_truth[idx].view(-1, 3, 64, 192), 
                                 post[idx].view(-1, 3, 64, 192),
                                 pri_cond[idx].view(-1, 3, 64, 192),
@@ -583,14 +583,14 @@ class CostLatentModel(nn.Module):
         reward_std_ = reward_std_.view(B, S, 1)
         reward_noise_ = (reward_ - reward_mean_) / (reward_std_ + 1e-8)
         log_likelihood_reward_ = (-0.5 * reward_noise_.pow(2) - reward_std_.log()) - 0.5 * math.log(2 * math.pi)
-        loss_reward = -log_likelihood_reward_.mul_(1 - done_).mean(dim=0).sum()
+        loss_reward = -log_likelihood_reward_.mean(dim=0).sum()
 
         cost_mean_, cost_std_ = self.cost(x.view(B * S, X))
         cost_mean_ = cost_mean_.view(B, S, 1)
         cost_std_ = cost_std_.view(B, S, 1)
         cost_noise_ = (cost_ - cost_mean_) / (cost_std_ + 1e-8)
         log_likelihood_cost_ = (-0.5 * cost_noise_.pow(2) - cost_std_.log()) - 0.5 * math.log(2 * math.pi)
-        loss_cost = -log_likelihood_cost_.mul_(1 - done_).mean(dim=0).sum()
+        loss_cost = -log_likelihood_cost_.mean(dim=0).sum()
         
         return loss_kld, loss_image, loss_reward, loss_cost
     
@@ -697,7 +697,7 @@ class CostLatentModel(nn.Module):
         birdeye_pri, _ = self.birdeye_decoder(z_pri)
         pri = torch.cat([camera_pri,lidar_pri,birdeye_pri], dim=-1) 
 
-        idx = torch.randint(low=0, high=32,size=(1,))
+        idx = torch.randint(low=0, high=ground_truth.size(0), size=(1,), device=ground_truth.device)
         img_concat = torch.cat([ground_truth[idx].view(-1, 3, 64, 192), 
                                 post[idx].view(-1, 3, 64, 192),
                                 pri_cond[idx].view(-1, 3, 64, 192),

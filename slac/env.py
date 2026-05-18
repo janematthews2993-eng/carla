@@ -95,7 +95,7 @@ class CarlaWrapper(gym.Wrapper):
                 "high": self.action_space.high.astype(float).tolist(),
                 "raw_low": self.low.astype(float).tolist(),
                 "raw_high": self.high.astype(float).tolist(),
-                "replay_action_source": "normalized_executed_action",
+                "replay_action_source": "normalized_mean_executed_action_over_action_repeat",
             },
             "reward_aggregation": "sum",
             "cost_aggregation": "sum",
@@ -120,12 +120,15 @@ class CarlaWrapper(gym.Wrapper):
         cost_totals = {}
         route_guided_used = False
         actor_used = False
+        executed_actions = []
         for _ in range(self.action_repeat):
             next_observation, reward, done, truncated, info  = self.env.step(action)
             total_reward += reward
             for key, value in info.items():
                 if key == "cost" or key.startswith("cost_"):
                     cost_totals[key] = cost_totals.get(key, 0.0) + float(value)
+            if "executed_action" in info:
+                executed_actions.append(np.asarray(info["executed_action"], dtype=np.float32))
             route_guided_used = route_guided_used or bool(info.get("route_guided_used", False))
             actor_used = actor_used or bool(info.get("actor_used", False))
             if done or truncated:
@@ -134,6 +137,17 @@ class CarlaWrapper(gym.Wrapper):
 
         state = self.parse_observation(next_observation)
         info = self._normalize_action_info(info)
+        if executed_actions:
+            raw_executed_action = np.mean(np.stack(executed_actions, axis=0), axis=0).astype(np.float32)
+            normalized_executed_action = self._normalize_action(raw_executed_action)
+            info["raw_executed_action"] = raw_executed_action.astype(np.float32, copy=True)
+            info["executed_action"] = normalized_executed_action.astype(np.float32, copy=True)
+            info["raw_executed_action_accel"] = float(raw_executed_action[0])
+            info["raw_executed_action_steer"] = float(raw_executed_action[1])
+            info["executed_action_accel"] = float(normalized_executed_action[0])
+            info["executed_action_steer"] = float(normalized_executed_action[1])
+            info["executed_action_aggregation"] = "mean_over_action_repeat"
+            info["executed_action_substeps"] = len(executed_actions)
         info.update(cost_totals)
         info["route_guided_used"] = route_guided_used
         info["actor_used"] = actor_used

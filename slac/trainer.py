@@ -865,6 +865,12 @@ class Trainer:
             "train_step": int(train_step),
             "source_log_dir": self.log_dir,
             "training_contract_hash": self.training_contract_hash,
+            "trained_components": ["latent"],
+            "checkpoint_extra_components": [
+                "actor_untrained_in_env_model_phase",
+                "critic_untrained_in_env_model_phase",
+                "safety_critic_untrained_in_env_model_phase",
+            ],
         }
         self._atomic_json_save(metadata, metadata_path)
         print(
@@ -1104,6 +1110,23 @@ class Trainer:
         t,
     ):
         self._set_collection_mode(False)
+        replay_samples = self._current_replay_samples()
+        if self.initial_learning_steps > 0 and replay_samples <= 0:
+            raise RuntimeError(
+                "Latent pretraining requires replay buffer sequences, but replay_samples=0. "
+                "Increase collection steps or ensure episodes reach num_sequences transitions."
+            )
+        batch_size_latent = int(getattr(self.algo, "batch_size_latent", 0) or 0)
+        if (
+            self.initial_learning_steps > 0
+            and batch_size_latent > 0
+            and replay_samples < batch_size_latent
+        ):
+            print(
+                "Latent pretraining warning: "
+                f"replay_samples={replay_samples} < batch_size_latent={batch_size_latent}; "
+                "sampling will reuse sequences."
+            )
         if latent_pretrain_step >= self.initial_learning_steps:
             self._save_environment_model(
                 "latent_pretraining_complete",

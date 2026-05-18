@@ -113,6 +113,11 @@ class ReplayBuffer:
         self.rng = None
 
     def _sample_indices(self, batch_size):
+        if self._n <= 0:
+            raise RuntimeError(
+                "Replay buffer has no valid sequences. "
+                "Collect at least num_sequences transitions before latent/SAC updates."
+            )
         if not hasattr(self, "rng") or self.rng is None:
             self.rng = _seeded_rng_from_numpy_state()
         return self.rng.integers(low=0, high=self._n, size=batch_size)
@@ -282,6 +287,11 @@ class CostReplayBuffer:
         self.rng = None
 
     def _sample_indices(self, batch_size):
+        if self._n <= 0:
+            raise RuntimeError(
+                "Replay buffer has no valid cost sequences. "
+                "Collect at least num_sequences transitions before latent/SAC updates."
+            )
         if not hasattr(self, "rng") or self.rng is None:
             self.rng = _seeded_rng_from_numpy_state()
         return self.rng.integers(low=0, high=self._n, size=batch_size)
