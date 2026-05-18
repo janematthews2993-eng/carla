@@ -296,7 +296,8 @@ def _apply_visualization_defaults(args):
             args.enable_display = args.show_all_visualization_pages
         if args.show_opencv_display is None:
             args.show_opencv_display = args.show_all_visualization_pages
-        args.carla_render_offscreen = True
+        if args.carla_render_offscreen is None:
+            args.carla_render_offscreen = True
         return
     if args.enable_display is None:
         args.enable_display = args.show_all_visualization_pages

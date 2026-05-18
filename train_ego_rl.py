@@ -9,6 +9,12 @@ USER_INITIAL_COLLECTION_STEPS = 500
 # 环境模型预训练步数：formal阶段不预训练，但该值必须和第一阶段环境模型契约一致。
 USER_INITIAL_LEARNING_STEPS = 500
 
+# 是否打开CARLA主窗口：True显示CARLA UE4窗口；False使用离屏渲染，更稳定更快。
+USER_SHOW_CARLA_WINDOW = False
+
+# 是否打开pygame传感器窗口：True显示训练观测窗口；False关闭额外pygame窗口。
+USER_SHOW_PYGAME_WINDOW = True
+
 from train_safe_common import cli
 
 
@@ -152,8 +158,8 @@ USER_ENVIRONMENT_PARAMS = {
     "global_route_blue_line_life_time": 1.0,
     "global_route_blue_line_thickness": 0.15,
     "terminate_on_offroad": True,
-    # 传感器窗口显示：True会打开额外窗口，训练更慢。
-    "enable_display": True,
+    # pygame传感器窗口显示：True会打开额外窗口，训练更慢。
+    "enable_display": USER_SHOW_PYGAME_WINDOW,
 }
 
 # 命令行默认值：这里覆盖parser默认值；用户仍可在启动命令中传入同名参数覆盖。
@@ -239,16 +245,16 @@ USER_CLI_DEFAULTS = {
     "global_route_blue_line_life_time": 1.0,
     "global_route_blue_line_thickness": 0.15,
     "terminate_on_offroad": True,
-    "show_all_visualization_pages": True,
-    "enable_display": None,
-    "show_opencv_display": None,
-    # CARLA启动参数：固定根目录，默认自动启动且离屏渲染。
+    "show_all_visualization_pages": USER_SHOW_PYGAME_WINDOW,
+    "enable_display": USER_SHOW_PYGAME_WINDOW,
+    "show_opencv_display": USER_SHOW_PYGAME_WINDOW,
+    # CARLA启动参数：固定根目录，CARLA主窗口由USER_SHOW_CARLA_WINDOW控制。
     "carla_root": USER_CARLA_ROOT,
     "auto_start_carla": True,
     "keep_carla_alive": False,
     "carla_start_timeout": 180,
     "carla_quality_level": None,
-    "carla_render_offscreen": None,
+    "carla_render_offscreen": not USER_SHOW_CARLA_WINDOW,
     "carla_sound": False,
     "carla_res_x": 1024,
     "carla_res_y": 576,
