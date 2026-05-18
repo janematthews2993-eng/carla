@@ -326,29 +326,41 @@ class CarlaEnv(gym.Env):
                         ego_spawn_times += 1
                         time.sleep(0.1)
 
-                # Spawn surrounding vehicles
-                random.shuffle(self.vehicle_spawn_points)
-                count = min(self.number_of_vehicles, len(self.vehicle_spawn_points)) - 1
-                vehicle_spawn_candidates = [
-                    spawn_point
-                    for spawn_point in self.vehicle_spawn_points
-                    if spawn_point.location.distance(self.start_transform.location)
-                    >= self.npc_spawn_exclusion_radius
-                ]
-                if count > 0:
-                    for spawn_point in vehicle_spawn_candidates:
-                        if spawn_point.location.distance(self.start_transform.location) < 100:
-                            if self._try_spawn_random_vehicle_at(spawn_point, number_of_wheels=[4]):
-                                count -= 1
-                            if count <= 0:
-                                break
-                spawn_attempts = 0
-                max_spawn_attempts = max(10, len(vehicle_spawn_candidates) * 2)
-                while count > 0 and vehicle_spawn_candidates and spawn_attempts < max_spawn_attempts:
-                    spawn_attempts += 1
+                # Spawn surrounding vehicles. The configured number is the target
+                # NPC count, excluding the ego vehicle.
+                requested_npc_vehicles = max(0, int(self.number_of_vehicles))
+                nearby_vehicle_spawn_candidates = []
+                distant_vehicle_spawn_candidates = []
+                for spawn_point in self.vehicle_spawn_points:
+                    distance_from_ego_start = spawn_point.location.distance(
+                        self.start_transform.location)
+                    if distance_from_ego_start < self.npc_spawn_exclusion_radius:
+                        continue
+                    if distance_from_ego_start < 100:
+                        nearby_vehicle_spawn_candidates.append(spawn_point)
+                    else:
+                        distant_vehicle_spawn_candidates.append(spawn_point)
+
+                random.shuffle(nearby_vehicle_spawn_candidates)
+                random.shuffle(distant_vehicle_spawn_candidates)
+                vehicle_spawn_candidates = (
+                    nearby_vehicle_spawn_candidates + distant_vehicle_spawn_candidates
+                )
+                spawned_npc_vehicles = 0
+                for spawn_point in vehicle_spawn_candidates:
+                    if spawned_npc_vehicles >= requested_npc_vehicles:
+                        break
                     if self._try_spawn_random_vehicle_at(
-                        random.choice(vehicle_spawn_candidates), number_of_wheels=[4]):
-                        count -= 1
+                            spawn_point, number_of_wheels=[4]):
+                        spawned_npc_vehicles += 1
+                if spawned_npc_vehicles < requested_npc_vehicles:
+                    print(
+                        "NPC vehicle spawn warning: requested={}, spawned={}, "
+                        "available_spawn_points={}.".format(
+                            requested_npc_vehicles,
+                            spawned_npc_vehicles,
+                            len(vehicle_spawn_candidates),
+                        ))
 
                 # Spawn pedestrians
                 random.shuffle(self.walker_spawn_points)
