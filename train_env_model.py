@@ -1,3 +1,5 @@
+# ruff: noqa: E402
+
 # 环境采集阶段总步数：用route-guided PID采集环岛经验并写入replay buffer。
 USER_INITIAL_COLLECTION_STEPS = 500
 

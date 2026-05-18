@@ -1,3 +1,5 @@
+# ruff: noqa: E402
+
 # formal ego RL总环境步数：actor、critic、安全critic、lagrange和latent会一起更新。
 USER_NUM_STEPS = 300000
 
