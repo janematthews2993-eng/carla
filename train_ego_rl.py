@@ -15,8 +15,7 @@ USER_SHOW_CARLA_WINDOW = False
 # 是否打开pygame传感器窗口：True显示训练观测窗口；False关闭额外pygame窗口。
 USER_SHOW_PYGAME_WINDOW = True
 
-# NPC车辆数量：环岛训练中的周围车辆数量；默认值和train_safe.py源文件一致。
-USER_NPC_VEHICLES = 20
+USER_NPC_VEHICLES = 20  # NPC车辆数量：只改这个数字即可配置环岛周围车辆数量。
 
 from copy import deepcopy
 
@@ -49,9 +48,8 @@ USER_ROUNDABOUT_ROUTE = {
 
 
 def _make_user_environment_params():
-    # 先严格复用train_safe.py，再只用本文件顶部配置覆盖NPC车辆数量。
+    # 严格复用train_safe.py；NPC数量只由顶部USER_NPC_VEHICLES通过CLI默认值覆盖。
     environment_params = deepcopy(TRAIN_SAFE_ENVIRONMENT_PARAMS)
-    environment_params["number_of_vehicles"] = USER_NPC_VEHICLES
     # pygame窗口显示仍由本文件顶部用户开关控制，不改变NPC相关配置。
     environment_params["enable_display"] = USER_SHOW_PYGAME_WINDOW
     return environment_params
@@ -138,7 +136,7 @@ USER_CLI_DEFAULTS = {
     # CARLA和交通流命令行默认值。
     "port": USER_ENVIRONMENT_PARAMS["port"],
     "town": USER_ENVIRONMENT_PARAMS["town"],
-    "num_vehicles": USER_ENVIRONMENT_PARAMS["number_of_vehicles"],
+    "num_vehicles": USER_NPC_VEHICLES,
     "tm_distance": USER_ENVIRONMENT_PARAMS["tm_distance"],
     "tm_hybrid_physics": USER_ENVIRONMENT_PARAMS["tm_hybrid_physics"],
     "tm_hybrid_radius": USER_ENVIRONMENT_PARAMS["tm_hybrid_radius"],
