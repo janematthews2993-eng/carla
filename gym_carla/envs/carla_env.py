@@ -1291,9 +1291,10 @@ class CarlaEnv(gym.Env):
             3,
             int(np.ceil(self.route_guided_reset_warmup_ticks / max(1, self.physics_ticks_per_step))),
         )
+        startup_speed_threshold = max(self.anti_stall_speed, self.min_ego_speed)
         return (
             self._route_guided_pid_enabled()
-            and speed_mps < self.anti_stall_speed
+            and speed_mps < startup_speed_threshold
             and self.time_step <= startup_steps
         )
 
@@ -1331,6 +1332,9 @@ class CarlaEnv(gym.Env):
             control.brake = max(float(control.brake), float(self.max_brake))
         elif speed_mps < self.anti_stall_speed:
             control.throttle = max(float(control.throttle), self.route_guided_min_start_throttle)
+            control.brake = 0.0
+        elif speed_mps < self.min_ego_speed:
+            control.throttle = max(float(control.throttle), self.min_moving_throttle)
             control.brake = 0.0
         control.throttle = float(np.clip(control.throttle, 0.0, 1.0))
         control.brake = float(np.clip(control.brake, 0.0, self.max_brake))
