@@ -27,18 +27,24 @@ USER_RL_TRAINING_START_BUTTON_OPTIONS = {
 
 # ========================= 用户配置区：环境模型契约参数 =========================
 # 环境模型采集步数：必须小于等于已训练环境模型 metadata.json 中的 collection_step。
-# 当前 envmodel 已有 10000 步；train_ego_rl.py 必须直接进入正式 RL，不自动切到采集模式。
-USER_INITIAL_COLLECTION_STEPS = 10000
+# 低于 train_env_model.py 正式门槛的旧弱 envmodel 会被自动重建。
+USER_INITIAL_COLLECTION_STEPS = 40000
 
 # 环境模型预训练步数：必须小于等于已训练环境模型 metadata.json 中的 latent_pretrain_step。
-# 当前 envmodel 已有 20000 步；更高门槛请先单独运行 train_env_model.py。
-USER_INITIAL_LEARNING_STEPS = 20000
+# 低于 train_env_model.py 正式门槛的旧弱 envmodel 会被自动重建。
+USER_INITIAL_LEARNING_STEPS = 50000
 
-# train_ego_rl.py 禁止自动重训环境模型；环境模型重训只能显式运行 train_env_model.py。
-USER_AUTO_REBUILD_ENV_MODEL = False
+# train_ego_rl.py 发现弱 envmodel、旧契约或 hash 不匹配时自动重建环境模型。
+USER_AUTO_REBUILD_ENV_MODEL = True
 
-# 允许使用现有旧 envmodel 直接启动 formal RL；不因此自动进入采集/预训练。
-USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = True
+# replay 有效序列数最低门槛；低于该值会自动重建 envmodel。
+USER_ENV_MODEL_MIN_REPLAY_SAMPLES = 1280
+
+# 当前 reward/cost/action 契约版本；低于该版本的旧 envmodel 会自动重建。
+USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 5
+
+# 禁止旧 reward/cost/action 契约直接进入 formal RL。
+USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
 
 # CARLA 根目录：固定使用 CARLA 0.9.16。
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
@@ -76,8 +82,8 @@ USER_FORMAL_BRAKE_DEADBAND = 0.25
 USER_FORMAL_MAX_BRAKE = 0.35
 USER_FORMAL_MIN_EGO_SPEED = 4.0
 USER_FORMAL_ANTI_STALL_SPEED = 1.2
-USER_FORMAL_MIN_MOVING_THROTTLE = 0.28
-USER_FORMAL_ANTI_STALL_THROTTLE = 0.45
+USER_FORMAL_MIN_MOVING_THROTTLE = 0.34
+USER_FORMAL_ANTI_STALL_THROTTLE = 0.52
 USER_FORMAL_STEER_SAFETY_CLAMP = True
 USER_FORMAL_STEER_SAFETY_LATERAL_M = 0.60
 USER_FORMAL_STEER_SAFETY_YAW_RAD = 0.25
@@ -87,8 +93,9 @@ USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS = 12
 USER_FORMAL_CURRICULUM_ENABLED = True
 USER_FORMAL_CURRICULUM_WARMUP_STEPS = 30000
 USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER = 3.0
-USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = 0.55
-USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = 0.35
+USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = 0.72
+USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = 0.50
+USER_FORMAL_OFFLINE_WARMUP_UPDATES = 3000
 USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = True
 USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 4
 USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 40
@@ -201,7 +208,6 @@ PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 ROUNDABOUT_SCENARIO = "roundabout"
 FORMAL_RL_ENTRYPOINT_SCRIPT = "train_ego_rl.py"
 FORMAL_RL_TRAINING_PHASE = "formal_rl"
-LOW_ENV_MODEL_REPLAY_SAMPLE_WARNING = USER_BATCH_SIZE_SAC * 10
 LOCKED_FORMAL_CLI_OPTIONS = {
     "--num-vehicles",
     "--npc-spawn-exclusion-radius",
@@ -266,8 +272,8 @@ USER_TM_DISABLE_AUTO_LANE_CHANGE = bool(
     env_model_config.USER_ENVIRONMENT_PARAMS["tm_disable_auto_lane_change"]
 )
 USER_ADAPTIVE_CONTROL_ENABLED = True
-USER_FORMAL_NPC_WARMUP_VEHICLES = 0
-FORMAL_NPC_CURRICULUM_ENABLED = True
+USER_FORMAL_NPC_WARMUP_VEHICLES = USER_NPC_VEHICLES
+FORMAL_NPC_CURRICULUM_ENABLED = False
 FORMAL_NPC_CURRICULUM_WARMUP_STEPS = USER_FORMAL_CURRICULUM_WARMUP_STEPS
 RESTART_FROM_ENV_MODEL = USER_RL_TRAINING_START_BUTTON_OPTIONS[1]
 RESUME_LATEST_UNFINISHED = USER_RL_TRAINING_START_BUTTON_OPTIONS[2]
@@ -314,6 +320,7 @@ def _make_user_algorithm_config():
             "tau": USER_TAU,
             "train_steps_per_iter": USER_TRAIN_STEPS_PER_ITER,
             "env_steps_per_train_step": USER_ENV_STEPS_PER_TRAIN_STEP,
+            "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
         }
     )
     return config
@@ -407,7 +414,9 @@ def _adaptive_formal_control_params():
 def _make_user_environment_params():
     # 从环境模型训练环境继承底座；NPC/TM 配置只允许与 train_env_model.py 一致。
     params = deepcopy(env_model_config.USER_ENVIRONMENT_PARAMS)
-    params["number_of_vehicles"] = _validated_user_npc_vehicles()
+    npc_vehicles = _validated_user_npc_vehicles()
+    params["number_of_vehicles"] = npc_vehicles
+    params["minimum_spawned_npc_vehicles"] = 1 if npc_vehicles > 0 else 0
     params["npc_spawn_exclusion_radius"] = USER_NPC_SPAWN_EXCLUSION_RADIUS
     params["tm_randomize_seed_per_reset"] = USER_NPC_RANDOMIZE_EACH_EPISODE
     params["tm_distance"] = USER_TM_DISTANCE
@@ -602,6 +611,7 @@ def _print_formal_rl_startup_banner(cli_defaults):
     )
     print(f"ENV_MODEL_DIR={USER_ENV_MODEL_DIR}")
     print(f"TRAINING_START_MODE={cli_defaults['training_start_mode']}")
+    print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")
     print(f"EXPECTED_FORMAL_RL_PROGRESS_TOTAL={USER_NUM_STEPS // USER_ACTION_REPEAT}")
     print("=" * 72)
 
@@ -700,6 +710,7 @@ def _make_user_cli_defaults():
             "carla_quality_level": None,
             "carla_sound": False,
             "console_progress_only": USER_FORMAL_RL_CONSOLE_PROGRESS_ONLY,
+            "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
         }
     )
     # 内部窗口映射：用户只改顶部两个窗口按钮；OpenCV 播放窗口固定关闭。
@@ -763,13 +774,13 @@ def _environment_model_contract_path(metadata):
 def _load_environment_model_contract(metadata):
     contract_path = _environment_model_contract_path(metadata)
     if not os.path.exists(contract_path):
-        raise RuntimeError(f"环境模型训练契约不存在：{contract_path}")
+        raise EnvironmentModelNotReady(f"环境模型训练契约不存在：{contract_path}")
     with open(contract_path, encoding="utf-8") as f:
         contract = json.load(f)
     metadata_hash = metadata.get("training_contract_hash")
     contract_hash = contract.get("sha256")
     if metadata_hash and contract_hash != metadata_hash:
-        raise RuntimeError(
+        raise EnvironmentModelNotReady(
             "环境模型 metadata 与 reward_cost_contract hash 不一致："
             f"{metadata_hash} != {contract_hash}"
         )
@@ -797,14 +808,13 @@ def _validate_environment_model_ready():
         )
     if replay_samples <= 0:
         failures.append("环境模型 replay_buffer 无有效样本。")
+    elif replay_samples < USER_ENV_MODEL_MIN_REPLAY_SAMPLES:
+        failures.append(
+            "环境模型 replay_buffer 有效序列不足："
+            f"{replay_samples} < {USER_ENV_MODEL_MIN_REPLAY_SAMPLES}"
+        )
     if failures:
         raise EnvironmentModelNotReady("；".join(failures))
-    if replay_samples < LOW_ENV_MODEL_REPLAY_SAMPLE_WARNING:
-        print(
-            "WARNING: 环境模型 replay_buffer 有效序列偏少："
-            f"{replay_samples} < {LOW_ENV_MODEL_REPLAY_SAMPLE_WARNING}；"
-            "建议先重跑 train_env_model.py。"
-        )
     return metadata
 
 
@@ -812,9 +822,10 @@ def _apply_environment_model_runtime_contract(metadata):
     contract = _load_environment_model_contract(metadata)
     wrapper_contract = contract.get("environment", {})
     env_contract = wrapper_contract.get("environment", {})
+    required_schema = int(USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION)
     if (
-        int(wrapper_contract.get("schema_version", 0)) < 4
-        or int(env_contract.get("schema_version", 0)) < 4
+        int(wrapper_contract.get("schema_version", 0)) < required_schema
+        or int(env_contract.get("schema_version", 0)) < required_schema
     ):
         if not USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT:
             raise EnvironmentModelNotReady(
@@ -830,6 +841,15 @@ def _apply_environment_model_runtime_contract(metadata):
     )
 
 
+def _rebuild_environment_model():
+    env_model_config.USER_ENV_MODEL_DIR = USER_ENV_MODEL_DIR
+    env_model_config.USER_CARLA_ROOT = USER_CARLA_ROOT
+    env_model_config.USER_CLI_DEFAULTS["env_model_dir"] = USER_ENV_MODEL_DIR
+    env_model_config.USER_CLI_DEFAULTS["carla_root"] = USER_CARLA_ROOT
+    env_model_config.USER_CLI_DEFAULTS["cuda"] = True
+    env_model_config.main(argv=[])
+
+
 def _prepare_environment_model():
     try:
         metadata = _validate_environment_model_ready()
@@ -839,7 +859,7 @@ def _prepare_environment_model():
         if not USER_AUTO_REBUILD_ENV_MODEL:
             raise
         print(f"环境模型不可用，自动重训 envmodel：{exc}")
-        env_model_config.main(argv=[])
+        _rebuild_environment_model()
         metadata = _validate_environment_model_ready()
         _apply_environment_model_runtime_contract(metadata)
         return metadata

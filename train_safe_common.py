@@ -547,6 +547,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "num_eval_episodes": int(config["num_eval_episodes"]),
                 "buffer_size": int(config["buffer_size"]),
                 "max_episode_steps": int(config.get("max_episode_steps", 500)),
+                "formal_offline_warmup_updates": int(
+                    config.get("formal_offline_warmup_updates", 0)
+                ),
                 "raw_max_time_episode": int(env_params["max_time_episode"]),
                 "seed": int(config["seed"]),
             },
@@ -562,6 +565,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 ),
                 "npc_spawn_exclusion_radius": float(
                     env_params["npc_spawn_exclusion_radius"]
+                ),
+                "minimum_spawned_npc_vehicles": int(
+                    env_params.get("minimum_spawned_npc_vehicles", 0)
                 ),
                 "route_guided_collection": bool(env_params["route_guided_collection"]),
                 "route_guided_lookahead": int(env_params["route_guided_lookahead"]),
@@ -873,6 +879,9 @@ def _run_scenario(args, scenario, device):
             training_contract=training_contract,
             training_context=training_context,
             console_progress_only=bool(getattr(args, "console_progress_only", False)),
+            formal_offline_warmup_updates=int(
+                config.get("formal_offline_warmup_updates", 0)
+            ),
         ),
     )
 

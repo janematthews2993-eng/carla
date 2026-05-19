@@ -111,6 +111,10 @@ class CarlaEnv(gym.Env):
         self.number_of_walkers = params['number_of_walkers']
         self.base_number_of_vehicles = max(0, int(params['number_of_vehicles']))
         self.number_of_vehicles = self.base_number_of_vehicles
+        self.minimum_spawned_npc_vehicles = min(
+            self.base_number_of_vehicles,
+            max(0, int(params.get('minimum_spawned_npc_vehicles', 0))),
+        )
         self.distances_from_start = params['distances_from_start']
         self.enable_display = params['enable_display']
         self.start = params['start']
@@ -318,6 +322,7 @@ class CarlaEnv(gym.Env):
 
         # Load routes
         self.path = []
+        self._route_segments = []
         self.local_route_planer = None
         self.global_route_planer = GlobalRoutePlanner(
             self.map, sampling_resolution=1.0)
@@ -492,6 +497,7 @@ class CarlaEnv(gym.Env):
                 self.reference_route = None
                 self.reference_route_start = None
                 self.reference_route_destination = None
+                self._route_segments = []
 
                 # Clear sensor objects
                 self.ego = None
@@ -702,6 +708,19 @@ class CarlaEnv(gym.Env):
                         spawned_sector_counts,
                     ))
                 self.spawned_npc_vehicles = spawned_npc_vehicles
+                minimum_spawned = min(
+                    requested_npc_vehicles,
+                    int(self.minimum_spawned_npc_vehicles),
+                )
+                if spawned_npc_vehicles < minimum_spawned:
+                    last_reset_error = RuntimeError(
+                        "NPC vehicle spawn below formal minimum: "
+                        f"requested={requested_npc_vehicles}, "
+                        f"spawned={spawned_npc_vehicles}, "
+                        f"minimum={minimum_spawned}"
+                    )
+                    self.reset_fail_count += 1
+                    continue
 
                 # Spawn pedestrians
                 random.shuffle(self.walker_spawn_points)
@@ -856,6 +875,17 @@ class CarlaEnv(gym.Env):
                     frame = self.world.tick()
                     self._set_spectator()
                     self._wait_for_sensor_frame(frame)
+                if self.local_route_planer is not None:
+                    self.local_waypoints, _, self.front_vehicle, _ = (
+                        self.local_route_planer.run_step()
+                    )
+                    self.target_waypoint = self._state_reference_waypoint()
+                if self.ego is not None and len(self.path) >= 2:
+                    self._last_route_progress, self._last_route_deviation = (
+                        self._route_progress_and_deviation(self.ego.get_location())
+                    )
+                    self._last_route_progress_delta = 0.0
+                    self._motion_counters_refreshed_step = -1
                 # local birdeye render first in order to have bev data
                 
                 self.local_birdeye_render.render()
@@ -1073,7 +1103,7 @@ class CarlaEnv(gym.Env):
         if steer_ratio >= 0.85:
             cap = min(cap, self.formal_steer_saturation_throttle_cap)
         elif steer_ratio >= 0.65:
-            cap = min(cap, max(self.formal_steer_saturation_throttle_cap, 0.45))
+            cap = min(cap, max(self.formal_steer_saturation_throttle_cap, 0.50))
         return float(np.clip(cap, 0.05, 1.0))
 
     def _is_roundabout_supplemental_location(self, location, center):
@@ -1359,6 +1389,7 @@ class CarlaEnv(gym.Env):
             self.global_waypoints.append(waypoint)
             self._append_route_point(self.path, waypoint.transform.location)
         self._append_route_point(self.path, reference_destination)
+        self._rebuild_route_segments()
         if getattr(self, 'global_birdeye_render', None) is not None:
             self.global_birdeye_render.waypoints = self.global_waypoints
 
@@ -1368,11 +1399,26 @@ class CarlaEnv(gym.Env):
 
         self.current_waypoint = self.map.get_waypoint(self.ego.get_location())
         self.update_target = False
-        self.target_waypoint = self.local_waypoints[0]
+        self.target_waypoint = self._state_reference_waypoint()
         if getattr(self, 'local_birdeye_render', None) is not None:
             self.local_birdeye_render.waypoints = self.local_waypoints
         self._draw_global_route_blue_line()
         return True
+
+    def _rebuild_route_segments(self):
+        self._route_segments = []
+        accumulated = 0.0
+        for index, (start, end) in enumerate(zip(self.path[:-1], self.path[1:])):
+            start_xy = np.array([float(start.x), float(start.y)], dtype=np.float64)
+            end_xy = np.array([float(end.x), float(end.y)], dtype=np.float64)
+            segment = end_xy - start_xy
+            segment_length = float(np.linalg.norm(segment))
+            if segment_length <= 1e-6:
+                continue
+            self._route_segments.append(
+                (index, start_xy, end_xy, accumulated, segment_length)
+            )
+            accumulated += segment_length
 
     def _draw_global_route_blue_line(self):
         if not self.draw_global_route_blue_line or self.world is None or not self.path:
@@ -1399,29 +1445,50 @@ class CarlaEnv(gym.Env):
             except TypeError:
                 self.world.debug.draw_line(begin, finish, thickness, color, life_time)
 
-    def _route_progress_and_deviation(self, location):
+    def _route_progress_and_deviation(self, location, reference_progress=None):
         if location is None or len(self.path) < 2:
             return 0.0, 0.0
+
+        if not getattr(self, "_route_segments", None):
+            self._rebuild_route_segments()
+        route_segments = getattr(self, "_route_segments", None) or []
+        if not route_segments:
+            return 0.0, 0.0
+
+        candidates = route_segments
+        reference_value = None
+        if reference_progress is not None:
+            reference_value = float(reference_progress)
+            window_start = max(0.0, reference_value - 2.0)
+            window_end = reference_value + 60.0
+            windowed = [
+                segment
+                for segment in route_segments
+                if segment[3] + segment[4] >= window_start and segment[3] <= window_end
+            ]
+            if windowed:
+                candidates = windowed
 
         point = np.array([float(location.x), float(location.y)], dtype=np.float64)
         best_distance = float("inf")
         best_progress = 0.0
-        accumulated = 0.0
 
-        for start, end in zip(self.path[:-1], self.path[1:]):
-            start_xy = np.array([float(start.x), float(start.y)], dtype=np.float64)
-            end_xy = np.array([float(end.x), float(end.y)], dtype=np.float64)
+        for _, start_xy, end_xy, accumulated, segment_length in candidates:
             segment = end_xy - start_xy
-            segment_length = float(np.linalg.norm(segment))
-            if segment_length <= 1e-6:
-                continue
             ratio = float(np.clip(np.dot(point - start_xy, segment) / (segment_length ** 2), 0.0, 1.0))
             projection = start_xy + ratio * segment
+            projected_progress = accumulated + ratio * segment_length
+            if reference_value is not None and projected_progress < reference_value:
+                if accumulated <= reference_value <= accumulated + segment_length:
+                    ratio = float((reference_value - accumulated) / segment_length)
+                    projection = start_xy + ratio * segment
+                    projected_progress = reference_value
+                else:
+                    continue
             distance = float(np.linalg.norm(point - projection))
             if distance < best_distance:
                 best_distance = distance
-                best_progress = accumulated + ratio * segment_length
-            accumulated += segment_length
+                best_progress = projected_progress
 
         if best_distance == float("inf"):
             return 0.0, 0.0
@@ -1435,8 +1502,13 @@ class CarlaEnv(gym.Env):
             or len(self.path) < 2
         ):
             return False
-        progress, deviation = self._route_progress_and_deviation(self.ego.get_location())
-        self._last_route_progress_delta = progress - self._last_route_progress
+        progress, deviation = self._route_progress_and_deviation(
+            self.ego.get_location(),
+            reference_progress=self._last_route_progress,
+        )
+        progress_delta = max(0.0, progress - self._last_route_progress)
+        self._last_route_progress_delta = progress_delta
+        self._last_route_progress = max(self._last_route_progress, progress)
         self._last_route_deviation = deviation
         return deviation > self.route_deviation_terminal_distance
 
@@ -1829,7 +1901,10 @@ class CarlaEnv(gym.Env):
             throttle_floor *= 0.45
         elif steer_ratio >= 0.65:
             throttle_floor *= 0.65
-        minimum_floor = 0.20 if requested_floor >= self.anti_stall_throttle * 0.80 else 0.12
+        if requested_floor >= self.anti_stall_throttle * 0.80:
+            minimum_floor = 0.20 if self.collection_mode else 0.30
+        else:
+            minimum_floor = 0.12 if self.collection_mode else 0.18
         return float(np.clip(max(minimum_floor, throttle_floor), 0.0, 1.0))
 
     def _update_motion_counters(self, speed_mps, progress_delta):
@@ -1885,9 +1960,10 @@ class CarlaEnv(gym.Env):
         if self.ego is not None and len(self.path) >= 2:
             try:
                 route_progress, route_deviation = self._route_progress_and_deviation(
-                    self.ego.get_location()
+                    self.ego.get_location(),
+                    reference_progress=self._last_route_progress,
                 )
-                route_delta = route_progress - self._last_route_progress
+                route_delta = max(0.0, route_progress - self._last_route_progress)
                 self._last_route_progress = max(self._last_route_progress, route_progress)
                 self._last_route_progress_delta = route_delta
                 self._last_route_deviation = route_deviation
@@ -2373,26 +2449,31 @@ class CarlaEnv(gym.Env):
         current_action = self._smooth_action(action)
         return current_action, self._action_to_control(current_action), False
 
-    def _route_guided_target_waypoint(self):
+    def _state_reference_waypoint(self):
         if not self.local_waypoints:
-            return None
+            return self.target_waypoint
+        target_distance = max(4.0, float(self.route_guided_target_distance))
         if self.ego is not None and self.route_guided_target_distance > 0.0:
             last_location = self.ego.get_location()
             path_distance = 0.0
             for index, waypoint in enumerate(self.local_waypoints):
                 waypoint_location = waypoint.transform.location
                 path_distance += last_location.distance(waypoint_location)
-                if path_distance >= self.route_guided_target_distance:
+                if path_distance >= target_distance:
                     self._last_route_guided_target_index = index
                     self._last_route_guided_target_path_distance = path_distance
                     return waypoint
                 last_location = waypoint_location
-        index = min(self.route_guided_lookahead, len(self.local_waypoints) - 1)
+        fallback_index = max(1, int(self.route_guided_lookahead))
+        index = min(fallback_index, len(self.local_waypoints) - 1)
         self._last_route_guided_target_index = index
         if self.ego is not None:
             self._last_route_guided_target_path_distance = self.ego.get_location().distance(
                 self.local_waypoints[index].transform.location)
         return self.local_waypoints[index]
+
+    def _route_guided_target_waypoint(self):
+        return self._state_reference_waypoint()
 
     def _ignore_start_front_vehicle_for_route_guided(self, speed_mps):
         startup_steps = max(
@@ -2606,8 +2687,9 @@ class CarlaEnv(gym.Env):
             self.update_target = False
             self.local_waypoints, _, self.front_vehicle, _ \
                 = self.local_route_planer.run_step()
-            if self.local_waypoints[0] != self.target_waypoint:
-                self.target_waypoint = self.local_waypoints[0]
+            next_target_waypoint = self._state_reference_waypoint()
+            if next_target_waypoint is not None and next_target_waypoint != self.target_waypoint:
+                self.target_waypoint = next_target_waypoint
                 self.update_target = True
             self.current_waypoint = self.map.get_waypoint(self.ego.get_location())
             
@@ -2736,7 +2818,11 @@ class CarlaEnv(gym.Env):
         ego_x = ego_trans.location.x
         ego_y = ego_trans.location.y
         ego_yaw = ego_trans.rotation.yaw/180*np.pi
-        lat_dis, w = get_preview_lane_dis(self.target_waypoint, ego_x, ego_y)
+        target_waypoint = self._state_reference_waypoint()
+        if target_waypoint is None:
+            target_waypoint = self.map.get_waypoint(self.ego.get_location())
+        self.target_waypoint = target_waypoint
+        lat_dis, w = get_preview_lane_dis(target_waypoint, ego_x, ego_y)
         delta_yaw = np.arcsin(np.cross(w, 
             np.array(np.array([np.cos(ego_yaw), np.sin(ego_yaw)]))))
         speed = get_speed(self.ego) / 3.6
@@ -3034,7 +3120,7 @@ class CarlaEnv(gym.Env):
         lateral_ratio = float(np.clip(abs(lateral_distance) / lane_half_width, 0.0, 3.0))
         yaw_abs = float(np.clip(abs(yaw_error), 0.0, math.pi))
         route_progress_delta = float(
-            np.clip(self._last_route_progress_delta, -1.0, 5.0)
+            np.clip(self._last_route_progress_delta, 0.0, 5.0)
         )
         target_speed = max(0.5, float(getattr(self, "_last_adaptive_target_speed", 0.0)))
         speed_alignment = max(0.0, 1.0 - abs(speed_mps - target_speed) / target_speed)
@@ -3085,7 +3171,7 @@ class CarlaEnv(gym.Env):
 
     def reward_cost_contract(self):
         return {
-            "schema_version": 4,
+            "schema_version": 5,
             "environment": "CarlaEnv",
             "reward": {
                 "waypoint_update": self.REWARD_WAYPOINT_UPDATE,
@@ -3098,11 +3184,11 @@ class CarlaEnv(gym.Env):
                 "low_speed_penalty": self.REWARD_LOW_SPEED_PENALTY,
                 "lateral_penalty": {
                     "weight": self.REWARD_LATERAL_PENALTY,
-                    "formula": "(abs(lateral_distance) / max(1m, lane_width / 2)) ** 2",
+                    "formula": "(abs(forward_route_waypoint_lateral_distance) / max(1m, lane_width / 2)) ** 2",
                 },
                 "yaw_penalty": {
                     "weight": self.REWARD_YAW_PENALTY,
-                    "formula": "abs(route_heading_error_rad)",
+                    "formula": "abs(forward_route_waypoint_heading_error_rad)",
                 },
                 "steer_penalty": self.REWARD_STEER_PENALTY,
                 "steer_delta_penalty": self.REWARD_STEER_DELTA_PENALTY,
@@ -3185,7 +3271,9 @@ class CarlaEnv(gym.Env):
                 if self.route_reference_start_to_destination
                 else "current_position_to_destination",
                 "replan_from_current_position": not self.route_reference_start_to_destination,
-                "deviation_metric": "nearest_xy_distance_to_fixed_global_route_polyline",
+                "deviation_metric": "monotonic_local_xy_projection_to_fixed_global_route_polyline",
+                "progress_delta": "nonnegative_local_projection_increment",
+                "state_reference_waypoint": "route_guided_target_distance_lookahead",
             },
             "control": {
                 "formal_rl_actor_only": True,

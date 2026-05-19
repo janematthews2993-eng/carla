@@ -99,6 +99,7 @@ class TrainerSettings:
     training_contract: object = None
     training_context: object = None
     console_progress_only: bool = False
+    formal_offline_warmup_updates: int = 0
 
 
 class Trainer:
@@ -153,6 +154,10 @@ class Trainer:
         self.env_model_source_dir = settings.env_model_source_dir
         self.training_phase = settings.training_phase
         self.console_progress_only = settings.console_progress_only
+        self.formal_offline_warmup_updates = max(
+            0,
+            int(settings.formal_offline_warmup_updates),
+        )
         self.checkpoint_dir = os.path.join(log_dir, "checkpoints")
         self.checkpoint_archive_dir = os.path.join(self.checkpoint_dir, "archive")
         self.replay_buffer_dir = os.path.join(log_dir, "replay_buffer")
@@ -244,6 +249,10 @@ class Trainer:
             "adaptive_throttle_cap",
             "traffic_pressure",
             "nearby_npc_count",
+            "spawned_npc_vehicles",
+            "target_npc_vehicles",
+            "formal_throttle_cap",
+            "route_target_index",
             "terminal",
         )
 
@@ -1662,6 +1671,51 @@ class Trainer:
         except cv2.error:
             pass
 
+    def _run_formal_offline_warmup(self):
+        updates = int(self.formal_offline_warmup_updates)
+        if updates <= 0:
+            return
+        replay_samples = self._current_replay_samples()
+        batch_size_sac = int(getattr(self.algo, "batch_size_sac", 0))
+        required_samples = max(batch_size_sac, 1)
+        if replay_samples < required_samples:
+            raise RuntimeError(
+                "formal offline warmup requires enough envmodel replay samples: "
+                f"replay_samples={replay_samples} < required={required_samples}"
+            )
+        if not self.console_progress_only:
+            print(
+                "# Formal offline warmup: "
+                f"updates={updates} replay_samples={replay_samples}"
+            )
+        if self.console_progress_only:
+            warmup_steps = range(1, updates + 1)
+            bar = None
+        else:
+            bar = tqdm(
+                range(1, updates + 1),
+                desc="Formal offline warmup",
+                total=updates,
+                unit="update",
+                dynamic_ncols=True,
+                mininterval=5.0,
+            )
+            warmup_steps = bar
+        for update in warmup_steps:
+            self.algo.update_sac(self.writer)
+            if bar is not None:
+                bar.set_postfix_str(
+                    f"sac_step={self.algo.learning_steps_sac}",
+                    refresh=False,
+                )
+            if update % max(1, self.algo.record_interval) == 0:
+                self.writer.add_scalar(
+                    "formal/offline_warmup_update",
+                    update,
+                    self.algo.learning_steps_sac,
+                )
+        self.writer.flush()
+
     def _run_formal_rl_phase(
         self,
         collection_step,
@@ -1809,6 +1863,7 @@ class Trainer:
                         "environment collection steps are not counted. "
                         "formal_rl_step=0"
                     )
+                self._run_formal_offline_warmup()
             self._set_collection_mode(False)
             t = self._reset_training_episode()
             self._remember_progress(
@@ -1889,6 +1944,7 @@ class Trainer:
                         "environment collection steps are not counted. "
                         "formal_rl_step=0"
                     )
+                    self._run_formal_offline_warmup()
                 self._set_collection_mode(False)
                 t = self._reset_training_episode()
                 self._remember_progress(
