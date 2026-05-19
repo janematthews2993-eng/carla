@@ -33,11 +33,11 @@ USER_RL_TRAINING_START_BUTTON_OPTIONS = {
 # ========================= 用户配置区：环境模型读取 =========================
 # formal RL 只读取顶部 USER_ENV_MODEL_DIR 指定的 envmodel；不按采集/预训练步数做质量门槛。
 
-# 当前 reward/cost/action 契约版本；低于该版本的旧 envmodel 会被拒绝。
-USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 5
+# 当前 envmodel 是用户已训练模型；formal RL 必须直接读取，不触发重采集。
+USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 4
 
-# 禁止旧 reward/cost/action 契约直接进入 formal RL。
-USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
+# 允许用户已训练的旧契约 envmodel 直接进入 formal RL。
+USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = True
 
 # CARLA 根目录：固定使用 CARLA 0.9.16。
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
