@@ -104,7 +104,8 @@ USER_DRAW_GLOBAL_ROUTE_BLUE_LINE = False
 
 # 每个环境步内部推进多少个 CARLA 物理 tick；数值越小训练越快。
 # 2 是速度和车辆物理稳定性的折中；如只追求最快可改为 1。
-USER_PHYSICS_TICKS_PER_STEP = 2
+USER_PHYSICS_TICKS_PER_STEP = 1
+USER_SENSOR_WAIT_TIMEOUT = 0.5
 
 # 环境采集阶段是否严格直接执行全局路线 PID 控制，避免再次动作平滑导致转向滞后。
 USER_ROUTE_GUIDED_STRICT_CONTROL = True
@@ -133,6 +134,12 @@ USER_FORMAL_MAX_STEER = 0.42
 USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.05
 USER_FORMAL_CURRICULUM_ENABLED = True
 USER_FORMAL_CURRICULUM_WARMUP_STEPS = 30000
+USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER = 3.0
+USER_FORMAL_NPC_CURRICULUM_ENABLED = True
+USER_FORMAL_NPC_WARMUP_VEHICLES = 0
+USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS = 30000
+USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = 0.55
+USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = 0.35
 USER_OFFROAD_TERMINAL_GRACE_STEPS = 6
 USER_ROUTE_DEVIATION_GRACE_STEPS = 8
 USER_MAX_EPISODE_STEPS = 500
@@ -194,16 +201,18 @@ params = {
     "max_steer_control_delta": 0.05,
     "formal_max_steer": USER_FORMAL_MAX_STEER,
     "formal_max_steer_control_delta": USER_FORMAL_MAX_STEER_CONTROL_DELTA,
-    "min_ego_speed": 5.0,
-    "anti_stall_speed": 2.0,
-    "min_moving_throttle": 0.45,
-    "anti_stall_throttle": 0.85,
+    "min_ego_speed": 4.0,
+    "anti_stall_speed": 1.2,
+    "min_moving_throttle": 0.28,
+    "anti_stall_throttle": 0.45,
     "formal_rl_disable_anti_stall": False,
     "formal_pid_forbidden": True,
     "anti_stall_pid_free": True,
+    "emergency_blocked_stuck_grace_steps": 12,
     "reset_start_speed": 3.0,
     "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
-    "sensor_wait_timeout": 1.0,
+    "sensor_wait_timeout": USER_SENSOR_WAIT_TIMEOUT,
+    "adaptive_control_enabled": False,
     "carla_no_rendering_mode": USER_CARLA_NO_RENDERING_MODE,
     "npc_spawn_exclusion_radius": USER_NPC_SPAWN_EXCLUSION_RADIUS,
     "route_guided_collection": True,
@@ -229,6 +238,18 @@ params = {
     "route_deviation_terminal_distance": 4.8,
     "formal_curriculum_enabled": USER_FORMAL_CURRICULUM_ENABLED,
     "formal_curriculum_warmup_steps": USER_FORMAL_CURRICULUM_WARMUP_STEPS,
+    "formal_curriculum_initial_grace_multiplier": (
+        USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER
+    ),
+    "formal_npc_curriculum_enabled": USER_FORMAL_NPC_CURRICULUM_ENABLED,
+    "formal_npc_warmup_vehicles": USER_FORMAL_NPC_WARMUP_VEHICLES,
+    "formal_npc_curriculum_warmup_steps": USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS,
+    "formal_curriculum_initial_throttle_cap": (
+        USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP
+    ),
+    "formal_steer_saturation_throttle_cap": (
+        USER_FORMAL_STEER_SATURATION_THROTTLE_CAP
+    ),
     "offroad_terminal_grace_steps": USER_OFFROAD_TERMINAL_GRACE_STEPS,
     "route_deviation_grace_steps": USER_ROUTE_DEVIATION_GRACE_STEPS,
     # NOTE Task1:Roundabout
@@ -595,6 +616,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "anti_stall_pid_free": bool(
                     env_params.get("anti_stall_pid_free", False)
                 ),
+                "emergency_blocked_stuck_grace_steps": int(
+                    env_params.get("emergency_blocked_stuck_grace_steps", 0)
+                ),
                 "steer_safety_clamp": bool(
                     env_params.get("steer_safety_clamp", False)
                 ),
@@ -615,6 +639,24 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 ),
                 "formal_curriculum_warmup_steps": int(
                     env_params.get("formal_curriculum_warmup_steps", 0)
+                ),
+                "formal_curriculum_initial_grace_multiplier": float(
+                    env_params.get("formal_curriculum_initial_grace_multiplier", 1.0)
+                ),
+                "formal_npc_curriculum_enabled": bool(
+                    env_params.get("formal_npc_curriculum_enabled", False)
+                ),
+                "formal_npc_warmup_vehicles": int(
+                    env_params.get("formal_npc_warmup_vehicles", 0)
+                ),
+                "formal_npc_curriculum_warmup_steps": int(
+                    env_params.get("formal_npc_curriculum_warmup_steps", 0)
+                ),
+                "formal_curriculum_initial_throttle_cap": float(
+                    env_params.get("formal_curriculum_initial_throttle_cap", 1.0)
+                ),
+                "formal_steer_saturation_throttle_cap": float(
+                    env_params.get("formal_steer_saturation_throttle_cap", 1.0)
                 ),
                 "offroad_terminal_grace_steps": int(
                     env_params.get("offroad_terminal_grace_steps", 0)

@@ -865,6 +865,7 @@ class SafetyCriticSlacAlgorithm:
                     "timeout": float(info.get("is_timeout", False)),
                     "offroad": float(info.get("is_offroad", False)),
                     "route_deviation": float(info.get("route_deviation", False)),
+                    "stuck": float(info.get("is_stuck", False)),
                 }
             self.episode_costreturn = 0
             self.episode_rewardreturn = 0
@@ -1377,6 +1378,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
                     "timeout": float(info.get("is_timeout", False)),
                     "offroad": float(info.get("is_offroad", False)),
                     "route_deviation": float(info.get("route_deviation", False)),
+                    "stuck": float(info.get("is_stuck", False)),
                 }
 
             self.episode_costreturn = 0

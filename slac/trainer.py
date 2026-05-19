@@ -209,6 +209,8 @@ class Trainer:
 
         # Time to start training.
         self.start_time = time()
+        self._last_env_speed_time = self.start_time
+        self._last_env_speed_step = 0
 
     def _set_collection_mode(self, enabled):
         if hasattr(self.env, "set_collection_mode"):
@@ -1229,14 +1231,16 @@ class Trainer:
         return latent_pretrain_step
 
     def _record_train_scalars(self, step_env):
+        epoch_costreturns = self.algo.epoch_costreturns or [0.0]
+        epoch_rewardreturns = self.algo.epoch_rewardreturns or [0.0]
         self.writer.add_scalar(
             "cost/train",
-            np.mean(self.algo.epoch_costreturns),
+            np.mean(epoch_costreturns),
             global_step=step_env,
         )
         self.writer.add_scalar(
             "return/train",
-            np.mean(self.algo.epoch_rewardreturns),
+            np.mean(epoch_rewardreturns),
             global_step=step_env,
         )
         self.algo.epoch_costreturns = [0]
@@ -1272,6 +1276,12 @@ class Trainer:
 
     def _record_train_step_info(self, step_env):
         info = getattr(self.algo, "last_info", {}) or {}
+        now = time()
+        elapsed = max(1e-9, now - self._last_env_speed_time)
+        step_delta = max(0, int(step_env) - int(self._last_env_speed_step))
+        steps_per_second = float(step_delta) / elapsed
+        self._last_env_speed_time = now
+        self._last_env_speed_step = int(step_env)
         self.writer.add_scalar(
             "control/route_guided_used_train",
             float(info.get("route_guided_used", False)),
@@ -1300,6 +1310,16 @@ class Trainer:
             "control/anti_stall_active_train": float(info.get("anti_stall_active", False)),
             "control/throttle_before_envelope_train": info.get("throttle_before_envelope"),
             "control/throttle_after_envelope_train": info.get("throttle_after_envelope"),
+            "control/formal_throttle_cap_train": info.get("formal_throttle_cap"),
+            "control/zero_throttle_rate": info.get("zero_throttle_rate"),
+            "control/empty_control_rate": info.get("empty_control_rate"),
+            "control/formal_emergency_blocked_train": float(
+                info.get("formal_emergency_blocked", False)
+            ),
+            "env/formal_emergency_front_distance": info.get(
+                "formal_emergency_front_distance"
+            ),
+            "env/formal_emergency_distance": info.get("formal_emergency_distance"),
             "action/steer_abs_mean": abs(float(info.get("control_steer", 0.0))),
             "action/throttle_mean": info.get("control_throttle"),
             "action/brake_mean": info.get("control_brake"),
@@ -1315,6 +1335,7 @@ class Trainer:
             "env/adaptive_safety_distance_train": info.get("adaptive_safety_distance"),
             "env/spawned_npc_vehicles_train": info.get("spawned_npc_vehicles"),
             "env/requested_npc_vehicles_train": info.get("requested_npc_vehicles"),
+            "env/target_npc_vehicles_train": info.get("target_npc_vehicles"),
             "env/traffic_pressure_train": info.get("traffic_pressure"),
             "env/lateral_distance_train": info.get("lateral_distance"),
             "env/yaw_error_train": info.get("yaw_error"),
@@ -1326,6 +1347,14 @@ class Trainer:
             "env/carla_timeout_count": info.get("carla_timeout_count"),
             "env/offroad_consecutive_steps": info.get("offroad_consecutive_steps"),
             "env/route_deviation_consecutive_steps": info.get("route_deviation_consecutive_steps"),
+            "env/stuck_consecutive_steps": info.get("stuck_consecutive_steps"),
+            "env/emergency_blocked_consecutive_steps": info.get(
+                "emergency_blocked_consecutive_steps"
+            ),
+            "env/progress_stall_consecutive_steps": info.get("progress_stall_consecutive_steps"),
+            "env/zero_throttle_consecutive_steps": info.get("zero_throttle_consecutive_steps"),
+            "env/empty_control_consecutive_steps": info.get("empty_control_consecutive_steps"),
+            "env/steps_per_second": steps_per_second,
             "env/offroad_terminal_grace_steps": info.get("offroad_terminal_grace_steps"),
             "env/route_deviation_terminal_grace_steps": info.get("route_deviation_terminal_grace_steps"),
             "env/formal_curriculum_total_steps": info.get("formal_curriculum_total_steps"),
@@ -1354,6 +1383,7 @@ class Trainer:
         self.writer.add_scalar("episode/timeout_train", episode_summary["timeout"], step_env)
         self.writer.add_scalar("episode/offroad_train", episode_summary["offroad"], step_env)
         self.writer.add_scalar("episode/offroad_count", episode_summary["offroad"], step_env)
+        self.writer.add_scalar("episode/stuck_count", episode_summary.get("stuck", 0.0), step_env)
         self.writer.add_scalar(
             "episode/route_deviation_count",
             episode_summary.get("route_deviation", 0.0),
@@ -1537,6 +1567,8 @@ class Trainer:
 
     def train(self):
         self.start_time = time()
+        self._last_env_speed_time = self.start_time
+        self._last_env_speed_step = 0
         self._validate_existing_training_contract_file()
         checkpoint = self._load_checkpoint_if_available()
         self._write_training_contract_snapshot()

@@ -46,6 +46,8 @@ class CarlaEnv(gym.Env):
     REWARD_WAYPOINT_UPDATE = 1.0
     REWARD_STEP = -0.1
     REWARD_STALL_PENALTY = -0.1
+    REWARD_ALIVE = 0.02
+    REWARD_SPEED_FLOOR = 0.05
     REWARD_LOW_SPEED_PENALTY = 0.0
     REWARD_LATERAL_PENALTY = 0.0
     REWARD_STEER_PENALTY = 0.0
@@ -95,7 +97,8 @@ class CarlaEnv(gym.Env):
         self.max_ego_spawn_times = params['max_ego_spawn_times']
         self.ego_bp_filter = params['ego_vehicle_filter']
         self.number_of_walkers = params['number_of_walkers']
-        self.number_of_vehicles = params['number_of_vehicles']
+        self.base_number_of_vehicles = max(0, int(params['number_of_vehicles']))
+        self.number_of_vehicles = self.base_number_of_vehicles
         self.distances_from_start = params['distances_from_start']
         self.enable_display = params['enable_display']
         self.start = params['start']
@@ -157,6 +160,22 @@ class CarlaEnv(gym.Env):
         )
         self.reset_start_speed = params.get('reset_start_speed', 0.0)
         self.sensor_wait_timeout = params.get('sensor_wait_timeout', 1.0)
+        self.stuck_speed_threshold = max(
+            0.0,
+            float(params.get('stuck_speed_threshold', 0.35)),
+        )
+        self.stuck_progress_epsilon = max(
+            0.0,
+            float(params.get('stuck_progress_epsilon', 0.03)),
+        )
+        self.stuck_terminal_grace_steps = max(
+            0,
+            int(params.get('stuck_terminal_grace_steps', 40)),
+        )
+        self.emergency_blocked_stuck_grace_steps = max(
+            0,
+            int(params.get('emergency_blocked_stuck_grace_steps', 12)),
+        )
         self.carla_no_rendering_mode = bool(params.get('carla_no_rendering_mode', False))
         self.npc_spawn_exclusion_radius = max(0.0, float(params.get('npc_spawn_exclusion_radius', 25.0)))
         self.route_guided_collection = bool(params.get('route_guided_collection', True))
@@ -191,6 +210,27 @@ class CarlaEnv(gym.Env):
             1,
             int(params.get('formal_curriculum_warmup_steps', 30000)),
         )
+        self.formal_curriculum_initial_grace_multiplier = max(
+            1.0,
+            float(params.get('formal_curriculum_initial_grace_multiplier', 3.0)),
+        )
+        self.formal_npc_curriculum_enabled = bool(
+            params.get('formal_npc_curriculum_enabled', True)
+        )
+        self.formal_npc_curriculum_warmup_steps = max(
+            1,
+            int(params.get('formal_npc_curriculum_warmup_steps', self.formal_curriculum_warmup_steps)),
+        )
+        self.formal_npc_warmup_vehicles = min(
+            self.base_number_of_vehicles,
+            max(0, int(params.get('formal_npc_warmup_vehicles', min(2, self.base_number_of_vehicles)))),
+        )
+        self.formal_curriculum_initial_throttle_cap = float(
+            np.clip(params.get('formal_curriculum_initial_throttle_cap', 0.55), 0.05, 1.0)
+        )
+        self.formal_steer_saturation_throttle_cap = float(
+            np.clip(params.get('formal_steer_saturation_throttle_cap', 0.35), 0.05, 1.0)
+        )
         self.offroad_terminal_grace_steps = max(
             0,
             int(params.get('offroad_terminal_grace_steps', 6)),
@@ -212,6 +252,7 @@ class CarlaEnv(gym.Env):
         self.destroy_timeout_count = 0
         self.carla_timeout_count = 0
         self.episode_token = 0
+        self.isStuck = False
 
         # action and observation space
         self.action_space = spaces.Box(
@@ -296,6 +337,18 @@ class CarlaEnv(gym.Env):
         self.steer_safety_clamped = False
         self.steer_safety_speed_limited = False
         self.low_speed_steps = 0
+        self.stuck_consecutive_steps = 0
+        self.progress_stall_consecutive_steps = 0
+        self.zero_throttle_consecutive_steps = 0
+        self.empty_control_consecutive_steps = 0
+        self.episode_control_steps = 0
+        self.zero_throttle_steps = 0
+        self.empty_control_steps = 0
+        self.formal_emergency_blocked = False
+        self.formal_emergency_distance = 0.0
+        self.formal_emergency_front_distance = float("inf")
+        self.emergency_blocked_consecutive_steps = 0
+        self.formal_throttle_cap = 1.0
         self._route_guided_control_pending = None
         self._last_route_guided_diagnostics = {}
         self._last_route_guided_target_index = 0
@@ -429,6 +482,18 @@ class CarlaEnv(gym.Env):
                 self.steer_safety_clamped = False
                 self.steer_safety_speed_limited = False
                 self.low_speed_steps = 0
+                self.stuck_consecutive_steps = 0
+                self.progress_stall_consecutive_steps = 0
+                self.zero_throttle_consecutive_steps = 0
+                self.empty_control_consecutive_steps = 0
+                self.episode_control_steps = 0
+                self.zero_throttle_steps = 0
+                self.empty_control_steps = 0
+                self.formal_emergency_blocked = False
+                self.formal_emergency_distance = 0.0
+                self.formal_emergency_front_distance = float("inf")
+                self.emergency_blocked_consecutive_steps = 0
+                self.formal_throttle_cap = 1.0
                 self.offroad_consecutive_steps = 0
                 self.route_deviation_consecutive_steps = 0
                 self._effective_offroad_terminal_grace_steps = (
@@ -448,6 +513,7 @@ class CarlaEnv(gym.Env):
                 self._last_route_progress = 0.0
                 self._last_route_deviation = 0.0
                 self._last_route_progress_delta = 0.0
+                self.number_of_vehicles = self._effective_npc_vehicle_count()
                 self.requested_npc_vehicles = max(0, int(self.number_of_vehicles))
                 self.spawned_npc_vehicles = 0
                 self._last_adaptive_target_speed = max(
@@ -491,6 +557,7 @@ class CarlaEnv(gym.Env):
 
                 # Spawn surrounding vehicles. The configured number is the target
                 # NPC count, excluding the ego vehicle.
+                self.number_of_vehicles = self._effective_npc_vehicle_count()
                 requested_npc_vehicles = max(0, int(self.number_of_vehicles))
                 self.requested_npc_vehicles = requested_npc_vehicles
                 (
@@ -715,6 +782,7 @@ class CarlaEnv(gym.Env):
                 self.isSuccess = False
                 self.isOutOfLane = False
                 self.isOutOfRoute = False
+                self.isStuck = False
                 self.isSpecialSpeed = False
                 if self._route_guided_pid_enabled():
                     self._set_ego_forward_speed(self.reset_start_speed)
@@ -920,6 +988,37 @@ class CarlaEnv(gym.Env):
         if requested_npc_vehicles >= 40:
             return 4.0
         return self.NPC_ROUTE_SPAWN_SPACING_M
+
+    def _effective_npc_vehicle_count(self):
+        if self.collection_mode or not self.formal_npc_curriculum_enabled:
+            return self.base_number_of_vehicles
+        progress = float(self.formal_curriculum_total_steps) / float(
+            max(1, self.formal_npc_curriculum_warmup_steps)
+        )
+        progress = float(np.clip(progress, 0.0, 1.0))
+        count = int(round(
+            self.formal_npc_warmup_vehicles
+            + (self.base_number_of_vehicles - self.formal_npc_warmup_vehicles) * progress
+        ))
+        return max(0, min(self.base_number_of_vehicles, count))
+
+    def _formal_effective_throttle_cap(self, steer):
+        if self.collection_mode:
+            return 1.0
+        progress = float(self.formal_curriculum_total_steps) / float(
+            max(1, self.formal_curriculum_warmup_steps)
+        )
+        progress = float(np.clip(progress, 0.0, 1.0))
+        cap = self.formal_curriculum_initial_throttle_cap + (
+            1.0 - self.formal_curriculum_initial_throttle_cap
+        ) * progress
+        steer_limit = max(1e-6, float(self._actor_max_steer()))
+        steer_ratio = abs(float(steer)) / steer_limit
+        if steer_ratio >= 0.85:
+            cap = min(cap, self.formal_steer_saturation_throttle_cap)
+        elif steer_ratio >= 0.65:
+            cap = min(cap, max(self.formal_steer_saturation_throttle_cap, 0.45))
+        return float(np.clip(cap, 0.05, 1.0))
 
     def _is_roundabout_supplemental_location(self, location, center):
         if center is None:
@@ -1293,8 +1392,9 @@ class CarlaEnv(gym.Env):
             max(1, self.formal_curriculum_warmup_steps)
         )
         progress = float(np.clip(progress, 0.0, 1.0))
-        final_grace = 1 if base_grace > 0 else 0
-        return int(round(base_grace + (final_grace - base_grace) * progress))
+        initial_grace = int(math.ceil(base_grace * self.formal_curriculum_initial_grace_multiplier))
+        final_grace = base_grace
+        return int(round(initial_grace + (final_grace - initial_grace) * progress))
 
     def _refresh_violation_counters(self):
         route_deviation_active = bool(self._route_deviation_exceeded())
@@ -1390,6 +1490,100 @@ class CarlaEnv(gym.Env):
 
     def _anti_stall_enabled(self):
         return self.collection_mode or not self.formal_rl_disable_anti_stall
+
+    def _formal_emergency_obstacle(self, speed_mps):
+        traffic = self._traffic_context(float(speed_mps))
+        emergency_distance = max(2.5, min(7.0, 1.5 + float(speed_mps) * 0.55))
+        front_distance = float("inf")
+        if self.ego is not None:
+            ego_transform = self.ego.get_transform()
+            ego_location = ego_transform.location
+            ego_yaw = math.radians(ego_transform.rotation.yaw)
+            forward_x = math.cos(ego_yaw)
+            forward_y = math.sin(ego_yaw)
+            right_x = -math.sin(ego_yaw)
+            right_y = math.cos(ego_yaw)
+            lane_width = float(getattr(getattr(self, "target_waypoint", None), "lane_width", 3.5))
+            lateral_window = max(1.4, min(2.2, lane_width * 0.55))
+            scan_distance = max(8.0, emergency_distance + 2.0)
+            ego_id = getattr(self.ego, "id", None)
+            for vehicle in list(getattr(self, "vehicle_list", []) or []):
+                if vehicle is None or getattr(vehicle, "id", None) == ego_id:
+                    continue
+                if hasattr(vehicle, "is_alive") and not vehicle.is_alive:
+                    continue
+                try:
+                    location = vehicle.get_location()
+                except Exception:
+                    continue
+                dx = location.x - ego_location.x
+                dy = location.y - ego_location.y
+                longitudinal = dx * forward_x + dy * forward_y
+                lateral = dx * right_x + dy * right_y
+                if 0.25 < longitudinal <= scan_distance and abs(lateral) <= lateral_window:
+                    front_distance = min(front_distance, float(longitudinal))
+        blocked = bool(math.isfinite(front_distance) and front_distance <= emergency_distance)
+        self.formal_emergency_blocked = blocked
+        self.formal_emergency_distance = emergency_distance
+        self.formal_emergency_front_distance = front_distance
+        if blocked and float(speed_mps) <= max(self.anti_stall_speed, self.stuck_speed_threshold):
+            self.emergency_blocked_consecutive_steps += 1
+        else:
+            self.emergency_blocked_consecutive_steps = 0
+        return blocked, traffic
+
+    def _steer_aware_throttle_floor(self, throttle_floor, steer):
+        requested_floor = float(throttle_floor)
+        throttle_floor = requested_floor
+        steer_limit = max(1e-6, float(self._actor_max_steer()))
+        steer_ratio = abs(float(steer)) / steer_limit
+        if steer_ratio >= 0.85:
+            throttle_floor *= 0.45
+        elif steer_ratio >= 0.65:
+            throttle_floor *= 0.65
+        minimum_floor = 0.20 if requested_floor >= self.anti_stall_throttle * 0.80 else 0.12
+        return float(np.clip(max(minimum_floor, throttle_floor), 0.0, 1.0))
+
+    def _update_motion_counters(self, speed_mps, progress_delta):
+        if self.collection_mode:
+            return
+        throttle = float(self.applied_control[0])
+        brake = float(self.applied_control[1])
+        speed_mps = float(speed_mps)
+        progress_delta = float(progress_delta)
+
+        zero_throttle = throttle <= 1e-5
+        empty_control = zero_throttle and brake <= 1e-5
+        progress_stalled = progress_delta <= self.stuck_progress_epsilon
+        low_speed = speed_mps <= self.stuck_speed_threshold
+        coasting_without_control = (
+            empty_control
+            and speed_mps < max(self.min_ego_speed, self.anti_stall_speed)
+            and progress_stalled
+        )
+
+        self.episode_control_steps += 1
+        if zero_throttle:
+            self.zero_throttle_steps += 1
+            self.zero_throttle_consecutive_steps += 1
+        else:
+            self.zero_throttle_consecutive_steps = 0
+
+        if empty_control:
+            self.empty_control_steps += 1
+            self.empty_control_consecutive_steps += 1
+        else:
+            self.empty_control_consecutive_steps = 0
+
+        if progress_stalled:
+            self.progress_stall_consecutive_steps += 1
+        else:
+            self.progress_stall_consecutive_steps = 0
+
+        if (low_speed or coasting_without_control) and not self.formal_emergency_blocked:
+            self.stuck_consecutive_steps += 1
+        else:
+            self.stuck_consecutive_steps = 0
 
     def _actor_max_steer(self):
         if self.collection_mode:
@@ -1677,6 +1871,7 @@ class CarlaEnv(gym.Env):
     def _action_to_control(self, action):  # NOSONAR
         action = np.clip(np.asarray(action, dtype=np.float32), self.action_space.low, self.action_space.high)
         accel, steer = action
+        formal_mode = not self.collection_mode
         self.anti_stall_forced = False
         self.anti_stall_active = False
         self.min_moving_forced = False
@@ -1695,62 +1890,52 @@ class CarlaEnv(gym.Env):
             brake = 0.0
 
         speed = get_speed(self.ego) / 3.6
-        adaptive_context = self._adaptive_control_context(speed)
-        blocked = bool(getattr(self, 'front_vehicle', False)) or bool(
-            adaptive_context["front_vehicle_blocked"]
-        )
-        route_error_active = bool(adaptive_context["route_error_active"])
-        route_error_severity = float(adaptive_context["route_error_severity"])
+        adaptive_context = None
+        emergency_blocked = False
+        if formal_mode and not self.adaptive_control_enabled:
+            emergency_blocked, _ = self._formal_emergency_obstacle(speed)
+        else:
+            adaptive_context = self._adaptive_control_context(speed)
+            emergency_blocked = bool(getattr(self, 'front_vehicle', False)) or bool(
+                adaptive_context["front_vehicle_blocked"]
+            )
         if speed < self.anti_stall_speed:
             self.low_speed_steps += 1
         else:
             self.low_speed_steps = 0
 
         steer_limit = self._actor_max_steer()
-        if not self.collection_mode and self.adaptive_control_enabled:
+        if formal_mode and self.adaptive_control_enabled and adaptive_context is not None:
             steer_limit = adaptive_context["adaptive_steer_limit"]
         steer = float(np.clip(steer, -steer_limit, steer_limit))
-        steer = self._formal_steer_safety_limit(steer, adaptive_context)
-        route_error_active = route_error_active or self.steer_safety_clamped
+        if formal_mode and self.adaptive_control_enabled:
+            steer = self._formal_steer_safety_limit(steer, adaptive_context)
+
         target_control = np.array([throttle, brake, steer], dtype=np.float32)
         self.throttle_before_envelope = float(target_control[0])
-        force_drive = False
-        if (
-            self._anti_stall_enabled()
-            and not blocked
-            and target_control[1] <= 1e-6
-        ):
-            if speed < self.anti_stall_speed or self.low_speed_steps >= 2:
-                target_control[0] = max(target_control[0], self.anti_stall_throttle)
-                target_control[1] = 0.0
-                force_drive = True
-                self.anti_stall_forced = True
-                self.anti_stall_active = True
-            elif speed < self.min_ego_speed:
-                target_control[0] = max(target_control[0], self.min_moving_throttle)
-                target_control[1] = 0.0
-                force_drive = True
-                self.min_moving_forced = True
-                self.anti_stall_active = True
-        self.throttle_after_envelope = float(target_control[0])
+
         if target_control[1] > 0 and self.applied_control[0] > 0.02:
             target_control[1] = 0.0
         if target_control[0] > 0 and self.applied_control[1] > 0.02:
-            if force_drive:
-                self.applied_control[1] = 0.0
-            else:
-                target_control[0] = 0.0
-        if route_error_active and not self.collection_mode:
+            target_control[0] = 0.0
+
+        if formal_mode and self.adaptive_control_enabled and adaptive_context is not None:
+            route_error_active = bool(adaptive_context["route_error_active"]) or self.steer_safety_clamped
+            route_error_severity = float(adaptive_context["route_error_severity"])
+        else:
+            route_error_active = False
+            route_error_severity = 0.0
+
+        if route_error_active and formal_mode and self.adaptive_control_enabled:
             severity = float(np.clip(max(route_error_severity, 1.0), 1.0, 3.0))
             throttle_cap = max(
                 0.08,
                 self.min_moving_throttle * max(0.25, 0.70 - 0.15 * severity),
             )
-            if self.adaptive_control_enabled:
-                throttle_cap = min(
-                    throttle_cap,
-                    float(adaptive_context["adaptive_throttle_cap"]),
-                )
+            throttle_cap = min(
+                throttle_cap,
+                float(adaptive_context["adaptive_throttle_cap"]),
+            )
             speed_for_brake = max(
                 float(adaptive_context["adaptive_target_speed"]),
                 self.anti_stall_speed,
@@ -1765,7 +1950,7 @@ class CarlaEnv(gym.Env):
                 target_control[0] = min(target_control[0], throttle_cap)
                 target_control[1] = 0.0
             self.steer_safety_speed_limited = True
-        elif not self.collection_mode and self.adaptive_control_enabled:
+        elif formal_mode and self.adaptive_control_enabled and adaptive_context is not None:
             target_speed = float(adaptive_context["adaptive_target_speed"])
             throttle_cap = float(adaptive_context["adaptive_throttle_cap"])
             front_blocked = bool(adaptive_context["front_vehicle_blocked"])
@@ -1780,7 +1965,7 @@ class CarlaEnv(gym.Env):
                         min(self.max_brake, brake_request),
                     )
                 self.steer_safety_speed_limited = front_blocked
-            elif speed < target_speed * 0.60 and not blocked:
+            elif speed < target_speed * 0.60 and not emergency_blocked:
                 target_control[0] = max(
                     target_control[0],
                     min(throttle_cap, self.min_moving_throttle),
@@ -1789,12 +1974,48 @@ class CarlaEnv(gym.Env):
                 self.min_moving_forced = True
             target_control[0] = min(target_control[0], throttle_cap)
 
+        force_drive = False
+        if emergency_blocked:
+            target_control[0] = 0.0
+            if speed > 0.25:
+                target_control[1] = max(target_control[1], min(self.max_brake, 0.08))
+            else:
+                target_control[1] = 0.0
+            self.steer_safety_speed_limited = True
+        elif self._anti_stall_enabled() and target_control[1] <= 1e-6:
+            if speed < self.anti_stall_speed or self.low_speed_steps >= 2:
+                throttle_floor = self._steer_aware_throttle_floor(
+                    self.anti_stall_throttle,
+                    target_control[2],
+                )
+                target_control[0] = max(target_control[0], throttle_floor)
+                target_control[1] = 0.0
+                force_drive = True
+                self.anti_stall_forced = True
+                self.anti_stall_active = True
+            elif speed < self.min_ego_speed:
+                throttle_floor = self._steer_aware_throttle_floor(
+                    self.min_moving_throttle,
+                    target_control[2],
+                )
+                target_control[0] = max(target_control[0], throttle_floor)
+                target_control[1] = 0.0
+                force_drive = True
+                self.min_moving_forced = True
+                self.anti_stall_active = True
+        if formal_mode:
+            self.formal_throttle_cap = self._formal_effective_throttle_cap(target_control[2])
+            target_control[0] = min(target_control[0], self.formal_throttle_cap)
+        else:
+            self.formal_throttle_cap = 1.0
+        self.throttle_after_envelope = float(target_control[0])
+
         max_delta = np.array([
             self.max_throttle_delta,
             self.max_brake_delta,
             self._actor_steer_control_delta()], dtype=np.float32)
         if force_drive:
-            max_delta[0] = max(max_delta[0], self.anti_stall_throttle)
+            max_delta[0] = max(max_delta[0], float(target_control[0]))
             max_delta[1] = max(max_delta[1], self.max_brake)
         self.applied_control = self.applied_control + np.clip(
             target_control - self.applied_control, -max_delta, max_delta)
@@ -2399,6 +2620,39 @@ class CarlaEnv(gym.Env):
                 pass
             self.isOutOfLane = True
             return True
+
+        if (
+            not self.collection_mode
+            and self.emergency_blocked_stuck_grace_steps > 0
+            and self.emergency_blocked_consecutive_steps > self.emergency_blocked_stuck_grace_steps
+        ):
+            print(
+                'Blocked stuck! Episode %d cost %d steps blocked %d grace %d front %.3f .' % (
+                    self.reset_step,
+                    self.time_step,
+                    self.emergency_blocked_consecutive_steps,
+                    self.emergency_blocked_stuck_grace_steps,
+                    float(self.formal_emergency_front_distance),
+                )
+            )
+            self.isStuck = True
+            return True
+
+        if (
+            not self.collection_mode
+            and self.stuck_terminal_grace_steps > 0
+            and self.stuck_consecutive_steps > self.stuck_terminal_grace_steps
+        ):
+            print(
+                'Stuck! Episode %d cost %d steps stuck %d grace %d .' % (
+                    self.reset_step,
+                    self.time_step,
+                    self.stuck_consecutive_steps,
+                    self.stuck_terminal_grace_steps,
+                )
+            )
+            self.isStuck = True
+            return True
         
         #If at destination
         if self.dest is not None:
@@ -2449,13 +2703,21 @@ class CarlaEnv(gym.Env):
 
         r_step = self.REWARD_STEP
         r_progress = 0.0
+        r_alive = 0.0
+        r_speed_floor = 0.0
         r_terminal = 0.0
+        route_delta = 0.0
         try:
             state = self._get_state()
             speed_mps = float(state[2])
         except Exception:
             speed_mps = 0.0
         if not self.collection_mode:
+            r_alive = self.REWARD_ALIVE
+            if self.min_ego_speed > 1e-6:
+                r_speed_floor = self.REWARD_SPEED_FLOOR * float(
+                    np.clip(speed_mps / self.min_ego_speed, 0.0, 1.0)
+                )
             if self.ego is not None and len(self.path) >= 2:
                 route_progress, route_deviation = self._route_progress_and_deviation(
                     self.ego.get_location()
@@ -2466,16 +2728,13 @@ class CarlaEnv(gym.Env):
                 self._last_route_deviation = route_deviation
                 r_progress = self.REWARD_ROUTE_PROGRESS * float(np.clip(route_delta, -1.0, 6.0))
 
-            adaptive_context = self._adaptive_control_context(speed_mps)
-            blocked_by_traffic = bool(getattr(self, 'front_vehicle', False)) or bool(
-                adaptive_context["front_vehicle_blocked"]
-            )
-            if speed_mps < 0.2 and not blocked_by_traffic:
+            if speed_mps < 0.2 and not self.formal_emergency_blocked:
                 r_terminal += self.REWARD_STALL_PENALTY
             if self.isSuccess:
                 r_terminal += self.REWARD_TERMINAL_SUCCESS
+            self._update_motion_counters(speed_mps, route_delta)
 
-        r = r_update + r_step + r_progress + r_terminal
+        r = r_update + r_step + r_alive + r_speed_floor + r_progress + r_terminal
 
         return r
 
@@ -2486,6 +2745,8 @@ class CarlaEnv(gym.Env):
             "reward": {
                 "waypoint_update": self.REWARD_WAYPOINT_UPDATE,
                 "step": self.REWARD_STEP,
+                "alive": self.REWARD_ALIVE,
+                "speed_floor": self.REWARD_SPEED_FLOOR,
                 "stall_penalty": self.REWARD_STALL_PENALTY,
                 "route_progress": self.REWARD_ROUTE_PROGRESS,
                 "terminal_success": self.REWARD_TERMINAL_SUCCESS,
@@ -2526,8 +2787,23 @@ class CarlaEnv(gym.Env):
                 "route_deviation_terminal_distance_m": float(self.route_deviation_terminal_distance),
                 "formal_curriculum_enabled": bool(self.formal_curriculum_enabled),
                 "formal_curriculum_warmup_steps": int(self.formal_curriculum_warmup_steps),
+                "formal_curriculum_initial_grace_multiplier": float(
+                    self.formal_curriculum_initial_grace_multiplier
+                ),
+                "formal_npc_curriculum_enabled": bool(self.formal_npc_curriculum_enabled),
+                "formal_npc_warmup_vehicles": int(self.formal_npc_warmup_vehicles),
+                "formal_npc_curriculum_warmup_steps": int(
+                    self.formal_npc_curriculum_warmup_steps
+                ),
+                "formal_curriculum_initial_throttle_cap": float(
+                    self.formal_curriculum_initial_throttle_cap
+                ),
+                "formal_steer_saturation_throttle_cap": float(
+                    self.formal_steer_saturation_throttle_cap
+                ),
                 "offroad_terminal_grace_steps": int(self.offroad_terminal_grace_steps),
                 "route_deviation_grace_steps": int(self.route_deviation_grace_steps),
+                "stuck_terminal_grace_steps": int(self.stuck_terminal_grace_steps),
                 "destination_distance_m": self.DESTINATION_SUCCESS_DISTANCE_M,
                 "max_time_episode": int(self.max_time_episode),
             },
@@ -2552,8 +2828,12 @@ class CarlaEnv(gym.Env):
                 "steer_safety_yaw_threshold": float(self.steer_safety_yaw_threshold),
                 "formal_max_steer": float(self.formal_max_steer),
                 "formal_max_steer_control_delta": float(self.formal_max_steer_control_delta),
+                "emergency_blocked_stuck_grace_steps": int(
+                    self.emergency_blocked_stuck_grace_steps
+                ),
                 "adaptive_control_enabled": bool(self.adaptive_control_enabled),
                 "adaptive_reference_npc_vehicles": int(self.adaptive_reference_npc_vehicles),
+                "formal_actor_only_envelope": "action limits, steering rate limit, throttle/brake mutex, PID-free anti-stall, emergency near-obstacle brake only",
                 "adaptive_target_speed": "computed from route_curvature, route_error, speed, front_vehicle_distance, and nearby_npc_count",
                 "adaptive_steer_limit": "computed from route_curvature, route_error, speed, and traffic_pressure",
                 "action_low": self.action_space.low.astype(float).tolist(),
@@ -2582,12 +2862,16 @@ class CarlaEnv(gym.Env):
         front_vehicle_distance = float(adaptive_context["front_vehicle_distance"])
         if not math.isfinite(front_vehicle_distance):
             front_vehicle_distance = 999.0
+        formal_emergency_front_distance = float(self.formal_emergency_front_distance)
+        if not math.isfinite(formal_emergency_front_distance):
+            formal_emergency_front_distance = 999.0
         info = {
             "is_success": bool(self.isSuccess),
             "is_collision": bool(self.isCollided),
             "is_timeout": bool(self.isTimeOut),
             "is_offroad": bool(self._last_offroad_active or self.isOutOfLane),
             "is_out_of_route": bool(self.isOutOfRoute),
+            "is_stuck": bool(self.isStuck),
             "route_deviation": bool(self._last_route_deviation_active),
             "route_guided_used": route_guided_used,
             "actor_used": not route_guided_used,
@@ -2607,6 +2891,13 @@ class CarlaEnv(gym.Env):
             "anti_stall_forced": bool(self.anti_stall_forced),
             "anti_stall_active": bool(self.anti_stall_active),
             "min_moving_forced": bool(self.min_moving_forced),
+            "formal_emergency_blocked": bool(self.formal_emergency_blocked),
+            "formal_emergency_distance": float(self.formal_emergency_distance),
+            "formal_emergency_front_distance": formal_emergency_front_distance,
+            "emergency_blocked_consecutive_steps": int(
+                self.emergency_blocked_consecutive_steps
+            ),
+            "formal_throttle_cap": float(self.formal_throttle_cap),
             "throttle_before_envelope": float(self.throttle_before_envelope),
             "throttle_after_envelope": float(self.throttle_after_envelope),
             "steer_safety_clamped": bool(self.steer_safety_clamped),
@@ -2627,14 +2918,34 @@ class CarlaEnv(gym.Env):
             "adaptive_safety_distance": float(adaptive_context["safety_distance"]),
             "spawned_npc_vehicles": int(adaptive_context["spawned_npc_vehicles"]),
             "requested_npc_vehicles": int(self.requested_npc_vehicles),
+            "target_npc_vehicles": int(self.base_number_of_vehicles),
+            "formal_npc_curriculum_enabled": bool(self.formal_npc_curriculum_enabled),
+            "formal_npc_warmup_vehicles": int(self.formal_npc_warmup_vehicles),
             "front_vehicle": front_vehicle,
             "lateral_distance": lateral_distance,
             "route_deviation_distance": float(self._last_route_deviation),
             "offroad_consecutive_steps": int(self.offroad_consecutive_steps),
             "route_deviation_consecutive_steps": int(self.route_deviation_consecutive_steps),
+            "stuck_consecutive_steps": int(self.stuck_consecutive_steps),
+            "progress_stall_consecutive_steps": int(self.progress_stall_consecutive_steps),
+            "zero_throttle_consecutive_steps": int(self.zero_throttle_consecutive_steps),
+            "empty_control_consecutive_steps": int(self.empty_control_consecutive_steps),
+            "zero_throttle_rate": float(
+                self.zero_throttle_steps / max(1, self.episode_control_steps)
+            ),
+            "empty_control_rate": float(
+                self.empty_control_steps / max(1, self.episode_control_steps)
+            ),
+            "stuck_terminal_grace_steps": int(self.stuck_terminal_grace_steps),
+            "emergency_blocked_stuck_grace_steps": int(
+                self.emergency_blocked_stuck_grace_steps
+            ),
             "offroad_terminal_grace_steps": int(self._effective_offroad_terminal_grace_steps),
             "route_deviation_terminal_grace_steps": int(self._effective_route_deviation_grace_steps),
             "formal_curriculum_total_steps": int(self.formal_curriculum_total_steps),
+            "formal_curriculum_initial_grace_multiplier": float(
+                self.formal_curriculum_initial_grace_multiplier
+            ),
             "reset_fail_count": int(self.reset_fail_count),
             "destroy_timeout_count": int(self.destroy_timeout_count),
             "carla_timeout_count": int(self.carla_timeout_count),

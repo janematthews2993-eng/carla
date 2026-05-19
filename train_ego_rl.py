@@ -62,7 +62,7 @@ USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
 
 # ========================= 用户配置区：NPC 分布参数 =========================
 # NPC 生成排除半径：只保护 ego 起点附近，避免 NPC 直接刷在 ego 身边。
-USER_NPC_SPAWN_EXCLUSION_RADIUS = 8.0
+USER_NPC_SPAWN_EXCLUSION_RADIUS = 45.0
 
 # NPC 每回合随机化开关：True 每回合更换 Traffic Manager 随机种子。
 USER_NPC_RANDOMIZE_EACH_EPISODE = True
@@ -91,7 +91,7 @@ USER_TM_HYBRID_PHYSICS = False
 USER_TM_HYBRID_RADIUS = 70.0
 USER_TM_SPEED_DIFFERENCE = -40.0
 USER_TM_DISABLE_AUTO_LANE_CHANGE = True
-USER_ADAPTIVE_CONTROL_ENABLED = True
+USER_ADAPTIVE_CONTROL_ENABLED = False
 
 # ========================= 用户配置区：正式 RL 算法参数 =========================
 # Formal RL 控制安全夹紧：禁止 PID，只允许对 actor 输出做物理安全约束。
@@ -99,17 +99,24 @@ USER_FORMAL_MAX_STEER = 0.42
 USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.05
 USER_FORMAL_BRAKE_DEADBAND = 1.10
 USER_FORMAL_MAX_BRAKE = 0.12
-USER_FORMAL_MIN_EGO_SPEED = 6.0
-USER_FORMAL_ANTI_STALL_SPEED = 1.8
-USER_FORMAL_MIN_MOVING_THROTTLE = 0.45
-USER_FORMAL_ANTI_STALL_THROTTLE = 0.70
-USER_FORMAL_STEER_SAFETY_CLAMP = True
+USER_FORMAL_MIN_EGO_SPEED = 4.0
+USER_FORMAL_ANTI_STALL_SPEED = 1.2
+USER_FORMAL_MIN_MOVING_THROTTLE = 0.28
+USER_FORMAL_ANTI_STALL_THROTTLE = 0.45
+USER_FORMAL_STEER_SAFETY_CLAMP = False
 USER_FORMAL_STEER_SAFETY_LATERAL_M = 0.60
 USER_FORMAL_STEER_SAFETY_YAW_RAD = 0.25
+USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS = 12
 
 # 正式 RL 终止 curriculum：轻微连续偏离先给 grace，避免初期短回合。
 USER_FORMAL_CURRICULUM_ENABLED = True
 USER_FORMAL_CURRICULUM_WARMUP_STEPS = 30000
+USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER = 3.0
+USER_FORMAL_NPC_CURRICULUM_ENABLED = True
+USER_FORMAL_NPC_WARMUP_VEHICLES = 0
+USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS = 30000
+USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = 0.55
+USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = 0.35
 USER_OFFROAD_TERMINAL_GRACE_STEPS = 6
 USER_ROUTE_DEVIATION_GRACE_STEPS = 8
 USER_MAX_EPISODE_STEPS = 500
@@ -126,6 +133,10 @@ USER_TASK_NAME = "Sensors"
 
 # 动作重复次数：每个策略动作重复执行多少个 CARLA 环境步。
 USER_ACTION_REPEAT = 4
+
+# Formal RL 性能参数：保留传感器渲染，但减少每个策略动作内部 CARLA tick 和等待时间。
+USER_PHYSICS_TICKS_PER_STEP = 1
+USER_SENSOR_WAIT_TIMEOUT = 0.5
 
 # 图像输入尺寸：camera、lidar、birdeye 都会缩放到该尺寸。
 USER_IMAGE_SIZE = 64
@@ -332,7 +343,10 @@ def _adaptive_formal_control_params():
             )
         ),
         "max_brake": float(
-            min(0.25, max(USER_FORMAL_MAX_BRAKE, USER_FORMAL_MAX_BRAKE + 0.06 * high_density))
+            min(
+                0.25,
+                max(USER_FORMAL_MAX_BRAKE, USER_FORMAL_MAX_BRAKE + 0.06 * high_density),
+            )
         ),
     }
 
@@ -360,7 +374,12 @@ def _make_user_environment_params():
     params["steer_safety_yaw_threshold"] = USER_FORMAL_STEER_SAFETY_YAW_RAD
     params["formal_max_steer"] = USER_FORMAL_MAX_STEER
     params["formal_max_steer_control_delta"] = USER_FORMAL_MAX_STEER_CONTROL_DELTA
+    params["emergency_blocked_stuck_grace_steps"] = (
+        USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS
+    )
     params["brake_deadband"] = USER_FORMAL_BRAKE_DEADBAND
+    params["physics_ticks_per_step"] = USER_PHYSICS_TICKS_PER_STEP
+    params["sensor_wait_timeout"] = USER_SENSOR_WAIT_TIMEOUT
     params.update(_adaptive_formal_control_params())
     params["adaptive_control_enabled"] = USER_ADAPTIVE_CONTROL_ENABLED
     params["adaptive_reference_npc_vehicles"] = max(
@@ -372,6 +391,20 @@ def _make_user_environment_params():
     )
     params["formal_curriculum_enabled"] = USER_FORMAL_CURRICULUM_ENABLED
     params["formal_curriculum_warmup_steps"] = USER_FORMAL_CURRICULUM_WARMUP_STEPS
+    params["formal_curriculum_initial_grace_multiplier"] = (
+        USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER
+    )
+    params["formal_npc_curriculum_enabled"] = USER_FORMAL_NPC_CURRICULUM_ENABLED
+    params["formal_npc_warmup_vehicles"] = USER_FORMAL_NPC_WARMUP_VEHICLES
+    params["formal_npc_curriculum_warmup_steps"] = (
+        USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS
+    )
+    params["formal_curriculum_initial_throttle_cap"] = (
+        USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP
+    )
+    params["formal_steer_saturation_throttle_cap"] = (
+        USER_FORMAL_STEER_SATURATION_THROTTLE_CAP
+    )
     params["offroad_terminal_grace_steps"] = USER_OFFROAD_TERMINAL_GRACE_STEPS
     params["route_deviation_grace_steps"] = USER_ROUTE_DEVIATION_GRACE_STEPS
     params["max_time_episode"] = USER_MAX_EPISODE_STEPS * USER_ACTION_REPEAT
@@ -498,6 +531,13 @@ def _print_formal_rl_startup_banner(cli_defaults):
         f"min_ego_speed={USER_ENVIRONMENT_PARAMS['min_ego_speed']:.2f}, "
         f"min_moving_throttle={USER_ENVIRONMENT_PARAMS['min_moving_throttle']:.2f}, "
         f"anti_stall_throttle={USER_ENVIRONMENT_PARAMS['anti_stall_throttle']:.2f}, "
+        "blocked_grace="
+        f"{USER_ENVIRONMENT_PARAMS['emergency_blocked_stuck_grace_steps']}, "
+        "npc_warmup="
+        f"{USER_ENVIRONMENT_PARAMS['formal_npc_warmup_vehicles']}->"
+        f"{USER_ENVIRONMENT_PARAMS['number_of_vehicles']}, "
+        "throttle_cap="
+        f"{USER_ENVIRONMENT_PARAMS['formal_curriculum_initial_throttle_cap']:.2f}, "
         f"max_brake={USER_ENVIRONMENT_PARAMS['max_brake']:.2f}"
     )
     print(f"ENV_MODEL_DIR={USER_ENV_MODEL_DIR}")
@@ -551,6 +591,25 @@ def _make_user_cli_defaults():
             "anti_stall_speed": adaptive_control["anti_stall_speed"],
             "min_moving_throttle": adaptive_control["min_moving_throttle"],
             "anti_stall_throttle": adaptive_control["anti_stall_throttle"],
+            "emergency_blocked_stuck_grace_steps": (
+                USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS
+            ),
+            "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
+            "sensor_wait_timeout": USER_SENSOR_WAIT_TIMEOUT,
+            "formal_curriculum_initial_grace_multiplier": (
+                USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER
+            ),
+            "formal_npc_curriculum_enabled": USER_FORMAL_NPC_CURRICULUM_ENABLED,
+            "formal_npc_warmup_vehicles": USER_FORMAL_NPC_WARMUP_VEHICLES,
+            "formal_npc_curriculum_warmup_steps": (
+                USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS
+            ),
+            "formal_curriculum_initial_throttle_cap": (
+                USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP
+            ),
+            "formal_steer_saturation_throttle_cap": (
+                USER_FORMAL_STEER_SATURATION_THROTTLE_CAP
+            ),
             "terminate_on_route_deviation": USER_TERMINATE_ON_ROUTE_DEVIATION,
             "route_deviation_terminal_distance": (
                 USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M
@@ -586,12 +645,8 @@ def _configure_roundabout_npc_distribution():
     CarlaEnv.NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = (
         USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M
     )
-    CarlaEnv.NPC_ROUNDABOUT_INNER_RADIUS_M = (
-        USER_NPC_ROUNDABOUT_INNER_RADIUS_M
-    )
-    CarlaEnv.NPC_ROUNDABOUT_OUTER_RADIUS_M = (
-        USER_NPC_ROUNDABOUT_OUTER_RADIUS_M
-    )
+    CarlaEnv.NPC_ROUNDABOUT_INNER_RADIUS_M = USER_NPC_ROUNDABOUT_INNER_RADIUS_M
+    CarlaEnv.NPC_ROUNDABOUT_OUTER_RADIUS_M = USER_NPC_ROUNDABOUT_OUTER_RADIUS_M
     CarlaEnv.NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = (
         USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M
     )
@@ -713,12 +768,31 @@ def _validate_locked_formal_rl_environment():
     expected_controls = {
         "formal_pid_forbidden": True,
         "formal_rl_disable_anti_stall": False,
-        "steer_safety_clamp": True,
-        "adaptive_control_enabled": True,
+        "steer_safety_clamp": False,
+        "adaptive_control_enabled": False,
         "formal_max_steer": USER_FORMAL_MAX_STEER,
         "formal_max_steer_control_delta": USER_FORMAL_MAX_STEER_CONTROL_DELTA,
+        "emergency_blocked_stuck_grace_steps": (
+            USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS
+        ),
+        "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
+        "sensor_wait_timeout": USER_SENSOR_WAIT_TIMEOUT,
         "formal_curriculum_enabled": USER_FORMAL_CURRICULUM_ENABLED,
         "formal_curriculum_warmup_steps": USER_FORMAL_CURRICULUM_WARMUP_STEPS,
+        "formal_curriculum_initial_grace_multiplier": (
+            USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER
+        ),
+        "formal_npc_curriculum_enabled": USER_FORMAL_NPC_CURRICULUM_ENABLED,
+        "formal_npc_warmup_vehicles": USER_FORMAL_NPC_WARMUP_VEHICLES,
+        "formal_npc_curriculum_warmup_steps": (
+            USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS
+        ),
+        "formal_curriculum_initial_throttle_cap": (
+            USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP
+        ),
+        "formal_steer_saturation_throttle_cap": (
+            USER_FORMAL_STEER_SATURATION_THROTTLE_CAP
+        ),
         "offroad_terminal_grace_steps": USER_OFFROAD_TERMINAL_GRACE_STEPS,
         "route_deviation_grace_steps": USER_ROUTE_DEVIATION_GRACE_STEPS,
         "max_time_episode": USER_MAX_EPISODE_STEPS * USER_ACTION_REPEAT,
@@ -739,7 +813,9 @@ def _validate_locked_formal_rl_environment():
     for key, (lower, upper) in scalar_ranges.items():
         value = float(USER_ENVIRONMENT_PARAMS.get(key, 0.0))
         if value < lower or value > upper:
-            mismatches.append(f"{key}: formal={value!r} expected_range=[{lower}, {upper}]")
+            mismatches.append(
+                f"{key}: formal={value!r} expected_range=[{lower}, {upper}]"
+            )
 
     if mismatches:
         raise RuntimeError(
