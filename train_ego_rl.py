@@ -7,8 +7,8 @@ USER_ENV_MODEL_DIR = "/home/li/桌面/safe-e2e-driving-main/envmodel"
 # 正式 RL 总环境步数：actor、critic、安全 critic、lagrange 和 latent 会一起更新。
 USER_NUM_STEPS = 300000
 
-# 正式 RL NPC 车辆总数：只改这个数字；train_ego_rl.py 会忽略其它车辆数量入口。
-USER_NPC_VEHICLES = 10
+# 正式 RL NPC 车辆总数：必须与 train_env_model.py 完全一致。
+USER_NPC_VEHICLES = 95
 
 # CARLA 主界面开关：True 打开 CARLA UE4 主窗口；False 使用离屏渲染。
 USER_SHOW_CARLA_WINDOW = False
@@ -87,15 +87,15 @@ USER_NPC_MAP_ROUTE_RADIUS_M = 42.0
 
 # ========================= 用户配置区：正式 RL 算法参数 =========================
 # Formal RL 控制安全夹紧：禁止 PID，只允许对 actor 输出做物理安全约束。
-USER_FORMAL_MAX_STEER = 0.50
-USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.12
+USER_FORMAL_MAX_STEER = 0.30
+USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.03
 USER_FORMAL_BRAKE_DEADBAND = 1.10
 USER_FORMAL_MAX_BRAKE = 0.12
 USER_FORMAL_MIN_EGO_SPEED = 6.0
 USER_FORMAL_ANTI_STALL_SPEED = 1.8
 USER_FORMAL_MIN_MOVING_THROTTLE = 0.45
 USER_FORMAL_ANTI_STALL_THROTTLE = 0.70
-USER_FORMAL_STEER_SAFETY_CLAMP = False
+USER_FORMAL_STEER_SAFETY_CLAMP = True
 USER_FORMAL_STEER_SAFETY_LATERAL_M = 0.60
 USER_FORMAL_STEER_SAFETY_YAW_RAD = 0.25
 
@@ -198,6 +198,34 @@ PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 ROUNDABOUT_SCENARIO = "roundabout"
 FORMAL_RL_ENTRYPOINT_SCRIPT = "train_ego_rl.py"
 FORMAL_RL_TRAINING_PHASE = "formal_rl"
+LOW_ENV_MODEL_REPLAY_SAMPLE_WARNING = USER_BATCH_SIZE_SAC * 10
+LOCKED_ENV_MODEL_PARAM_KEYS = (
+    "number_of_vehicles",
+    "npc_spawn_exclusion_radius",
+    "tm_randomize_seed_per_reset",
+    "tm_distance",
+    "tm_hybrid_physics",
+    "tm_hybrid_radius",
+    "tm_speed_difference",
+    "tm_disable_auto_lane_change",
+)
+LOCKED_FORMAL_CLI_OPTIONS = {
+    "--num-vehicles",
+    "--npc-spawn-exclusion-radius",
+    "--formal-max-steer",
+    "--formal-max-steer-control-delta",
+    "--max-steer-delta",
+    "--max-steer-control-delta",
+}
+LOCKED_FORMAL_CLI_PREFIXES = ("--tm-", "--no-tm-")
+NPC_DISTRIBUTION_CONSTANTS = (
+    ("NPC_ROUNDABOUT_ANGLE_BINS", "USER_NPC_ROUNDABOUT_ANGLE_BINS"),
+    ("NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M", "USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M"),
+    ("NPC_ROUNDABOUT_INNER_RADIUS_M", "USER_NPC_ROUNDABOUT_INNER_RADIUS_M"),
+    ("NPC_ROUNDABOUT_OUTER_RADIUS_M", "USER_NPC_ROUNDABOUT_OUTER_RADIUS_M"),
+    ("NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M", "USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M"),
+    ("NPC_MAP_ROUTE_RADIUS_M", "USER_NPC_MAP_ROUTE_RADIUS_M"),
+)
 RESTART_FROM_ENV_MODEL = USER_RL_TRAINING_START_BUTTON_OPTIONS[1]
 RESUME_LATEST_UNFINISHED = USER_RL_TRAINING_START_BUTTON_OPTIONS[2]
 
@@ -250,6 +278,12 @@ def _validated_user_npc_vehicles():
     npc_vehicles = int(USER_NPC_VEHICLES)
     if npc_vehicles < 0:
         raise ValueError("USER_NPC_VEHICLES 必须是大于等于 0 的整数。")
+    env_model_npc_vehicles = int(env_model_config.USER_NPC_VEHICLES)
+    if npc_vehicles != env_model_npc_vehicles:
+        raise ValueError(
+            "正式 RL 的 USER_NPC_VEHICLES 必须与 train_env_model.py 一致："
+            f"{npc_vehicles} != {env_model_npc_vehicles}"
+        )
     return npc_vehicles
 
 
@@ -257,13 +291,17 @@ def _make_user_environment_params():
     # 从环境模型训练环境继承底座，再用顶部 NPC 和 pygame 配置覆盖。
     params = deepcopy(env_model_config.USER_ENVIRONMENT_PARAMS)
     params["number_of_vehicles"] = _validated_user_npc_vehicles()
-    params["npc_spawn_exclusion_radius"] = USER_NPC_SPAWN_EXCLUSION_RADIUS
-    params["tm_randomize_seed_per_reset"] = USER_NPC_RANDOMIZE_EACH_EPISODE
+    params["npc_spawn_exclusion_radius"] = env_model_config.USER_ENVIRONMENT_PARAMS[
+        "npc_spawn_exclusion_radius"
+    ]
+    params["tm_randomize_seed_per_reset"] = env_model_config.USER_ENVIRONMENT_PARAMS[
+        "tm_randomize_seed_per_reset"
+    ]
     params["enable_display"] = USER_SHOW_PYGAME_WINDOW
     params["desired_speed"] = USER_EGO_TARGET_SPEED_KMH
     params["pid_target_speed_kmh"] = USER_EGO_TARGET_SPEED_KMH
     params["cost_desired_speed_mps"] = USER_COST_DESIRED_SPEED_MPS
-    params["formal_rl_disable_anti_stall"] = False
+    params["formal_rl_disable_anti_stall"] = True
     params["formal_pid_forbidden"] = True
     params["anti_stall_pid_free"] = True
     params["steer_safety_clamp"] = USER_FORMAL_STEER_SAFETY_CLAMP
@@ -444,7 +482,13 @@ def _make_user_cli_defaults():
             ),
             "port": USER_ENVIRONMENT_PARAMS["port"],
             "town": USER_ENVIRONMENT_PARAMS["town"],
-            "npc_spawn_exclusion_radius": USER_NPC_SPAWN_EXCLUSION_RADIUS,
+            "tm_distance": USER_ENVIRONMENT_PARAMS["tm_distance"],
+            "tm_hybrid_physics": USER_ENVIRONMENT_PARAMS["tm_hybrid_physics"],
+            "tm_hybrid_radius": USER_ENVIRONMENT_PARAMS["tm_hybrid_radius"],
+            "tm_speed_difference": USER_ENVIRONMENT_PARAMS["tm_speed_difference"],
+            "npc_spawn_exclusion_radius": USER_ENVIRONMENT_PARAMS[
+                "npc_spawn_exclusion_radius"
+            ],
             "carla_root": USER_CARLA_ROOT,
             "auto_start_carla": True,
             "keep_carla_alive": False,
@@ -462,17 +506,17 @@ def _make_user_cli_defaults():
 
 
 def _configure_roundabout_npc_distribution():
-    # 把顶部 NPC 分布参数写入 CARLA 环境类。
-    CarlaEnv.NPC_ROUNDABOUT_ANGLE_BINS = USER_NPC_ROUNDABOUT_ANGLE_BINS
+    # 正式 RL 的 NPC 生成规则必须与 train_env_model.py 完全一致。
+    CarlaEnv.NPC_ROUNDABOUT_ANGLE_BINS = env_model_config.USER_NPC_ROUNDABOUT_ANGLE_BINS
     CarlaEnv.NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = (
-        USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M
+        env_model_config.USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M
     )
-    CarlaEnv.NPC_ROUNDABOUT_INNER_RADIUS_M = USER_NPC_ROUNDABOUT_INNER_RADIUS_M
-    CarlaEnv.NPC_ROUNDABOUT_OUTER_RADIUS_M = USER_NPC_ROUNDABOUT_OUTER_RADIUS_M
+    CarlaEnv.NPC_ROUNDABOUT_INNER_RADIUS_M = env_model_config.USER_NPC_ROUNDABOUT_INNER_RADIUS_M
+    CarlaEnv.NPC_ROUNDABOUT_OUTER_RADIUS_M = env_model_config.USER_NPC_ROUNDABOUT_OUTER_RADIUS_M
     CarlaEnv.NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = (
-        USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M
+        env_model_config.USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M
     )
-    CarlaEnv.NPC_MAP_ROUTE_RADIUS_M = USER_NPC_MAP_ROUTE_RADIUS_M
+    CarlaEnv.NPC_MAP_ROUTE_RADIUS_M = env_model_config.USER_NPC_MAP_ROUTE_RADIUS_M
 
 
 USER_ALGORITHM_CONFIG = _make_user_algorithm_config()
@@ -547,6 +591,12 @@ def _validate_environment_model_ready():
         )
     if replay_samples <= 0:
         raise RuntimeError("环境模型 replay_buffer 无有效样本。")
+    if replay_samples < LOW_ENV_MODEL_REPLAY_SAMPLE_WARNING:
+        print(
+            "WARNING: 环境模型 replay_buffer 有效序列偏少："
+            f"{replay_samples} < {LOW_ENV_MODEL_REPLAY_SAMPLE_WARNING}；"
+            "建议先重跑 train_env_model.py。"
+        )
     return metadata
 
 
@@ -557,25 +607,67 @@ def _apply_environment_model_runtime_contract(metadata):
     )
 
 
-def _reject_cli_npc_vehicle_override(argv):
+def _same_config_value(left, right):
+    if isinstance(left, bool) or isinstance(right, bool):
+        return bool(left) is bool(right)
+    if isinstance(left, (int, float)) and isinstance(right, (int, float)):
+        return abs(float(left) - float(right)) <= 1e-9
+    return left == right
+
+
+def _validate_locked_formal_rl_environment():
+    source_params = env_model_config.USER_ENVIRONMENT_PARAMS
+    mismatches = []
+    for key in LOCKED_ENV_MODEL_PARAM_KEYS:
+        left = USER_ENVIRONMENT_PARAMS.get(key)
+        right = source_params.get(key)
+        if not _same_config_value(left, right):
+            mismatches.append(f"{key}: formal={left!r} env_model={right!r}")
+
+    for carla_attr, config_attr in NPC_DISTRIBUTION_CONSTANTS:
+        left = getattr(CarlaEnv, carla_attr)
+        right = getattr(env_model_config, config_attr)
+        if not _same_config_value(left, right):
+            mismatches.append(f"{carla_attr}: formal={left!r} env_model={right!r}")
+
+    expected_controls = {
+        "formal_pid_forbidden": True,
+        "formal_rl_disable_anti_stall": True,
+        "steer_safety_clamp": True,
+        "formal_max_steer": 0.30,
+        "formal_max_steer_control_delta": 0.03,
+    }
+    for key, expected in expected_controls.items():
+        actual = USER_ENVIRONMENT_PARAMS.get(key)
+        if not _same_config_value(actual, expected):
+            mismatches.append(f"{key}: formal={actual!r} expected={expected!r}")
+
+    if mismatches:
+        raise RuntimeError(
+            "正式 RL 环境/NPC/控制配置未锁定到安全契约："
+            + "; ".join(mismatches)
+        )
+
+
+def _reject_cli_formal_locked_overrides(argv):
     cli_args = sys.argv[1:] if argv is None else list(argv)
     for arg in cli_args:
-        if arg == "--num-vehicles" or arg.startswith("--num-vehicles="):
+        option = arg.split("=", 1)[0]
+        if option in LOCKED_FORMAL_CLI_OPTIONS or option.startswith(
+            LOCKED_FORMAL_CLI_PREFIXES
+        ):
             raise RuntimeError(
-                "train_ego_rl.py 的 NPC 车辆总数只允许修改顶部 "
-                "USER_NPC_VEHICLES；请删除 --num-vehicles。"
+                "train_ego_rl.py 的正式 RL NPC/TM/转向安全参数已锁定，"
+                f"请删除命令行覆盖：{option}"
             )
 
 
 def main(argv=None):
-    _reject_cli_npc_vehicle_override(argv)
+    _reject_cli_formal_locked_overrides(argv)
     metadata = _validate_environment_model_ready()
     _apply_environment_model_runtime_contract(metadata)
     _configure_roundabout_npc_distribution()
-    if USER_ENVIRONMENT_PARAMS["number_of_vehicles"] != _validated_user_npc_vehicles():
-        raise RuntimeError("USER_NPC_VEHICLES 未正确写入正式 RL 环境配置。")
-    if USER_ENVIRONMENT_PARAMS.get("formal_pid_forbidden") is not True:
-        raise RuntimeError("formal RL 必须禁止 PID/专家接管。")
+    _validate_locked_formal_rl_environment()
     cli_defaults = _validated_formal_rl_cli_defaults()
     algo_config = _formal_rl_algorithm_config()
     _print_formal_rl_startup_banner(cli_defaults)

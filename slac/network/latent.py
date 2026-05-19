@@ -213,9 +213,9 @@ class LatentModel(nn.Module):
     def get_features(self,state):
         camera_feature = self.camera_encoder(state['camera'])
         lidar_feature = self.lidar_encoder(state['lidar'])
-        birdeye_feature = self.lidar_encoder(state['birdeye'])
+        birdeye_feature = self.birdeye_encoder(state['birdeye'])
 
-        return (camera_feature + lidar_feature) * 0.5
+        return (camera_feature + lidar_feature + birdeye_feature) / 3.0
 
     #@torch.jit.script_method
     def sample_prior(self, actions_, z2_post_):
@@ -493,9 +493,9 @@ class CostLatentModel(nn.Module):
     def get_features(self,state):
         camera_feature = self.camera_encoder(state['camera'])
         lidar_feature = self.lidar_encoder(state['lidar'])
-        birdeye_feature = self.lidar_encoder(state['birdeye'])
+        birdeye_feature = self.birdeye_encoder(state['birdeye'])
 
-        return (camera_feature + lidar_feature) * 0.5
+        return (camera_feature + lidar_feature + birdeye_feature) / 3.0
 
     #@torch.jit.script_method
     def sample_prior(self, actions_, z2_post_):
