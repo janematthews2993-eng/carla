@@ -14,7 +14,7 @@ USER_SHOW_CARLA_WINDOW = False
 USER_SHOW_PYGAME_WINDOW = True
 
 # 正式 RL 全程 NPC 车辆数量唯一入口；只改这里，命令行和环境模型配置不会覆盖它。
-USER_NPC_VEHICLES = 20
+USER_NPC_VEHICLES = 10
 
 # 正式 RL 训练启动按钮：只改下面这个数字。
 # 1 = restart_from_collection：重新开始整个正式 RL 训练。
@@ -31,6 +31,9 @@ USER_INITIAL_COLLECTION_STEPS = 40000
 
 # 环境模型预训练步数：必须小于等于已训练环境模型 metadata.json 中的 latent_pretrain_step。
 USER_INITIAL_LEARNING_STEPS = 50000
+
+# 环境模型缺失、步数不足或奖励契约过旧时，自动先重训环境模型再进入正式 RL。
+USER_AUTO_REBUILD_ENV_MODEL = True
 
 # CARLA 根目录：固定使用 CARLA 0.9.16。
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
@@ -329,6 +332,10 @@ class _SilentFormalRlConsole:
         return False
 
 
+class EnvironmentModelNotReady(RuntimeError):
+    """Raised when formal RL needs a freshly trained environment model."""
+
+
 @contextmanager
 def _formal_rl_progress_only_console():
     if not USER_FORMAL_RL_CONSOLE_PROGRESS_ONLY:
@@ -445,9 +452,7 @@ def _make_user_environment_params():
     )
     params["formal_npc_curriculum_enabled"] = FORMAL_NPC_CURRICULUM_ENABLED
     params["formal_npc_warmup_vehicles"] = USER_FORMAL_NPC_WARMUP_VEHICLES
-    params["formal_npc_curriculum_warmup_steps"] = (
-        FORMAL_NPC_CURRICULUM_WARMUP_STEPS
-    )
+    params["formal_npc_curriculum_warmup_steps"] = FORMAL_NPC_CURRICULUM_WARMUP_STEPS
     params["formal_curriculum_initial_throttle_cap"] = (
         USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP
     )
@@ -661,9 +666,7 @@ def _make_user_cli_defaults():
             ),
             "formal_npc_curriculum_enabled": FORMAL_NPC_CURRICULUM_ENABLED,
             "formal_npc_warmup_vehicles": USER_FORMAL_NPC_WARMUP_VEHICLES,
-            "formal_npc_curriculum_warmup_steps": (
-                FORMAL_NPC_CURRICULUM_WARMUP_STEPS
-            ),
+            "formal_npc_curriculum_warmup_steps": (FORMAL_NPC_CURRICULUM_WARMUP_STEPS),
             "formal_curriculum_initial_throttle_cap": (
                 USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP
             ),
@@ -735,7 +738,7 @@ def _load_environment_model_metadata():
     required_paths = _environment_model_required_paths()
     missing = [path for path in required_paths if not os.path.exists(path)]
     if missing:
-        raise RuntimeError(
+        raise EnvironmentModelNotReady(
             f"formal RL 缺少环境模型产物，先运行 train_env_model.py。missing={missing}"
         )
     with open(required_paths[-1], encoding="utf-8") as f:
@@ -776,17 +779,20 @@ def _validate_environment_model_ready():
     collection_step = int(metadata.get("collection_step", 0))
     latent_pretrain_step = int(metadata.get("latent_pretrain_step", 0))
     replay_samples = int(metadata.get("replay_samples", 0))
+    failures = []
     if collection_step < USER_INITIAL_COLLECTION_STEPS:
-        raise RuntimeError(
+        failures.append(
             f"环境模型采集步数不足：{collection_step} < {USER_INITIAL_COLLECTION_STEPS}"
         )
     if latent_pretrain_step < USER_INITIAL_LEARNING_STEPS:
-        raise RuntimeError(
+        failures.append(
             "环境模型预训练步数不足："
             f"{latent_pretrain_step} < {USER_INITIAL_LEARNING_STEPS}"
         )
     if replay_samples <= 0:
-        raise RuntimeError("环境模型 replay_buffer 无有效样本。")
+        failures.append("环境模型 replay_buffer 无有效样本。")
+    if failures:
+        raise EnvironmentModelNotReady("；".join(failures))
     if replay_samples < LOW_ENV_MODEL_REPLAY_SAMPLE_WARNING:
         print(
             "WARNING: 环境模型 replay_buffer 有效序列偏少："
@@ -804,13 +810,28 @@ def _apply_environment_model_runtime_contract(metadata):
         int(wrapper_contract.get("schema_version", 0)) < 4
         or int(env_contract.get("schema_version", 0)) < 4
     ):
-        raise RuntimeError(
+        raise EnvironmentModelNotReady(
             "环境模型 reward/cost 契约版本过旧；本次修复已改奖励函数，"
             "必须先重新运行 train_env_model.py 生成新的 envmodel。"
         )
     USER_ENVIRONMENT_PARAMS["replay_action_source"] = (
         _environment_model_replay_action_source(contract)
     )
+
+
+def _prepare_environment_model(argv):
+    try:
+        metadata = _validate_environment_model_ready()
+        _apply_environment_model_runtime_contract(metadata)
+        return metadata
+    except EnvironmentModelNotReady as exc:
+        if not USER_AUTO_REBUILD_ENV_MODEL:
+            raise
+        print(f"环境模型不可用，自动重训 envmodel：{exc}")
+        env_model_config.main(argv=[])
+        metadata = _validate_environment_model_ready()
+        _apply_environment_model_runtime_contract(metadata)
+        return metadata
 
 
 def _same_config_value(left, right):
@@ -925,9 +946,8 @@ def _reject_cli_formal_locked_overrides(argv):
 
 def main(argv=None):
     _reject_cli_formal_locked_overrides(argv)
+    _prepare_environment_model(argv)
     with _formal_rl_progress_only_console():
-        metadata = _validate_environment_model_ready()
-        _apply_environment_model_runtime_contract(metadata)
         _configure_roundabout_npc_distribution()
         _validate_locked_formal_rl_environment()
         cli_defaults = _validated_formal_rl_cli_defaults()
