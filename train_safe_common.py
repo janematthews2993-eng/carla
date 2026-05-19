@@ -174,7 +174,7 @@ params = {
     "ego_vehicle_filter": "vehicle.lincoln*",  # filter for defining ego vehicle
     "port": 2000,  # CARLA service's port
     "env_mode": "train",  # mode of env (collect/train/evaluate)
-    "max_time_episode": USER_MAX_TIME_EPISODE,  # overridden to max_episode_steps * action_repeat for formal RL
+    "max_time_episode": USER_MAX_TIME_EPISODE,
     "max_past_step": 1,
     "desired_speed": USER_EGO_TARGET_SPEED_KMH,  # backward-compatible PID target speed (km/h)
     "pid_target_speed_kmh": USER_EGO_TARGET_SPEED_KMH,
@@ -789,9 +789,7 @@ def _export_tensorboard_images_after_training(args, log_dir):
 def _run_scenario(args, scenario, device):
     env_params = _make_env_params(args, scenario)
     config = _make_config(args)
-    env_params["max_time_episode"] = int(config["max_episode_steps"]) * int(
-        config["action_repeat"]
-    )
+    env_params["max_time_episode"] = int(config["max_episode_steps"])
     log_dir, resume_training = _resolve_training_log_dir(args, scenario)
 
     env = make_carla(

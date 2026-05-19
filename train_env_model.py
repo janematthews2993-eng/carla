@@ -1,10 +1,10 @@
 # ruff: noqa: E402
 
 # 环境采集阶段总步数：用route-guided PID采集环岛经验并写入replay buffer。
-USER_INITIAL_COLLECTION_STEPS = 500
+USER_INITIAL_COLLECTION_STEPS = 5000
 
 # 环境模型预训练步数：只用已采集数据训练SLAC latent环境模型。
-USER_INITIAL_LEARNING_STEPS = 500
+USER_INITIAL_LEARNING_STEPS = 10000
 
 # formal RL总环境步数：本文件只训练环境模型，保留该值用于配置一致性，实际formal阶段会跳过。
 USER_NUM_STEPS = 300000
@@ -13,9 +13,9 @@ USER_NUM_STEPS = 300000
 USER_SHOW_CARLA_WINDOW = False
 
 # 是否打开pygame传感器窗口：True显示训练观测窗口；False关闭额外pygame窗口。
-USER_SHOW_PYGAME_WINDOW = True
+USER_SHOW_PYGAME_WINDOW = False
 
-USER_NPC_VEHICLES = 100  # NPC车辆数量：只改这个数字即可配置环岛周围车辆数量。
+USER_NPC_VEHICLES = 50  # NPC车辆数量：论文默认环岛周围车辆数量。
 # NPC生成排除半径：只保护ego出生点近距离区域，避免大半径把环岛一整块区域排除掉。
 USER_NPC_SPAWN_EXCLUSION_RADIUS = 8.0
 # NPC每回合随机化：让Traffic Manager每回合使用不同随机种子，NPC路径和起始位置更分散。

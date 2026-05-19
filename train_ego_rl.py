@@ -8,7 +8,7 @@ USER_ENV_MODEL_DIR = "/home/li/桌面/safe-e2e-driving-main/envmodel"
 USER_NUM_STEPS = 300000
 
 # 正式 RL NPC 车辆总数：可按训练压力修改，任意非负整数都允许。
-USER_NPC_VEHICLES = 10
+USER_NPC_VEHICLES = 50
 
 # CARLA 主界面开关：True 打开 CARLA UE4 主窗口；False 使用离屏渲染。
 USER_SHOW_CARLA_WINDOW = False
@@ -27,10 +27,10 @@ USER_RL_TRAINING_START_BUTTON_OPTIONS = {
 
 # ========================= 用户配置区：环境模型契约参数 =========================
 # 环境模型采集步数：必须小于等于已训练环境模型 metadata.json 中的 collection_step。
-USER_INITIAL_COLLECTION_STEPS = 10000
+USER_INITIAL_COLLECTION_STEPS = 5000
 
 # 环境模型预训练步数：必须小于等于已训练环境模型 metadata.json 中的 latent_pretrain_step。
-USER_INITIAL_LEARNING_STEPS = 20000
+USER_INITIAL_LEARNING_STEPS = 10000
 
 # CARLA 根目录：固定使用 CARLA 0.9.16。
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
@@ -108,12 +108,12 @@ USER_FORMAL_STEER_SAFETY_LATERAL_M = 0.60
 USER_FORMAL_STEER_SAFETY_YAW_RAD = 0.25
 USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS = 12
 
-# 正式 RL 终止 curriculum：轻微连续偏离先给 grace，避免初期短回合。
-USER_FORMAL_CURRICULUM_ENABLED = True
+# 正式 RL 终止 curriculum：论文流程禁用 offroad/route/stuck 早停。
+USER_FORMAL_CURRICULUM_ENABLED = False
 USER_FORMAL_CURRICULUM_WARMUP_STEPS = 30000
 USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER = 3.0
-USER_FORMAL_NPC_CURRICULUM_ENABLED = True
-USER_FORMAL_NPC_WARMUP_VEHICLES = 0
+USER_FORMAL_NPC_CURRICULUM_ENABLED = False
+USER_FORMAL_NPC_WARMUP_VEHICLES = 50
 USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS = 30000
 USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = 0.55
 USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = 0.35
@@ -121,8 +121,9 @@ USER_OFFROAD_TERMINAL_GRACE_STEPS = 6
 USER_ROUTE_DEVIATION_GRACE_STEPS = 8
 USER_MAX_EPISODE_STEPS = 500
 
-# 偏离固定全局规划线超过该距离后按连续违规 grace 结束本回合。
-USER_TERMINATE_ON_ROUTE_DEVIATION = True
+# formal 阶段不因 offroad/route/stuck 提前终止；安全违规只进入 cost。
+USER_TERMINATE_ON_OFFROAD = False
+USER_TERMINATE_ON_ROUTE_DEVIATION = False
 USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M = 4.8
 
 # 任务域名称：只影响日志和环境名称。
@@ -366,7 +367,7 @@ def _make_user_environment_params():
     params["desired_speed"] = USER_EGO_TARGET_SPEED_KMH
     params["pid_target_speed_kmh"] = USER_EGO_TARGET_SPEED_KMH
     params["cost_desired_speed_mps"] = USER_COST_DESIRED_SPEED_MPS
-    params["formal_rl_disable_anti_stall"] = False
+    params["formal_rl_disable_anti_stall"] = True
     params["formal_pid_forbidden"] = True
     params["anti_stall_pid_free"] = True
     params["steer_safety_clamp"] = USER_FORMAL_STEER_SAFETY_CLAMP
@@ -386,6 +387,7 @@ def _make_user_environment_params():
         1, int(env_model_config.USER_NPC_VEHICLES)
     )
     params["terminate_on_route_deviation"] = USER_TERMINATE_ON_ROUTE_DEVIATION
+    params["terminate_on_offroad"] = USER_TERMINATE_ON_OFFROAD
     params["route_deviation_terminal_distance"] = (
         USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M
     )
@@ -407,7 +409,7 @@ def _make_user_environment_params():
     )
     params["offroad_terminal_grace_steps"] = USER_OFFROAD_TERMINAL_GRACE_STEPS
     params["route_deviation_grace_steps"] = USER_ROUTE_DEVIATION_GRACE_STEPS
-    params["max_time_episode"] = USER_MAX_EPISODE_STEPS * USER_ACTION_REPEAT
+    params["max_time_episode"] = USER_MAX_EPISODE_STEPS
     return params
 
 
@@ -596,6 +598,10 @@ def _make_user_cli_defaults():
             ),
             "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
             "sensor_wait_timeout": USER_SENSOR_WAIT_TIMEOUT,
+            "terminate_on_offroad": USER_TERMINATE_ON_OFFROAD,
+            "terminate_on_route_deviation": USER_TERMINATE_ON_ROUTE_DEVIATION,
+            "formal_curriculum_enabled": USER_FORMAL_CURRICULUM_ENABLED,
+            "formal_curriculum_warmup_steps": USER_FORMAL_CURRICULUM_WARMUP_STEPS,
             "formal_curriculum_initial_grace_multiplier": (
                 USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER
             ),
@@ -610,10 +616,11 @@ def _make_user_cli_defaults():
             "formal_steer_saturation_throttle_cap": (
                 USER_FORMAL_STEER_SATURATION_THROTTLE_CAP
             ),
-            "terminate_on_route_deviation": USER_TERMINATE_ON_ROUTE_DEVIATION,
             "route_deviation_terminal_distance": (
                 USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M
             ),
+            "offroad_terminal_grace_steps": USER_OFFROAD_TERMINAL_GRACE_STEPS,
+            "route_deviation_grace_steps": USER_ROUTE_DEVIATION_GRACE_STEPS,
             "port": USER_ENVIRONMENT_PARAMS["port"],
             "town": USER_ENVIRONMENT_PARAMS["town"],
             "tm_distance": USER_ENVIRONMENT_PARAMS["tm_distance"],
@@ -767,7 +774,7 @@ def _validate_locked_formal_rl_environment():
 
     expected_controls = {
         "formal_pid_forbidden": True,
-        "formal_rl_disable_anti_stall": False,
+        "formal_rl_disable_anti_stall": True,
         "steer_safety_clamp": False,
         "adaptive_control_enabled": False,
         "formal_max_steer": USER_FORMAL_MAX_STEER,
@@ -784,18 +791,18 @@ def _validate_locked_formal_rl_environment():
         ),
         "formal_npc_curriculum_enabled": USER_FORMAL_NPC_CURRICULUM_ENABLED,
         "formal_npc_warmup_vehicles": USER_FORMAL_NPC_WARMUP_VEHICLES,
-        "formal_npc_curriculum_warmup_steps": (
-            USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS
-        ),
+        "formal_npc_curriculum_warmup_steps": (USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS),
         "formal_curriculum_initial_throttle_cap": (
             USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP
         ),
         "formal_steer_saturation_throttle_cap": (
             USER_FORMAL_STEER_SATURATION_THROTTLE_CAP
         ),
+        "terminate_on_offroad": USER_TERMINATE_ON_OFFROAD,
+        "terminate_on_route_deviation": USER_TERMINATE_ON_ROUTE_DEVIATION,
         "offroad_terminal_grace_steps": USER_OFFROAD_TERMINAL_GRACE_STEPS,
         "route_deviation_grace_steps": USER_ROUTE_DEVIATION_GRACE_STEPS,
-        "max_time_episode": USER_MAX_EPISODE_STEPS * USER_ACTION_REPEAT,
+        "max_time_episode": USER_MAX_EPISODE_STEPS,
     }
     for key, expected in expected_controls.items():
         actual = USER_ENVIRONMENT_PARAMS.get(key)

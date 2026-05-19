@@ -351,6 +351,83 @@ class Trainer:
         with open(path, encoding="utf-8") as f:
             return json.load(f)
 
+    def _env_model_source_contract_path(self, metadata, metadata_path):
+        source_log_dir = metadata.get("source_log_dir")
+        if not source_log_dir:
+            raise RuntimeError(
+                "Formal RL environment model metadata has no source_log_dir; "
+                f"metadata={metadata_path}"
+            )
+        if not os.path.isabs(source_log_dir):
+            project_root = os.path.dirname(os.path.dirname(os.path.abspath(metadata_path)))
+            source_log_dir = os.path.join(project_root, source_log_dir)
+        return os.path.join(source_log_dir, "reward_cost_contract.json")
+
+    def _semantic_contract_view(self, contract):
+        contract = self._json_ready(contract)
+        wrapper = contract.get("environment", {})
+        env_contract = wrapper.get("environment", {})
+        action_space = wrapper.get("agent_action_space", {})
+        reward = env_contract.get("reward", {})
+        cost = env_contract.get("cost", {})
+        terminal = env_contract.get("terminal", {})
+        return {
+            "action_repeat": wrapper.get("action_repeat"),
+            "agent_action_space": {
+                "low": action_space.get("low"),
+                "high": action_space.get("high"),
+                "raw_low": action_space.get("raw_low"),
+                "raw_high": action_space.get("raw_high"),
+                "replay_action_source": action_space.get("replay_action_source"),
+            },
+            "reward": {
+                "waypoint_update": reward.get("waypoint_update"),
+                "step": reward.get("step"),
+                "aggregation": reward.get("aggregation"),
+            },
+            "cost": {
+                "collision": cost.get("collision"),
+                "fast": cost.get("fast"),
+                "out": cost.get("out"),
+                "lat": cost.get("lat"),
+                "steer": cost.get("steer"),
+                "total": cost.get("total"),
+            },
+            "max_time_episode": terminal.get("max_time_episode"),
+        }
+
+    def _validate_env_model_semantic_contract(self, metadata, metadata_path):
+        source_contract_path = self._env_model_source_contract_path(metadata, metadata_path)
+        if not os.path.exists(source_contract_path):
+            raise RuntimeError(
+                "Formal RL environment model source contract is missing; "
+                f"source={source_contract_path}"
+            )
+        source_contract = self._load_json_file(source_contract_path)
+        source_hash = source_contract.get("sha256")
+        metadata_hash = metadata.get("training_contract_hash")
+        if metadata_hash and source_hash != metadata_hash:
+            raise RuntimeError(
+                "Formal RL environment model metadata/contract hash mismatch; "
+                f"metadata_hash={metadata_hash} source_hash={source_hash} "
+                f"source={source_contract_path}"
+            )
+        source_view = self._semantic_contract_view(source_contract)
+        current_view = self._semantic_contract_view(self.training_contract)
+        if source_view != current_view:
+            diff = self._context_diff(source_view, current_view)
+            raise RuntimeError(
+                "Formal RL environment model semantic contract mismatch; refusing "
+                "to train with incompatible reward/cost/action/horizon. "
+                f"source={source_contract_path} diff={diff}"
+            )
+        if metadata_hash and metadata_hash != self.training_contract_hash:
+            print(
+                "Formal RL environment model full hash differs, semantic contract matches; "
+                f"env_model_hash={metadata_hash} formal_hash={self.training_contract_hash}"
+            )
+        return metadata_hash
+
     def _contract_mismatch_message(self, source, saved_hash):
         return (
             "Reward/cost contract mismatch; refusing to resume this run. "
@@ -938,28 +1015,18 @@ class Trainer:
                 f"missing={missing}"
             )
         metadata = self._load_json_file(metadata_path)
-        metadata_hash = metadata.get("training_contract_hash")
-        if metadata_hash and metadata_hash != self.training_contract_hash:
-            print(
-                "Formal RL environment model contract differs from current "
-                "formal training contract; load latent/replay anyway. "
-                f"source={metadata_path} "
-                f"env_model_hash={metadata_hash} "
-                f"formal_hash={self.training_contract_hash}"
-            )
+        metadata_hash = self._validate_env_model_semantic_contract(metadata, metadata_path)
 
         latent_state = self._torch_load_env_model_path(model_path, model_dir)
         self.algo.latent.load_state_dict(latent_state)
 
         replay_payload = self._torch_load_env_model_path(replay_buffer_path, model_dir)
         replay_hash = replay_payload.get("training_contract_hash")
-        if replay_hash and replay_hash != self.training_contract_hash:
-            print(
-                "Formal RL replay buffer contract differs from current "
-                "formal training contract; load replay samples anyway. "
-                f"source={replay_buffer_path} "
-                f"replay_hash={replay_hash} "
-                f"formal_hash={self.training_contract_hash}"
+        if metadata_hash and replay_hash and replay_hash != metadata_hash:
+            raise RuntimeError(
+                "Formal RL replay buffer contract differs from environment model metadata; "
+                f"source={replay_buffer_path} replay_hash={replay_hash} "
+                f"metadata_hash={metadata_hash}"
             )
         replay_samples = self._replay_buffer_samples(replay_payload)
         if replay_samples <= 0:
