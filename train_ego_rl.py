@@ -16,7 +16,7 @@ USER_NUM_STEPS = 300000
 USER_SHOW_CARLA_WINDOW = False
 
 # pygame 传感器窗口开关：True 打开 pygame 观测窗口；False 关闭 pygame 窗口。
-USER_SHOW_PYGAME_WINDOW = True
+USER_SHOW_PYGAME_WINDOW = False
 
 # 正式 RL 全程 NPC 车辆数量唯一入口；只改这里，命令行和环境模型配置不会覆盖它。
 USER_NPC_VEHICLES = 10
@@ -88,7 +88,7 @@ USER_FORMAL_CURRICULUM_WARMUP_STEPS = 30000
 USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER = 3.0
 USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = 0.72
 USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = 0.50
-USER_FORMAL_OFFLINE_WARMUP_UPDATES = 3000
+USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
 USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = True
 USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 4
 USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 40
@@ -271,7 +271,7 @@ FORMAL_NPC_CURRICULUM_ENABLED = False
 FORMAL_NPC_CURRICULUM_WARMUP_STEPS = USER_FORMAL_CURRICULUM_WARMUP_STEPS
 RESTART_FROM_ENV_MODEL = USER_RL_TRAINING_START_BUTTON_OPTIONS[1]
 RESUME_LATEST_UNFINISHED = USER_RL_TRAINING_START_BUTTON_OPTIONS[2]
-USER_FORMAL_RL_CONSOLE_PROGRESS_ONLY = True
+USER_FORMAL_RL_CONSOLE_PROGRESS_ONLY = False
 
 # 文件用途：正式训练 ego 强化学习策略，只执行 formal RL 阶段。
 # 核心原则：顶部 USER_* 是唯一用户配置区；未显式覆盖的参数继承 train_env_model.py。
@@ -606,6 +606,7 @@ def _print_formal_rl_startup_banner(cli_defaults):
     print(f"ENV_MODEL_PARENT_DIR={USER_ENV_MODEL_PARENT_DIR}")
     print(f"ENV_MODEL_NAME={USER_ENV_MODEL_NAME}")
     print(f"ENV_MODEL_DIR={USER_ENV_MODEL_DIR}")
+    print("FORMAL_RL_MODE=load_existing_envmodel_no_collection")
     print(f"TRAINING_START_MODE={cli_defaults['training_start_mode']}")
     print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")
     print(f"EXPECTED_FORMAL_RL_PROGRESS_TOTAL={USER_NUM_STEPS // USER_ACTION_REPEAT}")
@@ -933,20 +934,19 @@ def _reject_cli_formal_locked_overrides(argv):
 def main(argv=None):
     _reject_cli_formal_locked_overrides(argv)
     _prepare_environment_model()
-    with _formal_rl_progress_only_console():
-        _configure_roundabout_npc_distribution()
-        _validate_locked_formal_rl_environment()
-        cli_defaults = _validated_formal_rl_cli_defaults()
-        algo_config = _formal_rl_algorithm_config()
-        _print_formal_rl_startup_banner(cli_defaults)
-        cli(
-            argv=argv,
-            training_phase=FORMAL_RL_TRAINING_PHASE,
-            default_overrides=cli_defaults,
-            scenario_overrides=USER_SCENARIO_OVERRIDES,
-            env_param_overrides=USER_ENVIRONMENT_PARAMS,
-            algo_config_overrides=algo_config,
-        )
+    _configure_roundabout_npc_distribution()
+    _validate_locked_formal_rl_environment()
+    cli_defaults = _validated_formal_rl_cli_defaults()
+    algo_config = _formal_rl_algorithm_config()
+    _print_formal_rl_startup_banner(cli_defaults)
+    cli(
+        argv=argv,
+        training_phase=FORMAL_RL_TRAINING_PHASE,
+        default_overrides=cli_defaults,
+        scenario_overrides=USER_SCENARIO_OVERRIDES,
+        env_param_overrides=USER_ENVIRONMENT_PARAMS,
+        algo_config_overrides=algo_config,
+    )
 
 
 if __name__ == "__main__":
