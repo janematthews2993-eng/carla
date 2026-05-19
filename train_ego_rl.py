@@ -31,8 +31,13 @@ USER_RL_TRAINING_START_BUTTON_OPTIONS = {
 }
 
 # ========================= 用户配置区：环境模型读取 =========================
-# formal RL 只读取顶部 USER_ENV_MODEL_DIR 指定的 envmodel；不按采集/预训练步数做质量门槛，
-# 不自动重建，避免覆盖用户指定模型。
+# formal RL 只读取顶部 USER_ENV_MODEL_DIR 指定的 envmodel；不按采集/预训练步数做质量门槛。
+
+# 当前 reward/cost/action 契约版本；低于该版本的旧 envmodel 会被拒绝。
+USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 5
+
+# 禁止旧 reward/cost/action 契约直接进入 formal RL。
+USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
 
 # CARLA 根目录：固定使用 CARLA 0.9.16。
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
@@ -465,7 +470,7 @@ def _make_user_environment_params():
     params["offroad_terminal_grace_steps"] = USER_OFFROAD_TERMINAL_GRACE_STEPS
     params["route_deviation_grace_steps"] = USER_ROUTE_DEVIATION_GRACE_STEPS
     params["max_time_episode"] = USER_MAX_EPISODE_STEPS
-    params["skip_env_model_contract_validation"] = True
+    params["allow_legacy_env_model_contract"] = USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT
     return params
 
 
@@ -753,12 +758,66 @@ def _load_environment_model_metadata():
         return json.load(f)
 
 
+def _environment_model_contract_path(metadata):
+    source_log_dir = metadata.get("source_log_dir")
+    if not source_log_dir:
+        raise RuntimeError("环境模型 metadata 缺少 source_log_dir，无法校验训练契约。")
+    if not os.path.isabs(source_log_dir):
+        source_log_dir = os.path.join(PROJECT_ROOT, source_log_dir)
+    return os.path.join(source_log_dir, "reward_cost_contract.json")
+
+
+def _load_environment_model_contract(metadata):
+    contract_path = _environment_model_contract_path(metadata)
+    if not os.path.exists(contract_path):
+        raise EnvironmentModelNotReady(f"环境模型训练契约不存在：{contract_path}")
+    with open(contract_path, encoding="utf-8") as f:
+        contract = json.load(f)
+    metadata_hash = metadata.get("training_contract_hash")
+    contract_hash = contract.get("sha256")
+    if metadata_hash and contract_hash != metadata_hash:
+        raise EnvironmentModelNotReady(
+            "环境模型 metadata 与 reward_cost_contract hash 不一致："
+            f"{metadata_hash} != {contract_hash}"
+        )
+    return contract
+
+
+def _environment_model_replay_action_source(contract):
+    return contract["environment"]["agent_action_space"]["replay_action_source"]
+
+
 def _validate_environment_model_ready():
     return _load_environment_model_metadata()
 
 
+def _apply_environment_model_runtime_contract(metadata):
+    contract = _load_environment_model_contract(metadata)
+    wrapper_contract = contract.get("environment", {})
+    env_contract = wrapper_contract.get("environment", {})
+    required_schema = int(USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION)
+    if (
+        int(wrapper_contract.get("schema_version", 0)) < required_schema
+        or int(env_contract.get("schema_version", 0)) < required_schema
+    ):
+        if not USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT:
+            raise EnvironmentModelNotReady(
+                "环境模型 reward/cost 契约版本过旧；本次修复已改奖励函数，"
+                "必须先重新运行 train_env_model.py 生成新的 envmodel。"
+            )
+        print(
+            "WARNING: 使用旧 envmodel 契约直接进入 formal RL；"
+            "train_ego_rl.py 不会自动进入环境采集。"
+        )
+    USER_ENVIRONMENT_PARAMS["replay_action_source"] = (
+        _environment_model_replay_action_source(contract)
+    )
+
+
 def _prepare_environment_model():
-    return _validate_environment_model_ready()
+    metadata = _validate_environment_model_ready()
+    _apply_environment_model_runtime_contract(metadata)
+    return metadata
 
 
 def _same_config_value(left, right):
@@ -831,7 +890,6 @@ def _validate_locked_formal_rl_environment():
         "offroad_terminal_grace_steps": USER_OFFROAD_TERMINAL_GRACE_STEPS,
         "route_deviation_grace_steps": USER_ROUTE_DEVIATION_GRACE_STEPS,
         "max_time_episode": USER_MAX_EPISODE_STEPS,
-        "skip_env_model_contract_validation": True,
     }
     for key, expected in expected_controls.items():
         actual = USER_ENVIRONMENT_PARAMS.get(key)
