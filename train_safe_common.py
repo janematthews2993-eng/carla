@@ -678,6 +678,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "allow_legacy_env_model_contract": bool(
                     env_params.get("allow_legacy_env_model_contract", False)
                 ),
+                "skip_env_model_contract_validation": bool(
+                    env_params.get("skip_env_model_contract_validation", False)
+                ),
             },
         }
     )

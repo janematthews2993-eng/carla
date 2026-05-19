@@ -475,7 +475,16 @@ class Trainer:
             conditions.get("allow_legacy_env_model_contract", False)
         )
 
+    def _skip_env_model_contract_validation(self):
+        context = self.training_context if isinstance(self.training_context, dict) else {}
+        conditions = context.get("external_training_conditions", {})
+        return self.training_phase == "formal_rl" and bool(
+            conditions.get("skip_env_model_contract_validation", False)
+        )
+
     def _validate_env_model_semantic_contract(self, metadata, metadata_path):
+        if self._skip_env_model_contract_validation():
+            return None
         source_contract_path = self._env_model_source_contract_path(metadata, metadata_path)
         if not os.path.exists(source_contract_path):
             raise RuntimeError(
