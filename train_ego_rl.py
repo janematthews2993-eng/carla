@@ -30,20 +30,9 @@ USER_RL_TRAINING_START_BUTTON_OPTIONS = {
     2: "resume_latest_unfinished",
 }
 
-# ========================= 用户配置区：环境模型读取和质量门槛 =========================
-# 环境模型采集步数：必须小于等于顶部 USER_ENV_MODEL_DIR/metadata.json 中的 collection_step。
-# 低于 train_env_model.py 正式门槛的旧弱 envmodel 会被自动重建。
-USER_INITIAL_COLLECTION_STEPS = 40000
-
-# 环境模型预训练步数：必须小于等于顶部 USER_ENV_MODEL_DIR/metadata.json 中的 latent_pretrain_step。
-# 低于 train_env_model.py 正式门槛的旧弱 envmodel 会被自动重建。
-USER_INITIAL_LEARNING_STEPS = 50000
-
-# train_ego_rl.py 只根据顶部 USER_ENV_MODEL_DIR 的模型产物完整性和质量门槛判断是否重建。
-USER_AUTO_REBUILD_ENV_MODEL = True
-
-# replay 有效序列数最低门槛；低于该值会自动重建 envmodel。
-USER_ENV_MODEL_MIN_REPLAY_SAMPLES = 1280
+# ========================= 用户配置区：环境模型读取 =========================
+# formal RL 只读取顶部 USER_ENV_MODEL_DIR 指定的 envmodel；不按采集/预训练步数做质量门槛，
+# 不自动重建，避免覆盖用户指定模型。
 
 # CARLA 根目录：固定使用 CARLA 0.9.16。
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
@@ -310,8 +299,8 @@ def _make_user_algorithm_config():
             "budget": USER_BUDGET,
             "max_episode_steps": USER_MAX_EPISODE_STEPS,
             "num_steps": USER_NUM_STEPS,
-            "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
-            "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
+            "initial_collection_steps": 0,
+            "initial_learning_steps": 0,
             "collect_with_policy": False,
             "eval_interval": USER_EVAL_INTERVAL,
             "record_interval": USER_RECORD_INTERVAL,
@@ -628,8 +617,8 @@ def _make_user_cli_defaults():
         {
             "domain_name": USER_DOMAIN_NAME,
             "task_name": USER_TASK_NAME,
-            "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
-            "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
+            "initial_collection_steps": 0,
+            "initial_learning_steps": 0,
             "num_steps": USER_NUM_STEPS,
             "max_episode_steps": USER_MAX_EPISODE_STEPS,
             "eval_interval": USER_EVAL_INTERVAL,
@@ -765,52 +754,11 @@ def _load_environment_model_metadata():
 
 
 def _validate_environment_model_ready():
-    metadata = _load_environment_model_metadata()
-    collection_step = int(metadata.get("collection_step", 0))
-    latent_pretrain_step = int(metadata.get("latent_pretrain_step", 0))
-    replay_samples = int(metadata.get("replay_samples", 0))
-    failures = []
-    if collection_step < USER_INITIAL_COLLECTION_STEPS:
-        failures.append(
-            f"环境模型采集步数不足：{collection_step} < {USER_INITIAL_COLLECTION_STEPS}"
-        )
-    if latent_pretrain_step < USER_INITIAL_LEARNING_STEPS:
-        failures.append(
-            "环境模型预训练步数不足："
-            f"{latent_pretrain_step} < {USER_INITIAL_LEARNING_STEPS}"
-        )
-    if replay_samples <= 0:
-        failures.append("环境模型 replay_buffer 无有效样本。")
-    elif replay_samples < USER_ENV_MODEL_MIN_REPLAY_SAMPLES:
-        failures.append(
-            "环境模型 replay_buffer 有效序列不足："
-            f"{replay_samples} < {USER_ENV_MODEL_MIN_REPLAY_SAMPLES}"
-        )
-    if failures:
-        raise EnvironmentModelNotReady("；".join(failures))
-    return metadata
-
-
-def _rebuild_environment_model():
-    env_model_config.USER_ENV_MODEL_DIR = USER_ENV_MODEL_DIR
-    env_model_config.USER_CARLA_ROOT = USER_CARLA_ROOT
-    env_model_config.USER_CLI_DEFAULTS["env_model_dir"] = USER_ENV_MODEL_DIR
-    env_model_config.USER_CLI_DEFAULTS["carla_root"] = USER_CARLA_ROOT
-    env_model_config.USER_CLI_DEFAULTS["cuda"] = True
-    env_model_config.main(argv=[])
+    return _load_environment_model_metadata()
 
 
 def _prepare_environment_model():
-    try:
-        metadata = _validate_environment_model_ready()
-        return metadata
-    except EnvironmentModelNotReady as exc:
-        if not USER_AUTO_REBUILD_ENV_MODEL:
-            raise
-        print(f"环境模型不可用，自动重训 envmodel：{exc}")
-        _rebuild_environment_model()
-        metadata = _validate_environment_model_ready()
-        return metadata
+    return _validate_environment_model_ready()
 
 
 def _same_config_value(left, right):
