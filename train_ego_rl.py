@@ -7,7 +7,7 @@ USER_ENV_MODEL_DIR = "/home/li/桌面/safe-e2e-driving-main/envmodel"
 # 正式 RL 总环境步数：actor、critic、安全 critic、lagrange 和 latent 会一起更新。
 USER_NUM_STEPS = 300000
 
-# 正式 RL NPC 车辆总数：可按训练压力修改；其它 NPC/TM 参数继承 train_env_model.py。
+# 正式 RL NPC 车辆总数：可按训练压力修改，任意非负整数都允许。
 USER_NPC_VEHICLES = 10
 
 # CARLA 主界面开关：True 打开 CARLA UE4 主窗口；False 使用离屏渲染。
@@ -84,6 +84,14 @@ USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = 84.0
 
 # 路线附近补充候选半径：补足环岛入口、出口和并线区域车辆。
 USER_NPC_MAP_ROUTE_RADIUS_M = 42.0
+
+# Traffic Manager 参数：默认继承环境模型的交通流风格，用户可在本文件顶部直接调。
+USER_TM_DISTANCE = 3.0
+USER_TM_HYBRID_PHYSICS = False
+USER_TM_HYBRID_RADIUS = 70.0
+USER_TM_SPEED_DIFFERENCE = -40.0
+USER_TM_DISABLE_AUTO_LANE_CHANGE = True
+USER_ADAPTIVE_CONTROL_ENABLED = True
 
 # ========================= 用户配置区：正式 RL 算法参数 =========================
 # Formal RL 控制安全夹紧：禁止 PID，只允许对 actor 输出做物理安全约束。
@@ -199,15 +207,6 @@ ROUNDABOUT_SCENARIO = "roundabout"
 FORMAL_RL_ENTRYPOINT_SCRIPT = "train_ego_rl.py"
 FORMAL_RL_TRAINING_PHASE = "formal_rl"
 LOW_ENV_MODEL_REPLAY_SAMPLE_WARNING = USER_BATCH_SIZE_SAC * 10
-LOCKED_ENV_MODEL_PARAM_KEYS = (
-    "npc_spawn_exclusion_radius",
-    "tm_randomize_seed_per_reset",
-    "tm_distance",
-    "tm_hybrid_physics",
-    "tm_hybrid_radius",
-    "tm_speed_difference",
-    "tm_disable_auto_lane_change",
-)
 LOCKED_FORMAL_CLI_OPTIONS = {
     "--num-vehicles",
     "--npc-spawn-exclusion-radius",
@@ -286,16 +285,61 @@ def _validated_user_npc_vehicles():
     return npc_vehicles
 
 
+def _npc_density_ratio():
+    reference_npc_vehicles = max(1, int(env_model_config.USER_NPC_VEHICLES))
+    return min(1.5, float(_validated_user_npc_vehicles()) / reference_npc_vehicles)
+
+
+def _adaptive_formal_control_params():
+    density = _npc_density_ratio()
+    low_density = max(0.0, (0.35 - density) / 0.35)
+    high_density = max(0.0, (density - 0.65) / 0.85)
+    return {
+        "min_ego_speed": float(
+            max(3.5, USER_FORMAL_MIN_EGO_SPEED + 1.0 * low_density - 1.2 * high_density)
+        ),
+        "anti_stall_speed": float(
+            max(1.2, USER_FORMAL_ANTI_STALL_SPEED - 0.4 * high_density)
+        ),
+        "min_moving_throttle": float(
+            min(
+                0.55,
+                max(
+                    0.25,
+                    USER_FORMAL_MIN_MOVING_THROTTLE
+                    + 0.06 * low_density
+                    - 0.10 * high_density,
+                ),
+            )
+        ),
+        "anti_stall_throttle": float(
+            min(
+                0.78,
+                max(
+                    0.42,
+                    USER_FORMAL_ANTI_STALL_THROTTLE
+                    + 0.04 * low_density
+                    - 0.18 * high_density,
+                ),
+            )
+        ),
+        "max_brake": float(
+            min(0.25, max(USER_FORMAL_MAX_BRAKE, USER_FORMAL_MAX_BRAKE + 0.06 * high_density))
+        ),
+    }
+
+
 def _make_user_environment_params():
     # 从环境模型训练环境继承底座，再用顶部 NPC 和 pygame 配置覆盖。
     params = deepcopy(env_model_config.USER_ENVIRONMENT_PARAMS)
     params["number_of_vehicles"] = _validated_user_npc_vehicles()
-    params["npc_spawn_exclusion_radius"] = env_model_config.USER_ENVIRONMENT_PARAMS[
-        "npc_spawn_exclusion_radius"
-    ]
-    params["tm_randomize_seed_per_reset"] = env_model_config.USER_ENVIRONMENT_PARAMS[
-        "tm_randomize_seed_per_reset"
-    ]
+    params["npc_spawn_exclusion_radius"] = USER_NPC_SPAWN_EXCLUSION_RADIUS
+    params["tm_randomize_seed_per_reset"] = USER_NPC_RANDOMIZE_EACH_EPISODE
+    params["tm_distance"] = USER_TM_DISTANCE
+    params["tm_hybrid_physics"] = USER_TM_HYBRID_PHYSICS
+    params["tm_hybrid_radius"] = USER_TM_HYBRID_RADIUS
+    params["tm_speed_difference"] = USER_TM_SPEED_DIFFERENCE
+    params["tm_disable_auto_lane_change"] = USER_TM_DISABLE_AUTO_LANE_CHANGE
     params["enable_display"] = USER_SHOW_PYGAME_WINDOW
     params["desired_speed"] = USER_EGO_TARGET_SPEED_KMH
     params["pid_target_speed_kmh"] = USER_EGO_TARGET_SPEED_KMH
@@ -309,11 +353,11 @@ def _make_user_environment_params():
     params["formal_max_steer"] = USER_FORMAL_MAX_STEER
     params["formal_max_steer_control_delta"] = USER_FORMAL_MAX_STEER_CONTROL_DELTA
     params["brake_deadband"] = USER_FORMAL_BRAKE_DEADBAND
-    params["max_brake"] = USER_FORMAL_MAX_BRAKE
-    params["min_ego_speed"] = USER_FORMAL_MIN_EGO_SPEED
-    params["anti_stall_speed"] = USER_FORMAL_ANTI_STALL_SPEED
-    params["min_moving_throttle"] = USER_FORMAL_MIN_MOVING_THROTTLE
-    params["anti_stall_throttle"] = USER_FORMAL_ANTI_STALL_THROTTLE
+    params.update(_adaptive_formal_control_params())
+    params["adaptive_control_enabled"] = USER_ADAPTIVE_CONTROL_ENABLED
+    params["adaptive_reference_npc_vehicles"] = max(
+        1, int(env_model_config.USER_NPC_VEHICLES)
+    )
     params["terminate_on_route_deviation"] = USER_TERMINATE_ON_ROUTE_DEVIATION
     params["route_deviation_terminal_distance"] = (
         USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M
@@ -426,6 +470,23 @@ def _print_formal_rl_startup_banner(cli_defaults):
     print(f"TRAINING_PHASE={FORMAL_RL_TRAINING_PHASE}")
     print(f"NUM_STEPS={USER_NUM_STEPS}")
     print(f"NPC_VEHICLES={_validated_user_npc_vehicles()}")
+    print(f"NPC_DENSITY_RATIO={_npc_density_ratio():.3f}")
+    print(
+        "TM_CONFIG="
+        f"distance={USER_ENVIRONMENT_PARAMS['tm_distance']}, "
+        f"speed_difference={USER_ENVIRONMENT_PARAMS['tm_speed_difference']}, "
+        f"hybrid={USER_ENVIRONMENT_PARAMS['tm_hybrid_physics']}, "
+        f"hybrid_radius={USER_ENVIRONMENT_PARAMS['tm_hybrid_radius']}, "
+        f"disable_auto_lane_change={USER_ENVIRONMENT_PARAMS['tm_disable_auto_lane_change']}"
+    )
+    print(
+        "ADAPTIVE_CONTROL="
+        f"enabled={USER_ENVIRONMENT_PARAMS['adaptive_control_enabled']}, "
+        f"min_ego_speed={USER_ENVIRONMENT_PARAMS['min_ego_speed']:.2f}, "
+        f"min_moving_throttle={USER_ENVIRONMENT_PARAMS['min_moving_throttle']:.2f}, "
+        f"anti_stall_throttle={USER_ENVIRONMENT_PARAMS['anti_stall_throttle']:.2f}, "
+        f"max_brake={USER_ENVIRONMENT_PARAMS['max_brake']:.2f}"
+    )
     print(f"ENV_MODEL_DIR={USER_ENV_MODEL_DIR}")
     print(f"TRAINING_START_MODE={cli_defaults['training_start_mode']}")
     print(f"EXPECTED_FORMAL_RL_PROGRESS_TOTAL={USER_NUM_STEPS // USER_ACTION_REPEAT}")
@@ -436,6 +497,7 @@ def _make_user_cli_defaults():
     # 从环境模型训练 CLI 继承底座，再用顶部正式 RL 配置覆盖。
     defaults = deepcopy(env_model_config.USER_CLI_DEFAULTS)
     defaults.pop("num_vehicles", None)
+    adaptive_control = _adaptive_formal_control_params()
     run_name, training_start_mode, resume_training = _resolved_training_start_defaults()
     defaults.update(
         {
@@ -470,11 +532,11 @@ def _make_user_cli_defaults():
             "formal_max_steer": USER_FORMAL_MAX_STEER,
             "formal_max_steer_control_delta": USER_FORMAL_MAX_STEER_CONTROL_DELTA,
             "brake_deadband": USER_FORMAL_BRAKE_DEADBAND,
-            "max_brake": USER_FORMAL_MAX_BRAKE,
-            "min_ego_speed": USER_FORMAL_MIN_EGO_SPEED,
-            "anti_stall_speed": USER_FORMAL_ANTI_STALL_SPEED,
-            "min_moving_throttle": USER_FORMAL_MIN_MOVING_THROTTLE,
-            "anti_stall_throttle": USER_FORMAL_ANTI_STALL_THROTTLE,
+            "max_brake": adaptive_control["max_brake"],
+            "min_ego_speed": adaptive_control["min_ego_speed"],
+            "anti_stall_speed": adaptive_control["anti_stall_speed"],
+            "min_moving_throttle": adaptive_control["min_moving_throttle"],
+            "anti_stall_throttle": adaptive_control["anti_stall_throttle"],
             "terminate_on_route_deviation": USER_TERMINATE_ON_ROUTE_DEVIATION,
             "route_deviation_terminal_distance": (
                 USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M
@@ -505,21 +567,21 @@ def _make_user_cli_defaults():
 
 
 def _configure_roundabout_npc_distribution():
-    # 正式 RL 的 NPC 生成规则必须与 train_env_model.py 完全一致。
-    CarlaEnv.NPC_ROUNDABOUT_ANGLE_BINS = env_model_config.USER_NPC_ROUNDABOUT_ANGLE_BINS
+    # 正式 RL 的 NPC 分布规则从本文件顶部配置生效。
+    CarlaEnv.NPC_ROUNDABOUT_ANGLE_BINS = USER_NPC_ROUNDABOUT_ANGLE_BINS
     CarlaEnv.NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = (
-        env_model_config.USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M
+        USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M
     )
     CarlaEnv.NPC_ROUNDABOUT_INNER_RADIUS_M = (
-        env_model_config.USER_NPC_ROUNDABOUT_INNER_RADIUS_M
+        USER_NPC_ROUNDABOUT_INNER_RADIUS_M
     )
     CarlaEnv.NPC_ROUNDABOUT_OUTER_RADIUS_M = (
-        env_model_config.USER_NPC_ROUNDABOUT_OUTER_RADIUS_M
+        USER_NPC_ROUNDABOUT_OUTER_RADIUS_M
     )
     CarlaEnv.NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = (
-        env_model_config.USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M
+        USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M
     )
-    CarlaEnv.NPC_MAP_ROUTE_RADIUS_M = env_model_config.USER_NPC_MAP_ROUTE_RADIUS_M
+    CarlaEnv.NPC_MAP_ROUTE_RADIUS_M = USER_NPC_MAP_ROUTE_RADIUS_M
 
 
 USER_ALGORITHM_CONFIG = _make_user_algorithm_config()
@@ -619,7 +681,6 @@ def _same_config_value(left, right):
 
 
 def _validate_locked_formal_rl_environment():
-    source_params = env_model_config.USER_ENVIRONMENT_PARAMS
     mismatches = []
     npc_vehicles = _validated_user_npc_vehicles()
     if USER_ENVIRONMENT_PARAMS.get("number_of_vehicles") != npc_vehicles:
@@ -629,33 +690,41 @@ def _validate_locked_formal_rl_environment():
             f"USER_NPC_VEHICLES={npc_vehicles!r}"
         )
 
-    for key in LOCKED_ENV_MODEL_PARAM_KEYS:
-        left = USER_ENVIRONMENT_PARAMS.get(key)
-        right = source_params.get(key)
-        if not _same_config_value(left, right):
-            mismatches.append(f"{key}: formal={left!r} env_model={right!r}")
-
     for carla_attr, config_attr in NPC_DISTRIBUTION_CONSTANTS:
         left = getattr(CarlaEnv, carla_attr)
-        right = getattr(env_model_config, config_attr)
+        right = globals()[config_attr]
         if not _same_config_value(left, right):
-            mismatches.append(f"{carla_attr}: formal={left!r} env_model={right!r}")
+            mismatches.append(f"{carla_attr}: formal={left!r} USER_CONFIG={right!r}")
 
     expected_controls = {
         "formal_pid_forbidden": True,
         "formal_rl_disable_anti_stall": True,
         "steer_safety_clamp": True,
-        "formal_max_steer": 0.30,
-        "formal_max_steer_control_delta": 0.03,
+        "adaptive_control_enabled": True,
+        "formal_max_steer": USER_FORMAL_MAX_STEER,
+        "formal_max_steer_control_delta": USER_FORMAL_MAX_STEER_CONTROL_DELTA,
     }
     for key, expected in expected_controls.items():
         actual = USER_ENVIRONMENT_PARAMS.get(key)
         if not _same_config_value(actual, expected):
             mismatches.append(f"{key}: formal={actual!r} expected={expected!r}")
 
+    scalar_ranges = {
+        "formal_max_steer": (0.05, 0.50),
+        "formal_max_steer_control_delta": (0.005, 0.12),
+        "min_ego_speed": (0.0, 12.0),
+        "min_moving_throttle": (0.0, 0.75),
+        "anti_stall_throttle": (0.0, 0.90),
+        "max_brake": (0.0, 0.35),
+    }
+    for key, (lower, upper) in scalar_ranges.items():
+        value = float(USER_ENVIRONMENT_PARAMS.get(key, 0.0))
+        if value < lower or value > upper:
+            mismatches.append(f"{key}: formal={value!r} expected_range=[{lower}, {upper}]")
+
     if mismatches:
         raise RuntimeError(
-            "正式 RL 环境/NPC/控制配置未锁定到安全契约：" + "; ".join(mismatches)
+            "正式 RL 环境/NPC/控制配置不满足用户配置安全契约：" + "; ".join(mismatches)
         )
 
 
@@ -667,8 +736,8 @@ def _reject_cli_formal_locked_overrides(argv):
             LOCKED_FORMAL_CLI_PREFIXES
         ):
             raise RuntimeError(
-                "train_ego_rl.py 的正式 RL NPC/TM/转向安全参数已锁定，"
-                f"请删除命令行覆盖：{option}"
+                "train_ego_rl.py 的正式 RL NPC/TM/转向安全参数只能从文件顶部 USER_* 配置，"
+                f"请删除命令行覆盖并修改顶部配置：{option}"
             )
 
 

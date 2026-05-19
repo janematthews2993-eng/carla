@@ -128,6 +128,24 @@ class CarlaEnv(gym.Env):
         self.formal_rl_disable_anti_stall = bool(params.get('formal_rl_disable_anti_stall', True))
         self.formal_pid_forbidden = bool(params.get('formal_pid_forbidden', False))
         self.anti_stall_pid_free = bool(params.get('anti_stall_pid_free', False))
+        self.adaptive_control_enabled = bool(params.get('adaptive_control_enabled', True))
+        self.adaptive_reference_npc_vehicles = max(
+            1,
+            int(params.get('adaptive_reference_npc_vehicles', 95)),
+        )
+        self.requested_npc_vehicles = max(0, int(self.number_of_vehicles))
+        self.spawned_npc_vehicles = 0
+        self._last_adaptive_target_speed = max(
+            float(self.min_ego_speed),
+            float(self.pid_target_speed_kmh) / 3.6,
+        )
+        self._last_nearby_npc_count = 0
+        self._last_front_vehicle_distance = float("inf")
+        self._last_route_curvature = 0.0
+        self._last_adaptive_steer_limit = float(self.formal_max_steer)
+        self._last_traffic_pressure = 0.0
+        self._last_adaptive_throttle_cap = float(self.min_moving_throttle)
+        self._last_adaptive_safety_distance = 0.0
         self.steer_safety_clamp = bool(params.get('steer_safety_clamp', False))
         self.steer_safety_lateral_threshold = max(
             0.0,
@@ -354,6 +372,19 @@ class CarlaEnv(gym.Env):
                 self._last_route_progress = 0.0
                 self._last_route_deviation = 0.0
                 self._last_route_progress_delta = 0.0
+                self.requested_npc_vehicles = max(0, int(self.number_of_vehicles))
+                self.spawned_npc_vehicles = 0
+                self._last_adaptive_target_speed = max(
+                    float(self.min_ego_speed),
+                    float(self.pid_target_speed_kmh) / 3.6,
+                )
+                self._last_nearby_npc_count = 0
+                self._last_front_vehicle_distance = float("inf")
+                self._last_route_curvature = 0.0
+                self._last_adaptive_steer_limit = float(self.formal_max_steer)
+                self._last_traffic_pressure = 0.0
+                self._last_adaptive_throttle_cap = float(self.min_moving_throttle)
+                self._last_adaptive_safety_distance = 0.0
                 self.info = {}
 
                 self.time_step = 0
@@ -378,6 +409,7 @@ class CarlaEnv(gym.Env):
                 # Spawn surrounding vehicles. The configured number is the target
                 # NPC count, excluding the ego vehicle.
                 requested_npc_vehicles = max(0, int(self.number_of_vehicles))
+                self.requested_npc_vehicles = requested_npc_vehicles
                 (
                     roundabout_vehicle_spawn_candidates,
                     roundabout_spawn_center,
@@ -471,6 +503,7 @@ class CarlaEnv(gym.Env):
                         len(supplemental_map_spawn_candidates),
                         spawned_sector_counts,
                     ))
+                self.spawned_npc_vehicles = spawned_npc_vehicles
 
                 # Spawn pedestrians
                 random.shuffle(self.walker_spawn_points)
@@ -1236,9 +1269,181 @@ class CarlaEnv(gym.Env):
             return self.max_steer_control_delta
         return min(self.max_steer_control_delta, self.formal_max_steer_control_delta)
 
-    def _geometric_lane_steer(self):
+    def _route_curvature_ahead(self):
+        waypoints = getattr(self, "local_waypoints", None) or []
+        if len(waypoints) < 3:
+            return 0.0
+        lookahead = min(10, len(waypoints))
+        yaws = [
+            math.radians(waypoints[index].transform.rotation.yaw)
+            for index in range(lookahead)
+        ]
+        yaw_diffs = [
+            abs(math.atan2(math.sin(yaws[index + 1] - yaws[index]), math.cos(yaws[index + 1] - yaws[index])))
+            for index in range(len(yaws) - 1)
+        ]
+        if not yaw_diffs:
+            return 0.0
+        curvature = max(yaw_diffs) * 3.0 + sum(yaw_diffs) * 0.35
+        return float(np.clip(curvature, 0.0, 1.0))
+
+    def _traffic_context(self, speed_mps=0.0):
+        if self.ego is None:
+            return {
+                "nearby_npc_count": 0,
+                "front_vehicle_distance": float("inf"),
+                "front_vehicle_blocked": False,
+                "traffic_pressure": 0.0,
+                "safety_distance": 0.0,
+                "spawned_npc_vehicles": 0,
+            }
+        ego_transform = self.ego.get_transform()
+        ego_location = ego_transform.location
+        ego_yaw = math.radians(ego_transform.rotation.yaw)
+        forward_x = math.cos(ego_yaw)
+        forward_y = math.sin(ego_yaw)
+        right_x = -math.sin(ego_yaw)
+        right_y = math.cos(ego_yaw)
+        lane_width = float(getattr(getattr(self, "target_waypoint", None), "lane_width", 3.5))
+        side_window = max(7.0, lane_width * 2.0)
+        front_window = max(4.0, lane_width * 1.7)
+        nearby_count = 0
+        front_distance = float("inf")
+        ego_id = getattr(self.ego, "id", None)
+        for vehicle in list(getattr(self, "vehicle_list", []) or []):
+            if vehicle is None or getattr(vehicle, "id", None) == ego_id:
+                continue
+            if hasattr(vehicle, "is_alive") and not vehicle.is_alive:
+                continue
+            try:
+                location = vehicle.get_location()
+            except Exception:
+                continue
+            dx = location.x - ego_location.x
+            dy = location.y - ego_location.y
+            longitudinal = dx * forward_x + dy * forward_y
+            lateral = dx * right_x + dy * right_y
+            if -6.0 <= longitudinal <= 35.0 and abs(lateral) <= side_window:
+                nearby_count += 1
+            if 0.0 < longitudinal <= 60.0 and abs(lateral) <= front_window:
+                front_distance = min(front_distance, float(longitudinal))
+
+        actual_npc = max(0, len(getattr(self, "vehicle_list", []) or []) - 1)
+        if self.spawned_npc_vehicles > 0:
+            actual_npc = self.spawned_npc_vehicles
+        safety_distance = 6.0 + min(10.0, actual_npc * 0.08) + min(6.0, speed_mps * 0.55)
+        front_pressure = 0.0
+        if math.isfinite(front_distance):
+            front_pressure = float(np.clip((safety_distance * 1.5 - front_distance) / max(safety_distance, 1.0), 0.0, 1.0))
+        traffic_pressure = float(
+            np.clip(
+                nearby_count / 6.0 + front_pressure,
+                0.0,
+                1.0,
+            )
+        )
+        return {
+            "nearby_npc_count": int(nearby_count),
+            "front_vehicle_distance": float(front_distance),
+            "front_vehicle_blocked": bool(front_distance < safety_distance),
+            "traffic_pressure": traffic_pressure,
+            "safety_distance": float(safety_distance),
+            "spawned_npc_vehicles": int(actual_npc),
+        }
+
+    def _adaptive_control_context(self, speed_mps=None):
+        if speed_mps is None:
+            speed_mps = get_speed(self.ego) / 3.6 if self.ego is not None else 0.0
+        base_target_speed = max(float(self.min_ego_speed), float(self.pid_target_speed_kmh) / 3.6)
+        lateral_distance, yaw_error, route_error_active, route_error_severity = (
+            self._formal_route_error_state()
+        )
+        curvature = self._route_curvature_ahead()
+        traffic = self._traffic_context(float(speed_mps))
+        actual_npc = int(traffic["spawned_npc_vehicles"])
+        npc_density = min(1.5, float(actual_npc) / float(self.adaptive_reference_npc_vehicles))
+        severity_factor = float(np.clip(route_error_severity / 3.0, 0.0, 1.0))
+        traffic_pressure = float(
+            np.clip(
+                traffic["traffic_pressure"] + max(0.0, npc_density - 0.65) * 0.20,
+                0.0,
+                1.0,
+            )
+        )
+        target_speed = base_target_speed * (
+            1.0
+            - 0.38 * curvature
+            - 0.24 * severity_factor
+            - 0.30 * traffic_pressure
+            - 0.08 * min(npc_density, 1.5)
+        )
+        if (
+            npc_density < 0.20
+            and traffic_pressure < 0.10
+            and curvature < 0.15
+            and not route_error_active
+        ):
+            target_speed += 1.0
+        front_distance = traffic["front_vehicle_distance"]
+        safety_distance = traffic["safety_distance"]
+        if math.isfinite(front_distance):
+            if front_distance < safety_distance:
+                target_speed = min(target_speed, max(0.0, (front_distance - 3.0) * 0.55))
+            elif front_distance < safety_distance * 1.5:
+                target_speed *= max(0.55, front_distance / max(safety_distance * 1.5, 1.0))
+        minimum_target = 0.0 if traffic["front_vehicle_blocked"] else min(1.2, base_target_speed)
+        target_speed = float(np.clip(target_speed, minimum_target, base_target_speed * 1.12))
+        if route_error_active:
+            target_speed = min(
+                target_speed,
+                max(1.0, base_target_speed * (0.35 + 0.25 * (1.0 - severity_factor))),
+            )
+
+        actor_limit = self._actor_max_steer()
+        steer_limit = actor_limit * (0.58 + 0.34 * curvature + 0.18 * severity_factor)
+        speed_factor = 1.0 - min(0.35, float(speed_mps) / max(base_target_speed * 2.0, 1.0) * 0.25)
+        if traffic_pressure > 0.60:
+            speed_factor *= 0.90
+        steer_limit = float(np.clip(steer_limit * speed_factor, min(0.08, actor_limit), actor_limit))
+        correction_gain = float(np.clip(0.72 + 0.45 * curvature + 0.20 * severity_factor, 0.65, 1.25))
+        throttle_cap = 0.68 - 0.18 * curvature - 0.20 * traffic_pressure - 0.14 * min(npc_density, 1.2) - 0.14 * severity_factor
+        if npc_density < 0.20 and traffic_pressure < 0.20:
+            throttle_cap += 0.08
+        throttle_cap = float(np.clip(throttle_cap, 0.08, 0.72))
+
+        self._last_adaptive_target_speed = target_speed
+        self._last_nearby_npc_count = int(traffic["nearby_npc_count"])
+        self._last_front_vehicle_distance = front_distance
+        self._last_route_curvature = curvature
+        self._last_adaptive_steer_limit = steer_limit
+        self._last_traffic_pressure = traffic_pressure
+        self._last_adaptive_throttle_cap = throttle_cap
+        self._last_adaptive_safety_distance = safety_distance
+        return {
+            "adaptive_target_speed": target_speed,
+            "adaptive_steer_limit": steer_limit,
+            "adaptive_throttle_cap": throttle_cap,
+            "correction_gain": correction_gain,
+            "route_curvature": curvature,
+            "nearby_npc_count": int(traffic["nearby_npc_count"]),
+            "front_vehicle_distance": front_distance,
+            "front_vehicle_blocked": bool(traffic["front_vehicle_blocked"]),
+            "traffic_pressure": traffic_pressure,
+            "safety_distance": safety_distance,
+            "route_error_active": bool(route_error_active),
+            "route_error_severity": float(route_error_severity),
+            "lateral_distance": float(lateral_distance),
+            "yaw_error": float(yaw_error),
+            "spawned_npc_vehicles": int(actual_npc),
+        }
+
+    def _geometric_lane_steer(self, steer_limit=None, correction_gain=None):
         if self.ego is None or not getattr(self, "local_waypoints", None):
             return None
+        if steer_limit is None:
+            steer_limit = self._actor_max_steer()
+        steer_limit = float(np.clip(steer_limit, 0.0, self._actor_max_steer()))
+        gain = 0.75 if correction_gain is None else float(correction_gain)
         target_index = min(5, len(self.local_waypoints) - 1)
         waypoint = self.local_waypoints[target_index]
         vehicle_transform = self.ego.get_transform()
@@ -1260,7 +1465,7 @@ class CarlaEnv(gym.Env):
         cross = np.cross(vehicle_vec, waypoint_vec)
         if cross[2] < 0:
             angle *= -1.0
-        return float(np.clip(angle * 0.75, -self._actor_max_steer(), self._actor_max_steer()))
+        return float(np.clip(angle * gain, -steer_limit, steer_limit))
 
     def _formal_route_error_state(self):
         try:
@@ -1280,15 +1485,19 @@ class CarlaEnv(gym.Env):
         active = severity > 1.0
         return lateral_distance, yaw_error, active, severity
 
-    def _formal_steer_safety_limit(self, steer):
+    def _formal_steer_safety_limit(self, steer, adaptive_context=None):
         self.steer_safety_clamped = False
         if self.collection_mode or not self.steer_safety_clamp:
             return steer
-        lateral_distance, yaw_error, route_error_active, _ = (
-            self._formal_route_error_state()
-        )
+        if adaptive_context is None:
+            adaptive_context = self._adaptive_control_context()
+        lateral_distance = float(adaptive_context["lateral_distance"])
+        yaw_error = float(adaptive_context["yaw_error"])
+        route_error_active = bool(adaptive_context["route_error_active"])
+        steer_limit = float(adaptive_context["adaptive_steer_limit"])
+        correction_gain = float(adaptive_context["correction_gain"])
         steer = float(steer)
-        corrective_steer = self._geometric_lane_steer()
+        corrective_steer = self._geometric_lane_steer(steer_limit, correction_gain)
         wrong_direction = (
             corrective_steer is not None
             and abs(corrective_steer) > 0.03
@@ -1309,18 +1518,18 @@ class CarlaEnv(gym.Env):
             if abs(drift_error) < 1e-6:
                 return steer
             corrective_steer = -float(np.sign(drift_error)) * min(
-                self._actor_max_steer(),
-                max(0.10, min(self._actor_max_steer(), abs(drift_error) * 0.25)),
+                steer_limit,
+                max(0.08, min(steer_limit, abs(drift_error) * 0.25)),
             )
         elif abs(lateral_distance) > self.steer_safety_lateral_threshold:
             corrective_steer -= float(np.sign(lateral_distance)) * min(
-                self._actor_max_steer(),
+                steer_limit,
                 abs(lateral_distance) * 0.12,
             )
             corrective_steer = float(np.clip(
                 corrective_steer,
-                -self._actor_max_steer(),
-                self._actor_max_steer(),
+                -steer_limit,
+                steer_limit,
             ))
         if abs(corrective_steer) < 1e-6:
             return steer
@@ -1351,17 +1560,22 @@ class CarlaEnv(gym.Env):
             brake = 0.0
 
         speed = get_speed(self.ego) / 3.6
-        blocked = bool(getattr(self, 'front_vehicle', False))
-        _, _, route_error_active, route_error_severity = (
-            self._formal_route_error_state()
+        adaptive_context = self._adaptive_control_context(speed)
+        blocked = bool(getattr(self, 'front_vehicle', False)) or bool(
+            adaptive_context["front_vehicle_blocked"]
         )
+        route_error_active = bool(adaptive_context["route_error_active"])
+        route_error_severity = float(adaptive_context["route_error_severity"])
         if speed < self.anti_stall_speed:
             self.low_speed_steps += 1
         else:
             self.low_speed_steps = 0
 
-        steer = float(np.clip(steer, -self._actor_max_steer(), self._actor_max_steer()))
-        steer = self._formal_steer_safety_limit(steer)
+        steer_limit = self._actor_max_steer()
+        if not self.collection_mode and self.adaptive_control_enabled:
+            steer_limit = adaptive_context["adaptive_steer_limit"]
+        steer = float(np.clip(steer, -steer_limit, steer_limit))
+        steer = self._formal_steer_safety_limit(steer, adaptive_context)
         route_error_active = route_error_active or self.steer_safety_clamped
         target_control = np.array([throttle, brake, steer], dtype=np.float32)
         force_drive = False
@@ -1389,8 +1603,16 @@ class CarlaEnv(gym.Env):
                 0.08,
                 self.min_moving_throttle * max(0.25, 0.70 - 0.15 * severity),
             )
-            speed_for_brake = max(self.min_ego_speed, self.pid_target_speed_kmh / 3.6)
-            if speed > speed_for_brake * 0.75:
+            if self.adaptive_control_enabled:
+                throttle_cap = min(
+                    throttle_cap,
+                    float(adaptive_context["adaptive_throttle_cap"]),
+                )
+            speed_for_brake = max(
+                float(adaptive_context["adaptive_target_speed"]),
+                self.anti_stall_speed,
+            )
+            if speed > max(speed_for_brake * 1.05, speed_for_brake + 0.6):
                 target_control[0] = 0.0
                 target_control[1] = max(
                     target_control[1],
@@ -1400,6 +1622,29 @@ class CarlaEnv(gym.Env):
                 target_control[0] = min(target_control[0], throttle_cap)
                 target_control[1] = 0.0
             self.steer_safety_speed_limited = True
+        elif not self.collection_mode and self.adaptive_control_enabled:
+            target_speed = float(adaptive_context["adaptive_target_speed"])
+            throttle_cap = float(adaptive_context["adaptive_throttle_cap"])
+            front_blocked = bool(adaptive_context["front_vehicle_blocked"])
+            if front_blocked or speed > max(target_speed * 1.12, target_speed + 0.8):
+                target_control[0] = 0.0
+                if front_blocked or speed > target_speed + 1.0:
+                    brake_request = 0.03 + max(0.0, speed - target_speed) * 0.035
+                    if front_blocked:
+                        brake_request = max(brake_request, 0.06)
+                    target_control[1] = max(
+                        target_control[1],
+                        min(self.max_brake, brake_request),
+                    )
+                self.steer_safety_speed_limited = front_blocked
+            elif speed < target_speed * 0.60 and not blocked:
+                target_control[0] = max(
+                    target_control[0],
+                    min(throttle_cap, self.min_moving_throttle),
+                )
+                target_control[1] = 0.0
+                self.min_moving_forced = True
+            target_control[0] = min(target_control[0], throttle_cap)
 
         max_delta = np.array([
             self.max_throttle_delta,
@@ -2032,8 +2277,12 @@ class CarlaEnv(gym.Env):
                 self._last_route_deviation = route_deviation
                 r_progress = self.REWARD_ROUTE_PROGRESS * float(np.clip(route_delta, -1.0, 6.0))
 
-            target_speed_mps = max(self.min_ego_speed, self.pid_target_speed_kmh / 3.6)
-            if target_speed_mps > 0 and not bool(getattr(self, 'front_vehicle', False)):
+            adaptive_context = self._adaptive_control_context(speed_mps)
+            target_speed_mps = float(adaptive_context["adaptive_target_speed"])
+            blocked_by_traffic = bool(getattr(self, 'front_vehicle', False)) or bool(
+                adaptive_context["front_vehicle_blocked"]
+            )
+            if target_speed_mps > 0 and not blocked_by_traffic:
                 speed_ratio = speed_mps / target_speed_mps
                 if speed_ratio < 0.60:
                     r_speed += self.REWARD_TARGET_SPEED_PENALTY * (0.60 * target_speed_mps - speed_mps)
@@ -2041,7 +2290,7 @@ class CarlaEnv(gym.Env):
                     r_speed += self.REWARD_TARGET_SPEED * min(speed_ratio, 1.0)
                 else:
                     r_speed += self.REWARD_TARGET_SPEED_PENALTY * 0.25 * (speed_mps - 1.15 * target_speed_mps)
-            if speed_mps < 0.2 and not bool(getattr(self, 'front_vehicle', False)):
+            if speed_mps < 0.2 and not blocked_by_traffic:
                 r_penalty += self.REWARD_STALL_PENALTY
             r_penalty += self.REWARD_LATERAL_PENALTY * lateral_distance
             steer_abs = abs(float(self.applied_control[2]))
@@ -2136,6 +2385,10 @@ class CarlaEnv(gym.Env):
                 "steer_safety_yaw_threshold": float(self.steer_safety_yaw_threshold),
                 "formal_max_steer": float(self.formal_max_steer),
                 "formal_max_steer_control_delta": float(self.formal_max_steer_control_delta),
+                "adaptive_control_enabled": bool(self.adaptive_control_enabled),
+                "adaptive_reference_npc_vehicles": int(self.adaptive_reference_npc_vehicles),
+                "adaptive_target_speed": "computed from route_curvature, route_error, speed, front_vehicle_distance, and nearby_npc_count",
+                "adaptive_steer_limit": "computed from route_curvature, route_error, speed, and traffic_pressure",
                 "action_low": self.action_space.low.astype(float).tolist(),
                 "action_high": self.action_space.high.astype(float).tolist(),
             },
@@ -2157,6 +2410,11 @@ class CarlaEnv(gym.Env):
         distance_to_destination = 0.0
         if self.ego is not None and self.dest is not None:
             distance_to_destination = float(self.ego.get_location().distance(self.dest.location))
+        adaptive_context = self._adaptive_control_context(speed_mps)
+        front_vehicle = front_vehicle or bool(adaptive_context["front_vehicle_blocked"])
+        front_vehicle_distance = float(adaptive_context["front_vehicle_distance"])
+        if not math.isfinite(front_vehicle_distance):
+            front_vehicle_distance = 999.0
         info = {
             "is_success": bool(self.isSuccess),
             "is_collision": bool(self.isCollided),
@@ -2184,7 +2442,17 @@ class CarlaEnv(gym.Env):
             "formal_pid_forbidden": bool(self.formal_pid_forbidden),
             "anti_stall_pid_free": bool(self.anti_stall_pid_free),
             "speed_mps": speed_mps,
-            "target_speed_mps": float(max(self.min_ego_speed, self.pid_target_speed_kmh / 3.6)),
+            "target_speed_mps": float(adaptive_context["adaptive_target_speed"]),
+            "adaptive_target_speed": float(adaptive_context["adaptive_target_speed"]),
+            "nearby_npc_count": int(adaptive_context["nearby_npc_count"]),
+            "front_vehicle_distance": front_vehicle_distance,
+            "route_curvature": float(adaptive_context["route_curvature"]),
+            "adaptive_steer_limit": float(adaptive_context["adaptive_steer_limit"]),
+            "traffic_pressure": float(adaptive_context["traffic_pressure"]),
+            "adaptive_throttle_cap": float(adaptive_context["adaptive_throttle_cap"]),
+            "adaptive_safety_distance": float(adaptive_context["safety_distance"]),
+            "spawned_npc_vehicles": int(adaptive_context["spawned_npc_vehicles"]),
+            "requested_npc_vehicles": int(self.requested_npc_vehicles),
             "front_vehicle": front_vehicle,
             "lateral_distance": lateral_distance,
             "route_deviation_distance": float(self._last_route_deviation),

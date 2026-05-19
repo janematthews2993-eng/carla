@@ -352,7 +352,12 @@ def _make_env_params(args, scenario):
     env_params["tm_hybrid_physics"] = args.tm_hybrid_physics
     env_params["tm_hybrid_radius"] = args.tm_hybrid_radius
     env_params["tm_speed_difference"] = args.tm_speed_difference
-    env_params["tm_disable_auto_lane_change"] = params["tm_disable_auto_lane_change"]
+    env_params["tm_disable_auto_lane_change"] = bool(
+        env_params.get(
+            "tm_disable_auto_lane_change",
+            params["tm_disable_auto_lane_change"],
+        )
+    )
     env_params["desired_speed"] = args.desired_speed
     env_params["pid_target_speed_kmh"] = args.desired_speed
     env_params["cost_desired_speed_mps"] = args.cost_desired_speed_mps
