@@ -13,6 +13,9 @@ USER_SHOW_CARLA_WINDOW = False
 # pygame 传感器窗口开关：True 打开 pygame 观测窗口；False 关闭 pygame 窗口。
 USER_SHOW_PYGAME_WINDOW = False
 
+# 正式 RL 全程 NPC 车辆数量唯一入口；只改这里，命令行和环境模型配置不会覆盖它。
+USER_NPC_VEHICLES = 20
+
 # 正式 RL 训练启动按钮：只改下面这个数字。
 # 1 = restart_from_collection：重新开始整个正式 RL 训练。
 # 2 = resume_latest_unfinished：自动读取最近未完成的正式 RL 断点继续训练。
@@ -76,8 +79,6 @@ USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS = 12
 USER_FORMAL_CURRICULUM_ENABLED = False
 USER_FORMAL_CURRICULUM_WARMUP_STEPS = 30000
 USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER = 3.0
-USER_FORMAL_NPC_CURRICULUM_ENABLED = False
-USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS = 30000
 USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = 0.55
 USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = 0.35
 USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = True
@@ -181,6 +182,7 @@ USER_ENV_STEPS_PER_TRAIN_STEP = 100
 import json
 import os
 import sys
+from contextlib import contextmanager
 from copy import deepcopy
 
 import train_env_model as env_model_config
@@ -216,7 +218,6 @@ NPC_DISTRIBUTION_CONSTANTS = (
     ("NPC_MAP_ROUTE_RADIUS_M", "USER_NPC_MAP_ROUTE_RADIUS_M"),
 )
 NPC_ENV_MODEL_PARAM_KEYS = (
-    "number_of_vehicles",
     "npc_spawn_exclusion_radius",
     "tm_randomize_seed_per_reset",
     "tm_distance",
@@ -225,7 +226,6 @@ NPC_ENV_MODEL_PARAM_KEYS = (
     "tm_speed_difference",
     "tm_disable_auto_lane_change",
 )
-USER_NPC_VEHICLES = int(env_model_config.USER_NPC_VEHICLES)
 USER_NPC_SPAWN_EXCLUSION_RADIUS = float(
     env_model_config.USER_NPC_SPAWN_EXCLUSION_RADIUS
 )
@@ -265,8 +265,11 @@ USER_ADAPTIVE_CONTROL_ENABLED = bool(
     env_model_config.USER_ENVIRONMENT_PARAMS.get("adaptive_control_enabled", False)
 )
 USER_FORMAL_NPC_WARMUP_VEHICLES = USER_NPC_VEHICLES
+FORMAL_NPC_CURRICULUM_ENABLED = False
+FORMAL_NPC_CURRICULUM_WARMUP_STEPS = 1
 RESTART_FROM_ENV_MODEL = USER_RL_TRAINING_START_BUTTON_OPTIONS[1]
 RESUME_LATEST_UNFINISHED = USER_RL_TRAINING_START_BUTTON_OPTIONS[2]
+USER_FORMAL_RL_CONSOLE_PROGRESS_ONLY = True
 
 # 文件用途：正式训练 ego 强化学习策略，只执行 formal RL 阶段。
 # 核心原则：顶部 USER_* 是唯一用户配置区；未显式覆盖的参数继承 train_env_model.py。
@@ -319,6 +322,33 @@ def _validated_user_npc_vehicles():
     if npc_vehicles < 0:
         raise ValueError("USER_NPC_VEHICLES 必须是大于等于 0 的整数。")
     return npc_vehicles
+
+
+class _SilentFormalRlConsole:
+    def write(self, text):
+        return len(text)
+
+    def flush(self):
+        return None
+
+    def isatty(self):
+        return False
+
+
+@contextmanager
+def _formal_rl_progress_only_console():
+    if not USER_FORMAL_RL_CONSOLE_PROGRESS_ONLY:
+        yield
+        return
+    stdout, stderr = sys.stdout, sys.stderr
+    silent = _SilentFormalRlConsole()
+    try:
+        sys.stdout = silent
+        sys.stderr = silent
+        yield
+    finally:
+        sys.stdout = stdout
+        sys.stderr = stderr
 
 
 def _npc_density_ratio():
@@ -419,10 +449,10 @@ def _make_user_environment_params():
     params["formal_curriculum_initial_grace_multiplier"] = (
         USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER
     )
-    params["formal_npc_curriculum_enabled"] = USER_FORMAL_NPC_CURRICULUM_ENABLED
+    params["formal_npc_curriculum_enabled"] = FORMAL_NPC_CURRICULUM_ENABLED
     params["formal_npc_warmup_vehicles"] = USER_FORMAL_NPC_WARMUP_VEHICLES
     params["formal_npc_curriculum_warmup_steps"] = (
-        USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS
+        FORMAL_NPC_CURRICULUM_WARMUP_STEPS
     )
     params["formal_curriculum_initial_throttle_cap"] = (
         USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP
@@ -635,10 +665,10 @@ def _make_user_cli_defaults():
             "formal_curriculum_initial_grace_multiplier": (
                 USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER
             ),
-            "formal_npc_curriculum_enabled": USER_FORMAL_NPC_CURRICULUM_ENABLED,
+            "formal_npc_curriculum_enabled": FORMAL_NPC_CURRICULUM_ENABLED,
             "formal_npc_warmup_vehicles": USER_FORMAL_NPC_WARMUP_VEHICLES,
             "formal_npc_curriculum_warmup_steps": (
-                USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS
+                FORMAL_NPC_CURRICULUM_WARMUP_STEPS
             ),
             "formal_curriculum_initial_throttle_cap": (
                 USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP
@@ -666,6 +696,7 @@ def _make_user_cli_defaults():
             "carla_start_timeout": 180,
             "carla_quality_level": None,
             "carla_sound": False,
+            "console_progress_only": USER_FORMAL_RL_CONSOLE_PROGRESS_ONLY,
         }
     )
     # 内部窗口映射：用户只改顶部两个窗口按钮；OpenCV 播放窗口固定关闭。
@@ -827,9 +858,9 @@ def _validate_locked_formal_rl_environment():
         "formal_curriculum_initial_grace_multiplier": (
             USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER
         ),
-        "formal_npc_curriculum_enabled": USER_FORMAL_NPC_CURRICULUM_ENABLED,
+        "formal_npc_curriculum_enabled": FORMAL_NPC_CURRICULUM_ENABLED,
         "formal_npc_warmup_vehicles": USER_FORMAL_NPC_WARMUP_VEHICLES,
-        "formal_npc_curriculum_warmup_steps": (USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS),
+        "formal_npc_curriculum_warmup_steps": (FORMAL_NPC_CURRICULUM_WARMUP_STEPS),
         "formal_curriculum_initial_throttle_cap": (
             USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP
         ),
@@ -890,21 +921,22 @@ def _reject_cli_formal_locked_overrides(argv):
 
 def main(argv=None):
     _reject_cli_formal_locked_overrides(argv)
-    metadata = _validate_environment_model_ready()
-    _apply_environment_model_runtime_contract(metadata)
-    _configure_roundabout_npc_distribution()
-    _validate_locked_formal_rl_environment()
-    cli_defaults = _validated_formal_rl_cli_defaults()
-    algo_config = _formal_rl_algorithm_config()
-    _print_formal_rl_startup_banner(cli_defaults)
-    cli(
-        argv=argv,
-        training_phase=FORMAL_RL_TRAINING_PHASE,
-        default_overrides=cli_defaults,
-        scenario_overrides=USER_SCENARIO_OVERRIDES,
-        env_param_overrides=USER_ENVIRONMENT_PARAMS,
-        algo_config_overrides=algo_config,
-    )
+    with _formal_rl_progress_only_console():
+        metadata = _validate_environment_model_ready()
+        _apply_environment_model_runtime_contract(metadata)
+        _configure_roundabout_npc_distribution()
+        _validate_locked_formal_rl_environment()
+        cli_defaults = _validated_formal_rl_cli_defaults()
+        algo_config = _formal_rl_algorithm_config()
+        _print_formal_rl_startup_banner(cli_defaults)
+        cli(
+            argv=argv,
+            training_phase=FORMAL_RL_TRAINING_PHASE,
+            default_overrides=cli_defaults,
+            scenario_overrides=USER_SCENARIO_OVERRIDES,
+            env_param_overrides=USER_ENVIRONMENT_PARAMS,
+            algo_config_overrides=algo_config,
+        )
 
 
 if __name__ == "__main__":

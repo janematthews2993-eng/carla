@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 import shutil
+import sys
 import torch
 from collections import deque
 from dataclasses import dataclass, replace
@@ -96,6 +97,7 @@ class TrainerSettings:
     training_phase: str = "full"
     training_contract: object = None
     training_context: object = None
+    console_progress_only: bool = False
 
 
 class Trainer:
@@ -149,6 +151,7 @@ class Trainer:
         self.env_model_dir = settings.env_model_dir
         self.env_model_source_dir = settings.env_model_source_dir
         self.training_phase = settings.training_phase
+        self.console_progress_only = settings.console_progress_only
         self.checkpoint_dir = os.path.join(log_dir, "checkpoints")
         self.checkpoint_archive_dir = os.path.join(self.checkpoint_dir, "archive")
         self.replay_buffer_dir = os.path.join(log_dir, "replay_buffer")
@@ -211,6 +214,7 @@ class Trainer:
         self.start_time = time()
         self._last_env_speed_time = self.start_time
         self._last_env_speed_step = 0
+        self._last_console_progress_time = 0.0
 
     def _set_collection_mode(self, enabled):
         if hasattr(self.env, "set_collection_mode"):
@@ -223,6 +227,38 @@ class Trainer:
             self.env.set_formal_curriculum_step(total_steps)
         if self.env_test is not self.env and hasattr(self.env_test, "set_formal_curriculum_step"):
             self.env_test.set_formal_curriculum_step(total_steps)
+
+    def _format_console_duration(self, seconds):
+        seconds = max(0, int(seconds))
+        hours, remainder = divmod(seconds, 3600)
+        minutes, seconds = divmod(remainder, 60)
+        return f"{hours:02d}:{minutes:02d}:{seconds:02d}"
+
+    def _print_formal_console_progress(self, step_env, total_env_steps, start_time, force=False):
+        if not self.console_progress_only:
+            return
+        now = time()
+        if not force and now - self._last_console_progress_time < 5.0:
+            return
+        self._last_console_progress_time = now
+        step_env = min(max(0, int(step_env)), int(total_env_steps))
+        total_env_steps = max(1, int(total_env_steps))
+        elapsed = max(0.0, now - start_time)
+        if step_env > 0:
+            remaining = elapsed * max(0, total_env_steps - step_env) / step_env
+        else:
+            remaining = 0.0
+        percent = 100.0 * step_env / total_env_steps
+        stream = getattr(sys, "__stdout__", sys.stdout)
+        stream.write(
+            "\r"
+            f"训练进度 {step_env}/{total_env_steps} ({percent:.2f}%) "
+            f"已用 {self._format_console_duration(elapsed)} "
+            f"剩余 {self._format_console_duration(remaining)}"
+        )
+        if step_env >= total_env_steps:
+            stream.write("\n")
+        stream.flush()
 
     def _load_existing_log(self):
         if not os.path.exists(self.csv_path):
@@ -1045,10 +1081,11 @@ class Trainer:
                 replay_payload.get("latent_pretrain_step", 0),
             )
         )
-        print(
-            "# Loaded formal RL environment model: "
-            f"name={model_name} dir={model_dir} replay_samples={replay_samples}"
-        )
+        if not self.console_progress_only:
+            print(
+                "# Loaded formal RL environment model: "
+                f"name={model_name} dir={model_dir} replay_samples={replay_samples}"
+            )
         return collection_step, latent_pretrain_step
 
     def _prune_model_snapshots(self, phase):
@@ -1564,19 +1601,26 @@ class Trainer:
         if train_step >= final_train_step:
             return train_step, t
         self._set_collection_mode(False)
-        print("# Updating latent, actor, critic, safe critic, model.")
+        if not self.console_progress_only:
+            print("# Updating latent, actor, critic, safe critic, model.")
         train_total = max(1, final_train_step * self.action_repeat)
-        bar = tqdm(
-            range(train_step + 1, final_train_step + 1),
-            desc="Formal RL training",
-            initial=train_step,
-            total=final_train_step,
-            unit="step",
-            dynamic_ncols=True,
-            mininterval=5.0,
-            bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}, {rate_fmt}{postfix}]",
-        )
-        for step in bar:
+        formal_start_time = time()
+        if self.console_progress_only:
+            formal_steps = range(train_step + 1, final_train_step + 1)
+            bar = None
+        else:
+            bar = tqdm(
+                range(train_step + 1, final_train_step + 1),
+                desc="Formal RL training",
+                initial=train_step,
+                total=final_train_step,
+                unit="step",
+                dynamic_ncols=True,
+                mininterval=5.0,
+                bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}, {rate_fmt}{postfix}]",
+            )
+            formal_steps = bar
+        for step in formal_steps:
             self._remember_progress(
                 "formal_rl_training",
                 collection_step,
@@ -1601,10 +1645,12 @@ class Trainer:
             step_env = step * self.action_repeat
             self._record_train_step_info(step_env)
             global_env_step = (collection_step + step) * self.action_repeat
-            bar.set_postfix_str(
-                f"formal_env_step={step_env} global_env_step={global_env_step}",
-                refresh=False,
-            )
+            if bar is not None:
+                bar.set_postfix_str(
+                    f"formal_env_step={step_env} global_env_step={global_env_step}",
+                    refresh=False,
+                )
+            self._print_formal_console_progress(step_env, train_total, formal_start_time)
             if step_env % self.eval_interval == 0:
                 self.evaluate(step_env)
                 self.algo.save_model(self.model_dir)
@@ -1628,6 +1674,7 @@ class Trainer:
             train_step,
             t,
         )
+        self._print_formal_console_progress(train_total, train_total, formal_start_time, force=True)
         return train_step, t
 
     def _save_emergency_checkpoint(self):
@@ -1660,11 +1707,12 @@ class Trainer:
                     self._initial_phase_steps(checkpoint, final_train_step)
                 )
                 t = int(checkpoint.get("episode_t", 0))
-                print(
-                    "# Resume formal ego RL checkpoint: "
-                    f"formal_rl_step={train_step} "
-                    f"formal_env_step={train_step * self.action_repeat}"
-                )
+                if not self.console_progress_only:
+                    print(
+                        "# Resume formal ego RL checkpoint: "
+                        f"formal_rl_step={train_step} "
+                        f"formal_env_step={train_step * self.action_repeat}"
+                    )
             else:
                 collection_step, latent_pretrain_step = (
                     self._load_environment_model_for_formal_rl()
@@ -1680,13 +1728,15 @@ class Trainer:
                     f"collection={collection_step}/{self.initial_collection_steps} "
                     f"latent={latent_pretrain_step}/{self.initial_learning_steps}"
                 )
-            self._announce_formal_rl_environment_model()
+            if not self.console_progress_only:
+                self._announce_formal_rl_environment_model()
             if train_step == 0:
-                print(
-                    "# Formal ego RL starts from step 1; "
-                    "environment collection steps are not counted. "
-                    "formal_rl_step=0"
-                )
+                if not self.console_progress_only:
+                    print(
+                        "# Formal ego RL starts from step 1; "
+                        "environment collection steps are not counted. "
+                        "formal_rl_step=0"
+                    )
             self._set_collection_mode(False)
             t = self._reset_training_episode()
             self._remember_progress(
@@ -1957,10 +2007,11 @@ class Trainer:
             np.mean([s["route_guided_used_rate"] for s in eval_stats]),
             step_env,
         )
-        print(
-            f"Steps: {step_env:<6}   Return: {mean_reward_return:<5.1f} "
-            f"CostRet: {mean_cost_return:<5.1f}   Time: {self.time}"
-        )
+        if not self.console_progress_only:
+            print(
+                f"Steps: {step_env:<6}   Return: {mean_reward_return:<5.1f} "
+                f"CostRet: {mean_cost_return:<5.1f}   Time: {self.time}"
+            )
 
     def evaluate(self, step_env):
         if hasattr(self.env_test, "set_collection_mode"):

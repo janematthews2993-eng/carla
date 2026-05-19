@@ -869,6 +869,7 @@ def _run_scenario(args, scenario, device):
             training_phase=getattr(args, "training_phase", "full"),
             training_contract=training_contract,
             training_context=training_context,
+            console_progress_only=bool(getattr(args, "console_progress_only", False)),
         ),
     )
 
