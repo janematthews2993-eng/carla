@@ -864,8 +864,17 @@ class SafetyCriticSlacAlgorithm:
                     "collision": float(info.get("is_collision", False)),
                     "timeout": float(info.get("is_timeout", False)),
                     "offroad": float(info.get("is_offroad", False)),
+                    "solid_or_offroad_wheel": float(
+                        info.get(
+                            "solid_or_offroad_wheel",
+                            info.get("is_solid_or_offroad_wheel", False),
+                        )
+                    ),
                     "route_deviation": float(info.get("route_deviation", False)),
                     "stuck": float(info.get("is_stuck", False)),
+                    "idle_no_action_stuck": float(
+                        info.get("idle_no_action_stuck", False)
+                    ),
                 }
             self.episode_costreturn = 0
             self.episode_rewardreturn = 0
@@ -1377,8 +1386,17 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
                     "collision": float(info.get("is_collision", False)),
                     "timeout": float(info.get("is_timeout", False)),
                     "offroad": float(info.get("is_offroad", False)),
+                    "solid_or_offroad_wheel": float(
+                        info.get(
+                            "solid_or_offroad_wheel",
+                            info.get("is_solid_or_offroad_wheel", False),
+                        )
+                    ),
                     "route_deviation": float(info.get("route_deviation", False)),
                     "stuck": float(info.get("is_stuck", False)),
+                    "idle_no_action_stuck": float(
+                        info.get("idle_no_action_stuck", False)
+                    ),
                 }
 
             self.episode_costreturn = 0

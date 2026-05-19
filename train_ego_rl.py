@@ -7,9 +7,6 @@ USER_ENV_MODEL_DIR = "/home/li/桌面/safe-e2e-driving-main/envmodel"
 # 正式 RL 总环境步数：actor、critic、安全 critic、lagrange 和 latent 会一起更新。
 USER_NUM_STEPS = 300000
 
-# 正式 RL NPC 车辆总数：可按训练压力修改，任意非负整数都允许。
-USER_NPC_VEHICLES = 50
-
 # CARLA 主界面开关：True 打开 CARLA UE4 主窗口；False 使用离屏渲染。
 USER_SHOW_CARLA_WINDOW = False
 
@@ -60,39 +57,6 @@ USER_TENSORBOARD_IMAGE_FORMAT = "png"
 # TensorBoard 图片导出目录名：位于当前训练 run 目录下。
 USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
 
-# ========================= 用户配置区：NPC 分布参数 =========================
-# NPC 生成排除半径：只保护 ego 起点附近，避免 NPC 直接刷在 ego 身边。
-USER_NPC_SPAWN_EXCLUSION_RADIUS = 45.0
-
-# NPC 每回合随机化开关：True 每回合更换 Traffic Manager 随机种子。
-USER_NPC_RANDOMIZE_EACH_EPISODE = True
-
-# 环岛 NPC 角度分区数：越大越倾向让 NPC 覆盖完整环岛。
-USER_NPC_ROUNDABOUT_ANGLE_BINS = 32
-
-# 环岛密集生成间距：越大越不容易局部扎堆。
-USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = 4.5
-
-# 环岛内圈候选半径：控制 NPC 候选点覆盖的内侧边界。
-USER_NPC_ROUNDABOUT_INNER_RADIUS_M = 12.0
-
-# 环岛外圈候选半径：控制 NPC 候选点覆盖的外侧边界。
-USER_NPC_ROUNDABOUT_OUTER_RADIUS_M = 72.0
-
-# 环岛补充候选半径：补充入口、出口和外侧道路候选点。
-USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = 84.0
-
-# 路线附近补充候选半径：补足环岛入口、出口和并线区域车辆。
-USER_NPC_MAP_ROUTE_RADIUS_M = 42.0
-
-# Traffic Manager 参数：默认继承环境模型的交通流风格，用户可在本文件顶部直接调。
-USER_TM_DISTANCE = 3.0
-USER_TM_HYBRID_PHYSICS = False
-USER_TM_HYBRID_RADIUS = 70.0
-USER_TM_SPEED_DIFFERENCE = -40.0
-USER_TM_DISABLE_AUTO_LANE_CHANGE = True
-USER_ADAPTIVE_CONTROL_ENABLED = False
-
 # ========================= 用户配置区：正式 RL 算法参数 =========================
 # Formal RL 控制安全夹紧：禁止 PID，只允许对 actor 输出做物理安全约束。
 USER_FORMAL_MAX_STEER = 0.42
@@ -108,21 +72,23 @@ USER_FORMAL_STEER_SAFETY_LATERAL_M = 0.60
 USER_FORMAL_STEER_SAFETY_YAW_RAD = 0.25
 USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS = 12
 
-# 正式 RL 终止 curriculum：论文流程禁用 offroad/route/stuck 早停。
+# 正式 RL 终止规则：actor-only 训练中保留高精度轮胎越界和无动作静止终止。
 USER_FORMAL_CURRICULUM_ENABLED = False
 USER_FORMAL_CURRICULUM_WARMUP_STEPS = 30000
 USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER = 3.0
 USER_FORMAL_NPC_CURRICULUM_ENABLED = False
-USER_FORMAL_NPC_WARMUP_VEHICLES = 50
 USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS = 30000
 USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = 0.55
 USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = 0.35
-USER_OFFROAD_TERMINAL_GRACE_STEPS = 6
+USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = True
+USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 0
+USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 40
+USER_OFFROAD_TERMINAL_GRACE_STEPS = 0
 USER_ROUTE_DEVIATION_GRACE_STEPS = 8
 USER_MAX_EPISODE_STEPS = 500
 
-# formal 阶段不因 offroad/route/stuck 提前终止；安全违规只进入 cost。
-USER_TERMINATE_ON_OFFROAD = False
+# formal 阶段禁用 route 早停；轮胎实线/路外和无动作静止由上方专用规则终止。
+USER_TERMINATE_ON_OFFROAD = True
 USER_TERMINATE_ON_ROUTE_DEVIATION = False
 USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M = 4.8
 
@@ -249,6 +215,56 @@ NPC_DISTRIBUTION_CONSTANTS = (
     ),
     ("NPC_MAP_ROUTE_RADIUS_M", "USER_NPC_MAP_ROUTE_RADIUS_M"),
 )
+NPC_ENV_MODEL_PARAM_KEYS = (
+    "number_of_vehicles",
+    "npc_spawn_exclusion_radius",
+    "tm_randomize_seed_per_reset",
+    "tm_distance",
+    "tm_hybrid_physics",
+    "tm_hybrid_radius",
+    "tm_speed_difference",
+    "tm_disable_auto_lane_change",
+)
+USER_NPC_VEHICLES = int(env_model_config.USER_NPC_VEHICLES)
+USER_NPC_SPAWN_EXCLUSION_RADIUS = float(
+    env_model_config.USER_NPC_SPAWN_EXCLUSION_RADIUS
+)
+USER_NPC_RANDOMIZE_EACH_EPISODE = bool(
+    env_model_config.USER_NPC_RANDOMIZE_EACH_EPISODE
+)
+USER_NPC_ROUNDABOUT_ANGLE_BINS = int(
+    env_model_config.USER_NPC_ROUNDABOUT_ANGLE_BINS
+)
+USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = float(
+    env_model_config.USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M
+)
+USER_NPC_ROUNDABOUT_INNER_RADIUS_M = float(
+    env_model_config.USER_NPC_ROUNDABOUT_INNER_RADIUS_M
+)
+USER_NPC_ROUNDABOUT_OUTER_RADIUS_M = float(
+    env_model_config.USER_NPC_ROUNDABOUT_OUTER_RADIUS_M
+)
+USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = float(
+    env_model_config.USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M
+)
+USER_NPC_MAP_ROUTE_RADIUS_M = float(env_model_config.USER_NPC_MAP_ROUTE_RADIUS_M)
+USER_TM_DISTANCE = float(env_model_config.USER_ENVIRONMENT_PARAMS["tm_distance"])
+USER_TM_HYBRID_PHYSICS = bool(
+    env_model_config.USER_ENVIRONMENT_PARAMS["tm_hybrid_physics"]
+)
+USER_TM_HYBRID_RADIUS = float(
+    env_model_config.USER_ENVIRONMENT_PARAMS["tm_hybrid_radius"]
+)
+USER_TM_SPEED_DIFFERENCE = float(
+    env_model_config.USER_ENVIRONMENT_PARAMS["tm_speed_difference"]
+)
+USER_TM_DISABLE_AUTO_LANE_CHANGE = bool(
+    env_model_config.USER_ENVIRONMENT_PARAMS["tm_disable_auto_lane_change"]
+)
+USER_ADAPTIVE_CONTROL_ENABLED = bool(
+    env_model_config.USER_ENVIRONMENT_PARAMS.get("adaptive_control_enabled", False)
+)
+USER_FORMAL_NPC_WARMUP_VEHICLES = USER_NPC_VEHICLES
 RESTART_FROM_ENV_MODEL = USER_RL_TRAINING_START_BUTTON_OPTIONS[1]
 RESUME_LATEST_UNFINISHED = USER_RL_TRAINING_START_BUTTON_OPTIONS[2]
 
@@ -353,7 +369,7 @@ def _adaptive_formal_control_params():
 
 
 def _make_user_environment_params():
-    # 从环境模型训练环境继承底座，再用顶部 NPC 和 pygame 配置覆盖。
+    # 从环境模型训练环境继承底座；NPC/TM 配置只允许与 train_env_model.py 一致。
     params = deepcopy(env_model_config.USER_ENVIRONMENT_PARAMS)
     params["number_of_vehicles"] = _validated_user_npc_vehicles()
     params["npc_spawn_exclusion_radius"] = USER_NPC_SPAWN_EXCLUSION_RADIUS
@@ -386,6 +402,13 @@ def _make_user_environment_params():
     params["adaptive_reference_npc_vehicles"] = max(
         1, int(env_model_config.USER_NPC_VEHICLES)
     )
+    params["formal_terminate_on_solid_or_offroad"] = (
+        USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD
+    )
+    params["solid_or_offroad_terminal_grace_steps"] = (
+        USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS
+    )
+    params["stuck_terminal_grace_steps"] = USER_FORMAL_IDLE_STUCK_GRACE_STEPS
     params["terminate_on_route_deviation"] = USER_TERMINATE_ON_ROUTE_DEVIATION
     params["terminate_on_offroad"] = USER_TERMINATE_ON_OFFROAD
     params["route_deviation_terminal_distance"] = (
@@ -600,6 +623,13 @@ def _make_user_cli_defaults():
             "sensor_wait_timeout": USER_SENSOR_WAIT_TIMEOUT,
             "terminate_on_offroad": USER_TERMINATE_ON_OFFROAD,
             "terminate_on_route_deviation": USER_TERMINATE_ON_ROUTE_DEVIATION,
+            "formal_terminate_on_solid_or_offroad": (
+                USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD
+            ),
+            "solid_or_offroad_terminal_grace_steps": (
+                USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS
+            ),
+            "stuck_terminal_grace_steps": USER_FORMAL_IDLE_STUCK_GRACE_STEPS,
             "formal_curriculum_enabled": USER_FORMAL_CURRICULUM_ENABLED,
             "formal_curriculum_warmup_steps": USER_FORMAL_CURRICULUM_WARMUP_STEPS,
             "formal_curriculum_initial_grace_multiplier": (
@@ -766,6 +796,14 @@ def _validate_locked_formal_rl_environment():
             f"USER_NPC_VEHICLES={npc_vehicles!r}"
         )
 
+    for key in NPC_ENV_MODEL_PARAM_KEYS:
+        formal_value = USER_ENVIRONMENT_PARAMS.get(key)
+        env_model_value = env_model_config.USER_ENVIRONMENT_PARAMS.get(key)
+        if not _same_config_value(formal_value, env_model_value):
+            mismatches.append(
+                f"{key}: formal={formal_value!r} env_model={env_model_value!r}"
+            )
+
     for carla_attr, config_attr in NPC_DISTRIBUTION_CONSTANTS:
         left = getattr(CarlaEnv, carla_attr)
         right = globals()[config_attr]
@@ -798,6 +836,13 @@ def _validate_locked_formal_rl_environment():
         "formal_steer_saturation_throttle_cap": (
             USER_FORMAL_STEER_SATURATION_THROTTLE_CAP
         ),
+        "formal_terminate_on_solid_or_offroad": (
+            USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD
+        ),
+        "solid_or_offroad_terminal_grace_steps": (
+            USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS
+        ),
+        "stuck_terminal_grace_steps": USER_FORMAL_IDLE_STUCK_GRACE_STEPS,
         "terminate_on_offroad": USER_TERMINATE_ON_OFFROAD,
         "terminate_on_route_deviation": USER_TERMINATE_ON_ROUTE_DEVIATION,
         "offroad_terminal_grace_steps": USER_OFFROAD_TERMINAL_GRACE_STEPS,

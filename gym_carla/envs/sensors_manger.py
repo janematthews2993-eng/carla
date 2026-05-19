@@ -324,11 +324,12 @@ class CameraManager(object):
 class LaneInvasionSensor(object):
     def __init__(self, parent_actor, hud = None):
         self.sensor = None
+        self.active = True
+        self.history = []
 
         # If the spawn object is not a vehicle, we cannot use the Lane Invasion Sensor
         if parent_actor.type_id.startswith("vehicle."):
             self._parent = parent_actor
-            self.history = []
             #self.hud = hud
             world = self._parent.get_world()
             bp = world.get_blueprint_library().find('sensor.other.lane_invasion')
@@ -341,16 +342,25 @@ class LaneInvasionSensor(object):
     def get_invasion_history(self):
         return self.history
 
+    def deactivate(self):
+        self.active = False
+
     def destroy(self):
-        self.sensor.destroy()
+        if self.sensor is not None:
+            self.sensor.destroy()
 
     @staticmethod
     def _on_invasion(weak_self, event):
         self = weak_self()
-        if not self:
+        if not self or not self.active:
             return
         lane_types = set(x.type for x in event.crossed_lane_markings)
-        self.history.append(lane_types)
+        self.history.append(
+            {
+                "frame": getattr(event, "frame", None),
+                "types": lane_types,
+            }
+        )
         if len(self.history) > 4000:
             self.history.pop(0)
 

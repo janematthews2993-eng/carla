@@ -33,7 +33,13 @@ from gym_carla.envs.misc import (
     get_speed,
     vec2carla_transform,
 )
-from gym_carla.envs.sensors_manger import DisplayManager, CameraManager, Cameras, CollisionSensor
+from gym_carla.envs.sensors_manger import (
+    DisplayManager,
+    CameraManager,
+    Cameras,
+    CollisionSensor,
+    LaneInvasionSensor,
+)
 from gym_carla.envs.bev_render import BirdeyeRender
 from gym_carla.envs.global_route_planner import GlobalRoutePlanner
 from gym_carla.envs.local_route_planner import LocalRoutePlanner
@@ -76,6 +82,9 @@ class CarlaEnv(gym.Env):
     NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = 65.0
     NPC_ROUNDABOUT_ANGLE_BINS = 16
     NPC_MAP_ROUTE_RADIUS_M = 25.0
+    SOLID_LANE_MARKING_TYPES = frozenset(
+        ("Solid", "SolidSolid", "SolidBroken", "BrokenSolid", "Curb", "Grass")
+    )
 
     def __init__(self, params):
         super().__init__()
@@ -200,6 +209,13 @@ class CarlaEnv(gym.Env):
         self.global_route_blue_line_life_time = max(0.05, float(params.get('global_route_blue_line_life_time', 1.0)))
         self.global_route_blue_line_thickness = max(0.01, float(params.get('global_route_blue_line_thickness', 0.15)))
         self.terminate_on_offroad = bool(params.get('terminate_on_offroad', True))
+        self.formal_terminate_on_solid_or_offroad = bool(
+            params.get('formal_terminate_on_solid_or_offroad', False)
+        )
+        self.solid_or_offroad_terminal_grace_steps = max(
+            0,
+            int(params.get('solid_or_offroad_terminal_grace_steps', 0)),
+        )
         self.terminate_on_route_deviation = bool(params.get('terminate_on_route_deviation', True))
         self.route_deviation_terminal_distance = max(
             0.0,
@@ -241,10 +257,20 @@ class CarlaEnv(gym.Env):
         )
         self.formal_curriculum_total_steps = 0
         self.offroad_consecutive_steps = 0
+        self.solid_or_offroad_consecutive_steps = 0
         self.route_deviation_consecutive_steps = 0
         self._effective_offroad_terminal_grace_steps = self.offroad_terminal_grace_steps
+        self._effective_solid_or_offroad_terminal_grace_steps = (
+            self.solid_or_offroad_terminal_grace_steps
+        )
         self._effective_route_deviation_grace_steps = self.route_deviation_grace_steps
         self._last_offroad_active = False
+        self._last_solid_or_offroad_active = False
+        self._last_wheel_offroad_active = False
+        self._last_solid_boundary_active = False
+        self._last_lane_invasion_solid_active = False
+        self._last_lane_invasion_history_len = 0
+        self._last_boundary_violation = {}
         self._last_route_deviation_active = False
         self.episode_reward_return = 0.0
         self.episode_cost_return = 0.0
@@ -253,6 +279,10 @@ class CarlaEnv(gym.Env):
         self.carla_timeout_count = 0
         self.episode_token = 0
         self.isStuck = False
+        self.isIdleStuck = False
+        self.isSolidOrOffroad = False
+        self.terminal_reason = ""
+        self._motion_counters_refreshed_step = -1
 
         # action and observation space
         self.action_space = spaces.Box(
@@ -399,6 +429,7 @@ class CarlaEnv(gym.Env):
     def _deactivate_sensor_managers(self):
         for sensor_manager in (
             self.collision_sensor,
+            self.lane_invasion_sensor,
             getattr(self, "camera_left", None),
             getattr(self, "camera_mid", None),
             getattr(self, "camera_right", None),
@@ -462,6 +493,7 @@ class CarlaEnv(gym.Env):
                 # Clear sensor objects
                 self.ego = None
                 self.collision_sensor = None
+                self.lane_invasion_sensor = None
                 self.camera_left = None
                 self.camera_mid = None
                 self.camera_right = None
@@ -495,17 +527,30 @@ class CarlaEnv(gym.Env):
                 self.emergency_blocked_consecutive_steps = 0
                 self.formal_throttle_cap = 1.0
                 self.offroad_consecutive_steps = 0
+                self.solid_or_offroad_consecutive_steps = 0
                 self.route_deviation_consecutive_steps = 0
                 self._effective_offroad_terminal_grace_steps = (
                     self._effective_terminal_grace(self.offroad_terminal_grace_steps)
+                )
+                self._effective_solid_or_offroad_terminal_grace_steps = (
+                    self._effective_terminal_grace(
+                        self.solid_or_offroad_terminal_grace_steps
+                    )
                 )
                 self._effective_route_deviation_grace_steps = (
                     self._effective_terminal_grace(self.route_deviation_grace_steps)
                 )
                 self._last_offroad_active = False
+                self._last_solid_or_offroad_active = False
+                self._last_wheel_offroad_active = False
+                self._last_solid_boundary_active = False
+                self._last_lane_invasion_solid_active = False
+                self._last_lane_invasion_history_len = 0
+                self._last_boundary_violation = {}
                 self._last_route_deviation_active = False
                 self.episode_reward_return = 0.0
                 self.episode_cost_return = 0.0
+                self._motion_counters_refreshed_step = -1
                 self._route_guided_control_pending = None
                 self._last_route_guided_diagnostics = {}
                 self._last_route_guided_target_index = 0
@@ -678,6 +723,9 @@ class CarlaEnv(gym.Env):
                     episode_token_getter=self._current_episode_token,
                 )
                 self.sensor_list.append(self.collision_sensor.sensor)
+                self.lane_invasion_sensor = LaneInvasionSensor(self.ego)
+                if self.lane_invasion_sensor.sensor is not None:
+                    self.sensor_list.append(self.lane_invasion_sensor.sensor)
 
                 # Add Road map
                 self.global_birdeye_render = BirdeyeRender(
@@ -783,7 +831,10 @@ class CarlaEnv(gym.Env):
                 self.isOutOfLane = False
                 self.isOutOfRoute = False
                 self.isStuck = False
+                self.isIdleStuck = False
+                self.isSolidOrOffroad = False
                 self.isSpecialSpeed = False
+                self.terminal_reason = ""
                 if self._route_guided_pid_enabled():
                     self._set_ego_forward_speed(self.reset_start_speed)
                 warmup_ticks = max(3, self.physics_ticks_per_step)
@@ -1398,11 +1449,234 @@ class CarlaEnv(gym.Env):
         final_grace = base_grace
         return int(round(initial_grace + (final_grace - initial_grace) * progress))
 
+    @classmethod
+    def _lane_marking_type_name(cls, marking):
+        marking_type = getattr(marking, "type", marking)
+        name = getattr(marking_type, "name", None)
+        if name:
+            return str(name)
+        text = str(marking_type)
+        return text.rsplit(".", 1)[-1]
+
+    @classmethod
+    def _is_solid_like_lane_marking(cls, marking):
+        return cls._lane_marking_type_name(marking) in cls.SOLID_LANE_MARKING_TYPES
+
+    def _get_driving_waypoint(self, location, project_to_road):
+        if self.map is None or location is None:
+            return None
+        try:
+            return self.map.get_waypoint(
+                location,
+                project_to_road=bool(project_to_road),
+                lane_type=carla.LaneType.Driving)
+        except TypeError:
+            try:
+                return self.map.get_waypoint(
+                    location,
+                    bool(project_to_road),
+                    carla.LaneType.Driving)
+            except Exception:
+                return None
+        except Exception:
+            return None
+
+    @staticmethod
+    def _transform_local_location(transform, local_location):
+        location = carla.Location(
+            x=float(local_location.x),
+            y=float(local_location.y),
+            z=float(local_location.z))
+        result = transform.transform(location)
+        return result if result is not None else location
+
+    def _bbox_wheel_locations(self, transform):
+        try:
+            bbox = self.ego.bounding_box
+            base = bbox.location
+            extent = bbox.extent
+            longitudinal = max(0.25, float(extent.x) * 0.75)
+            lateral = max(0.25, float(extent.y) * 0.85)
+            return [
+                self._transform_local_location(
+                    transform,
+                    carla.Location(
+                        x=float(base.x) + sx * longitudinal,
+                        y=float(base.y) + sy * lateral,
+                        z=float(base.z)))
+                for sx in (-1.0, 1.0)
+                for sy in (-1.0, 1.0)
+            ]
+        except Exception:
+            return [self.ego.get_location()]
+
+    def _wheel_locations_are_plausible(self, locations):
+        if self.ego is None or len(locations) < 4:
+            return False
+        try:
+            ego_location = self.ego.get_location()
+            extent = self.ego.bounding_box.extent
+            diagonal = math.sqrt(float(extent.x) ** 2 + float(extent.y) ** 2)
+            max_radius = max(3.5, diagonal * 1.5 + 0.5)
+            return all(ego_location.distance(location) <= max_radius for location in locations[:4])
+        except Exception:
+            return False
+
+    def _wheel_locations_driving_score(self, locations):
+        if self.map is None:
+            return 0
+        score = 0
+        for location in locations[:4]:
+            if self._get_driving_waypoint(location, project_to_road=False) is not None:
+                score += 1
+        return score
+
+    def _physics_wheel_locations(self, transform):
+        try:
+            physics_control = self.ego.get_physics_control()
+        except Exception:
+            return []
+        wheel_locations = []
+        for wheel in getattr(physics_control, "wheels", []) or []:
+            local = getattr(wheel, "position", None)
+            if local is None:
+                continue
+            scale = 0.01 if max(abs(local.x), abs(local.y), abs(local.z)) > 20.0 else 1.0
+            wheel_locations.append(
+                self._transform_local_location(
+                    transform,
+                    carla.Location(
+                        x=float(local.x) * scale,
+                        y=float(local.y) * scale,
+                        z=float(local.z) * scale)))
+        return wheel_locations[:4]
+
+    def _ego_wheel_locations(self):
+        if self.ego is None:
+            return []
+        transform = self.ego.get_transform()
+        bbox_locations = self._bbox_wheel_locations(transform)
+        physics_locations = self._physics_wheel_locations(transform)
+        if self._wheel_locations_are_plausible(physics_locations):
+            reference_waypoint = self._get_driving_waypoint(
+                self.ego.get_location(),
+                project_to_road=False)
+            if reference_waypoint is None or self.map is None:
+                return physics_locations[:4]
+            physics_score = self._wheel_locations_driving_score(physics_locations)
+            bbox_score = self._wheel_locations_driving_score(bbox_locations)
+            if physics_score + 1 >= bbox_score:
+                return physics_locations[:4]
+        return bbox_locations[:4]
+
+    def _lateral_offset_from_waypoint(self, location, waypoint):
+        try:
+            right_vector = waypoint.transform.get_right_vector()
+            dx = float(location.x) - float(waypoint.transform.location.x)
+            dy = float(location.y) - float(waypoint.transform.location.y)
+            return dx * float(right_vector.x) + dy * float(right_vector.y)
+        except Exception:
+            yaw = math.radians(float(waypoint.transform.rotation.yaw))
+            right_x = math.cos(yaw + math.pi / 2.0)
+            right_y = math.sin(yaw + math.pi / 2.0)
+            dx = float(location.x) - float(waypoint.transform.location.x)
+            dy = float(location.y) - float(waypoint.transform.location.y)
+            return dx * right_x + dy * right_y
+
+    def _solid_boundary_marking_for_wheel(self, location, reference_waypoint):
+        if reference_waypoint is None:
+            return None, None, 0.0
+        lateral_offset = self._lateral_offset_from_waypoint(location, reference_waypoint)
+        half_width = max(0.0, float(getattr(reference_waypoint, "lane_width", 3.5)) * 0.5)
+        margin = 0.05
+        if lateral_offset > half_width + margin:
+            marking = getattr(reference_waypoint, "right_lane_marking", None)
+            return marking, "right", lateral_offset
+        if lateral_offset < -half_width - margin:
+            marking = getattr(reference_waypoint, "left_lane_marking", None)
+            return marking, "left", lateral_offset
+        return None, None, lateral_offset
+
+    def _lane_invasion_solid_active(self):
+        sensor = getattr(self, "lane_invasion_sensor", None)
+        if sensor is None:
+            return False
+        history = list(sensor.get_invasion_history() or [])
+        if len(history) < self._last_lane_invasion_history_len:
+            self._last_lane_invasion_history_len = 0
+        new_history = history[self._last_lane_invasion_history_len:]
+        self._last_lane_invasion_history_len = len(history)
+        for event in new_history:
+            lane_types = event.get("types", []) if isinstance(event, dict) else event
+            for lane_type in lane_types:
+                if self._is_solid_like_lane_marking(lane_type):
+                    self._last_boundary_violation = {
+                        "source": "lane_invasion_sensor",
+                        "marking": self._lane_marking_type_name(lane_type),
+                        "wheel_index": -1,
+                    }
+                    return True
+        return False
+
+    def _wheel_solid_or_offroad_active(self):
+        if self.ego is None or self.map is None:
+            return False, False
+        reference_waypoint = self._get_driving_waypoint(
+            self.ego.get_location(),
+            project_to_road=True)
+        wheel_offroad_active = False
+        solid_boundary_active = False
+        for wheel_index, wheel_location in enumerate(self._ego_wheel_locations()):
+            wheel_waypoint = self._get_driving_waypoint(
+                wheel_location,
+                project_to_road=False)
+            if wheel_waypoint is None:
+                wheel_offroad_active = True
+                self._last_boundary_violation = {
+                    "source": "wheel_offroad",
+                    "wheel_index": int(wheel_index),
+                    "x": float(wheel_location.x),
+                    "y": float(wheel_location.y),
+                    "marking": "",
+                }
+                break
+            marking, side, lateral_offset = self._solid_boundary_marking_for_wheel(
+                wheel_location,
+                reference_waypoint)
+            if marking is not None and self._is_solid_like_lane_marking(marking):
+                solid_boundary_active = True
+                self._last_boundary_violation = {
+                    "source": "solid_boundary",
+                    "wheel_index": int(wheel_index),
+                    "x": float(wheel_location.x),
+                    "y": float(wheel_location.y),
+                    "side": str(side),
+                    "lateral_offset": float(lateral_offset),
+                    "marking": self._lane_marking_type_name(marking),
+                }
+                break
+        return wheel_offroad_active, solid_boundary_active
+
+    def _solid_or_offroad_boundary_exceeded(self):
+        self._last_boundary_violation = {}
+        lane_invasion_solid_active = self._lane_invasion_solid_active()
+        wheel_offroad_active, solid_boundary_active = self._wheel_solid_or_offroad_active()
+        self._last_lane_invasion_solid_active = bool(lane_invasion_solid_active)
+        self._last_wheel_offroad_active = bool(wheel_offroad_active)
+        self._last_solid_boundary_active = bool(solid_boundary_active)
+        return bool(lane_invasion_solid_active or wheel_offroad_active or solid_boundary_active)
+
     def _refresh_violation_counters(self):
         route_deviation_active = bool(self._route_deviation_exceeded())
         offroad_active = bool(self._is_off_drivable_road())
+        boundary_active = bool(
+            (not self.collection_mode)
+            and self.formal_terminate_on_solid_or_offroad
+            and self._solid_or_offroad_boundary_exceeded()
+        )
         self._last_route_deviation_active = route_deviation_active
-        self._last_offroad_active = offroad_active
+        self._last_solid_or_offroad_active = boundary_active
+        self._last_offroad_active = offroad_active or boundary_active
         if route_deviation_active:
             self.route_deviation_consecutive_steps += 1
         else:
@@ -1411,11 +1685,20 @@ class CarlaEnv(gym.Env):
             self.offroad_consecutive_steps += 1
         else:
             self.offroad_consecutive_steps = 0
+        if boundary_active:
+            self.solid_or_offroad_consecutive_steps += 1
+        else:
+            self.solid_or_offroad_consecutive_steps = 0
         self._effective_route_deviation_grace_steps = (
             self._effective_terminal_grace(self.route_deviation_grace_steps)
         )
         self._effective_offroad_terminal_grace_steps = (
             self._effective_terminal_grace(self.offroad_terminal_grace_steps)
+        )
+        self._effective_solid_or_offroad_terminal_grace_steps = (
+            self._effective_terminal_grace(
+                self.solid_or_offroad_terminal_grace_steps
+            )
         )
 
     def _refresh_route_from_current_position(self, force=False):
@@ -1586,6 +1869,29 @@ class CarlaEnv(gym.Env):
             self.stuck_consecutive_steps += 1
         else:
             self.stuck_consecutive_steps = 0
+
+    def _refresh_motion_counters(self):
+        if self.collection_mode or self._motion_counters_refreshed_step == self.time_step:
+            return
+        try:
+            state = self._get_state()
+            speed_mps = float(state[2])
+        except Exception:
+            speed_mps = 0.0
+        route_delta = 0.0
+        if self.ego is not None and len(self.path) >= 2:
+            try:
+                route_progress, route_deviation = self._route_progress_and_deviation(
+                    self.ego.get_location()
+                )
+                route_delta = route_progress - self._last_route_progress
+                self._last_route_progress = max(self._last_route_progress, route_progress)
+                self._last_route_progress_delta = route_delta
+                self._last_route_deviation = route_deviation
+            except Exception:
+                route_delta = 0.0
+        self._update_motion_counters(speed_mps, route_delta)
+        self._motion_counters_refreshed_step = self.time_step
 
     def _actor_max_steer(self):
         if self.collection_mode:
@@ -2360,6 +2666,7 @@ class CarlaEnv(gym.Env):
 
             # Calculate return
             obs = self._get_obs()
+            self._refresh_motion_counters()
             is_done = self._terminal()
             current_reward = self._get_reward()
             self.info.update(self._get_cost())
@@ -2482,6 +2789,7 @@ class CarlaEnv(gym.Env):
 
         self.ego = None
         self.collision_sensor = None
+        self.lane_invasion_sensor = None
         self.camera_left = None
         self.camera_mid = None
         self.camera_right = None
@@ -2573,10 +2881,36 @@ class CarlaEnv(gym.Env):
         if len(self.collision_sensor.history) > 0:
             print('Collision happened! Episode %d cost %d steps .' %(self.reset_step, self.time_step))
             self.isCollided = True
+            self.terminal_reason = "collision"
             return True
 
         self._refresh_violation_counters()
         formal_mode = not self.collection_mode
+
+        if (
+            formal_mode
+            and self.formal_terminate_on_solid_or_offroad
+            and self._last_solid_or_offroad_active
+            and self.solid_or_offroad_consecutive_steps
+            > self._effective_solid_or_offroad_terminal_grace_steps
+        ):
+            violation = dict(self._last_boundary_violation or {})
+            print(
+                'Solid/offroad wheel boundary! Episode %d cost %d steps '
+                'consecutive %d grace %d source %s wheel %s marking %s .' % (
+                    self.reset_step,
+                    self.time_step,
+                    self.solid_or_offroad_consecutive_steps,
+                    self._effective_solid_or_offroad_terminal_grace_steps,
+                    violation.get("source", "unknown"),
+                    violation.get("wheel_index", "unknown"),
+                    violation.get("marking", ""),
+                )
+            )
+            self.isOutOfLane = True
+            self.isSolidOrOffroad = True
+            self.terminal_reason = "solid_or_offroad_wheel"
+            return True
 
         if (
             not formal_mode
@@ -2595,6 +2929,7 @@ class CarlaEnv(gym.Env):
                 )
             )
             self.isOutOfRoute = True
+            self.terminal_reason = "route_deviation"
             return True
 
         if (
@@ -2630,6 +2965,31 @@ class CarlaEnv(gym.Env):
             except Exception:
                 pass
             self.isOutOfLane = True
+            self.terminal_reason = "solid_or_offroad_wheel"
+            return True
+
+        idle_stuck_threshold = max(1, int(self.stuck_terminal_grace_steps))
+        if (
+            formal_mode
+            and not self.formal_emergency_blocked
+            and self.empty_control_consecutive_steps >= idle_stuck_threshold
+            and self.progress_stall_consecutive_steps >= idle_stuck_threshold
+            and self.stuck_consecutive_steps >= idle_stuck_threshold
+        ):
+            print(
+                'Idle no-action stuck! Episode %d cost %d steps '
+                'empty_control %d progress_stall %d stuck %d grace %d .' % (
+                    self.reset_step,
+                    self.time_step,
+                    self.empty_control_consecutive_steps,
+                    self.progress_stall_consecutive_steps,
+                    self.stuck_consecutive_steps,
+                    idle_stuck_threshold,
+                )
+            )
+            self.isStuck = True
+            self.isIdleStuck = True
+            self.terminal_reason = "idle_no_action_stuck"
             return True
 
         #If at destination
@@ -2637,12 +2997,14 @@ class CarlaEnv(gym.Env):
             if self.ego.get_location().distance(self.dest.location) < self.DESTINATION_SUCCESS_DISTANCE_M  :
                 print('Get destination! Episode %d cost %d steps in route .' %(self.reset_step, self.time_step))
                 self.isSuccess = True
+                self.terminal_reason = "success"
                 return True
             
         # If reach maximum timestep
         if self.time_step >= self.max_time_episode:
             print('Time out! Episode %d cost %d steps .'  %(self.reset_step, self.time_step))
             self.isTimeOut = True
+            self.terminal_reason = "timeout"
             return True
         
 
@@ -2680,23 +3042,7 @@ class CarlaEnv(gym.Env):
             r_update = self.REWARD_WAYPOINT_UPDATE
 
         r_step = self.REWARD_STEP
-        route_delta = 0.0
-        if not self.collection_mode:
-            try:
-                state = self._get_state()
-                speed_mps = float(state[2])
-            except Exception:
-                speed_mps = 0.0
-            if self.ego is not None and len(self.path) >= 2:
-                route_progress, route_deviation = self._route_progress_and_deviation(
-                    self.ego.get_location()
-                )
-                route_delta = route_progress - self._last_route_progress
-                self._last_route_progress = max(self._last_route_progress, route_progress)
-                self._last_route_progress_delta = route_delta
-                self._last_route_deviation = route_deviation
-
-            self._update_motion_counters(speed_mps, route_delta)
+        self._refresh_motion_counters()
 
         r = r_update + r_step
 
@@ -2739,7 +3085,9 @@ class CarlaEnv(gym.Env):
             },
             "terminal": {
                 "collision": True,
-                "off_drivable_road": False,
+                "off_drivable_road": bool(self.terminate_on_offroad),
+                "solid_or_offroad_wheel": bool(self.formal_terminate_on_solid_or_offroad),
+                "solid_like_lane_marking_types": sorted(self.SOLID_LANE_MARKING_TYPES),
                 "route_deviation": False,
                 "route_deviation_terminal_distance_m": float(self.route_deviation_terminal_distance),
                 "formal_curriculum_enabled": bool(self.formal_curriculum_enabled),
@@ -2759,10 +3107,19 @@ class CarlaEnv(gym.Env):
                     self.formal_steer_saturation_throttle_cap
                 ),
                 "offroad_terminal_grace_steps": int(self.offroad_terminal_grace_steps),
+                "solid_or_offroad_terminal_grace_steps": int(
+                    self.solid_or_offroad_terminal_grace_steps
+                ),
                 "route_deviation_grace_steps": int(self.route_deviation_grace_steps),
+                "idle_no_action_stuck": True,
                 "stuck_terminal_grace_steps": int(self.stuck_terminal_grace_steps),
                 "destination_distance_m": self.DESTINATION_SUCCESS_DISTANCE_M,
                 "max_time_episode": int(self.max_time_episode),
+            },
+            "runtime_safety": {
+                "cost_out_includes_solid_or_offroad_wheel": True,
+                "wheel_boundary_detector": "physics_wheels_with_bbox_fallback",
+                "lane_invasion_sensor": True,
             },
             "reference_route": {
                 "source": "configured_start_to_destination"
@@ -2827,8 +3184,16 @@ class CarlaEnv(gym.Env):
             "is_collision": bool(self.isCollided),
             "is_timeout": bool(self.isTimeOut),
             "is_offroad": bool(self._last_offroad_active or self.isOutOfLane),
+            "is_solid_or_offroad_wheel": bool(
+                self._last_solid_or_offroad_active or self.isSolidOrOffroad
+            ),
             "is_out_of_route": bool(self.isOutOfRoute),
             "is_stuck": bool(self.isStuck),
+            "idle_no_action_stuck": bool(self.isIdleStuck),
+            "solid_or_offroad_wheel": bool(
+                self._last_solid_or_offroad_active or self.isSolidOrOffroad
+            ),
+            "terminal_reason": str(self.terminal_reason),
             "route_deviation": bool(self._last_route_deviation_active),
             "route_guided_used": route_guided_used,
             "actor_used": not route_guided_used,
@@ -2882,6 +3247,23 @@ class CarlaEnv(gym.Env):
             "lateral_distance": lateral_distance,
             "route_deviation_distance": float(self._last_route_deviation),
             "offroad_consecutive_steps": int(self.offroad_consecutive_steps),
+            "solid_or_offroad_consecutive_steps": int(
+                self.solid_or_offroad_consecutive_steps
+            ),
+            "wheel_offroad_active": bool(self._last_wheel_offroad_active),
+            "solid_boundary_active": bool(self._last_solid_boundary_active),
+            "lane_invasion_solid_active": bool(
+                self._last_lane_invasion_solid_active
+            ),
+            "boundary_violation_source": str(
+                (self._last_boundary_violation or {}).get("source", "")
+            ),
+            "boundary_violation_wheel_index": int(
+                (self._last_boundary_violation or {}).get("wheel_index", -1)
+            ),
+            "boundary_violation_marking": str(
+                (self._last_boundary_violation or {}).get("marking", "")
+            ),
             "route_deviation_consecutive_steps": int(self.route_deviation_consecutive_steps),
             "stuck_consecutive_steps": int(self.stuck_consecutive_steps),
             "progress_stall_consecutive_steps": int(self.progress_stall_consecutive_steps),
@@ -2898,6 +3280,9 @@ class CarlaEnv(gym.Env):
                 self.emergency_blocked_stuck_grace_steps
             ),
             "offroad_terminal_grace_steps": int(self._effective_offroad_terminal_grace_steps),
+            "solid_or_offroad_terminal_grace_steps": int(
+                self._effective_solid_or_offroad_terminal_grace_steps
+            ),
             "route_deviation_terminal_grace_steps": int(self._effective_route_deviation_grace_steps),
             "formal_curriculum_total_steps": int(self.formal_curriculum_total_steps),
             "formal_curriculum_initial_grace_multiplier": float(
@@ -2945,6 +3330,7 @@ class CarlaEnv(gym.Env):
         cost["cost_out"] = 0.0
         if (
             abs(lat_dis) > self.target_waypoint.lane_width * self.COST_OUT_LANE_WIDTH_MULTIPLIER
+            or self._last_solid_or_offroad_active
         ):
             cost["cost_out"] = self.COST_OUT_VALUE
         

@@ -1450,7 +1450,17 @@ class Trainer:
         self.writer.add_scalar("episode/timeout_train", episode_summary["timeout"], step_env)
         self.writer.add_scalar("episode/offroad_train", episode_summary["offroad"], step_env)
         self.writer.add_scalar("episode/offroad_count", episode_summary["offroad"], step_env)
+        self.writer.add_scalar(
+            "episode/solid_or_offroad_wheel_count",
+            episode_summary.get("solid_or_offroad_wheel", 0.0),
+            step_env,
+        )
         self.writer.add_scalar("episode/stuck_count", episode_summary.get("stuck", 0.0), step_env)
+        self.writer.add_scalar(
+            "episode/idle_no_action_stuck_count",
+            episode_summary.get("idle_no_action_stuck", 0.0),
+            step_env,
+        )
         self.writer.add_scalar(
             "episode/route_deviation_count",
             episode_summary.get("route_deviation", 0.0),
