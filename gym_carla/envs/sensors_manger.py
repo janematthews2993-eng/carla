@@ -132,7 +132,9 @@ class CameraManager(object):
         self, 
         sensor_type, 
         parent_actor,transform, 
-        display_man, display_pos, options= {}):
+        display_man, display_pos, options= {},
+        episode_token=None,
+        episode_token_getter=None):
         self.surface = None
         self._parent = parent_actor
         self.world = self._parent.get_world()
@@ -145,6 +147,9 @@ class CameraManager(object):
         self.data = None
         self.birdeye = None
         self.frame = None
+        self.active = True
+        self.episode_token = episode_token
+        self.episode_token_getter = episode_token_getter
 
         self.time_processing = 0.0
         self.tics_processing = 0
@@ -185,6 +190,14 @@ class CameraManager(object):
     def _parse_image(weak_self, image):
         self = weak_self()
         if not self:
+            return
+        if not self.active:
+            return
+        if (
+            self.episode_token_getter is not None
+            and self.episode_token is not None
+            and self.episode_token_getter() != self.episode_token
+        ):
             return
 
         t_start = self.timer.time()
@@ -297,7 +310,16 @@ class CameraManager(object):
         self.display_man.display.blit(self.surface, offset)
 
     def destroy(self):
-        self.sensor.destroy()
+        self.deactivate()
+        if self.sensor is not None:
+            try:
+                self.sensor.stop()
+            except Exception:
+                pass
+            self.sensor.destroy()
+
+    def deactivate(self):
+        self.active = False
 
 class LaneInvasionSensor(object):
     def __init__(self, parent_actor, hud = None):
@@ -333,10 +355,13 @@ class LaneInvasionSensor(object):
             self.history.pop(0)
 
 class CollisionSensor(object):
-    def __init__(self, parent_actor):
+    def __init__(self, parent_actor, episode_token=None, episode_token_getter=None):
         self.sensor = None
         self.history = []
         self._parent = parent_actor
+        self.active = True
+        self.episode_token = episode_token
+        self.episode_token_getter = episode_token_getter
         world = self._parent.get_world()
         bp = world.get_blueprint_library().find('sensor.other.collision')
         self.sensor = world.spawn_actor(bp, carla.Transform(), attach_to=self._parent)
@@ -352,12 +377,29 @@ class CollisionSensor(object):
         return history
     
     def destroy(self):
-        self.sensor.destroy()
+        self.deactivate()
+        if self.sensor is not None:
+            try:
+                self.sensor.stop()
+            except Exception:
+                pass
+            self.sensor.destroy()
+
+    def deactivate(self):
+        self.active = False
 
     @staticmethod
     def _on_collision(weak_self, event):
         self = weak_self()
         if not self:
+            return
+        if not self.active:
+            return
+        if (
+            self.episode_token_getter is not None
+            and self.episode_token is not None
+            and self.episode_token_getter() != self.episode_token
+        ):
             return
         impulse = event.normal_impulse
         intensity = math.sqrt(impulse.x**2 + impulse.y**2 + impulse.z**2)

@@ -92,7 +92,7 @@ USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
 # 是否显示整个训练过程中的可视化页面，默认关闭以提高训练速度。
 # False：CARLA 离屏渲染，不显示 pygame 传感器窗口，不显示 OpenCV 回放窗口。
 # True：训练仍保持 CARLA 离屏以避免 UE4 窗口崩溃，显示 pygame 传感器窗口和 OpenCV 回放窗口。
-USER_SHOW_ALL_VISUALIZATION_PAGES = True
+USER_SHOW_ALL_VISUALIZATION_PAGES = False
 
 # 是否启用 CARLA 无渲染模式。
 # False：保留 camera/LiDAR/BEV 传感器渲染，符合论文复现；仍默认使用 RenderOffScreen 不显示窗口。
@@ -129,8 +129,13 @@ USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME = 1.0
 USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = 0.15
 
 # 正式 RL 阶段不使用 PID；限制 actor 的实际转向，降低早期策略右打满导致出路。
-USER_FORMAL_MAX_STEER = 0.30
-USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.03
+USER_FORMAL_MAX_STEER = 0.42
+USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.05
+USER_FORMAL_CURRICULUM_ENABLED = True
+USER_FORMAL_CURRICULUM_WARMUP_STEPS = 30000
+USER_OFFROAD_TERMINAL_GRACE_STEPS = 6
+USER_ROUTE_DEVIATION_GRACE_STEPS = 8
+USER_MAX_EPISODE_STEPS = 500
 
 # User-editable roundabout route from Town03 spawn points.
 # Format: [x, y, z, pitch, roll, yaw]. Keep yaw aligned with the CARLA spawn
@@ -162,7 +167,7 @@ params = {
     "ego_vehicle_filter": "vehicle.lincoln*",  # filter for defining ego vehicle
     "port": 2000,  # CARLA service's port
     "env_mode": "train",  # mode of env (collect/train/evaluate)
-    "max_time_episode": USER_MAX_TIME_EPISODE,  # maximum timesteps per episode
+    "max_time_episode": USER_MAX_TIME_EPISODE,  # overridden to max_episode_steps * action_repeat for formal RL
     "max_past_step": 1,
     "desired_speed": USER_EGO_TARGET_SPEED_KMH,  # backward-compatible PID target speed (km/h)
     "pid_target_speed_kmh": USER_EGO_TARGET_SPEED_KMH,
@@ -193,7 +198,9 @@ params = {
     "anti_stall_speed": 2.0,
     "min_moving_throttle": 0.45,
     "anti_stall_throttle": 0.85,
-    "formal_rl_disable_anti_stall": True,
+    "formal_rl_disable_anti_stall": False,
+    "formal_pid_forbidden": True,
+    "anti_stall_pid_free": True,
     "reset_start_speed": 3.0,
     "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
     "sensor_wait_timeout": 1.0,
@@ -219,7 +226,11 @@ params = {
     "global_route_blue_line_thickness": USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS,
     "terminate_on_offroad": True,
     "terminate_on_route_deviation": True,
-    "route_deviation_terminal_distance": 4.0,
+    "route_deviation_terminal_distance": 4.8,
+    "formal_curriculum_enabled": USER_FORMAL_CURRICULUM_ENABLED,
+    "formal_curriculum_warmup_steps": USER_FORMAL_CURRICULUM_WARMUP_STEPS,
+    "offroad_terminal_grace_steps": USER_OFFROAD_TERMINAL_GRACE_STEPS,
+    "route_deviation_grace_steps": USER_ROUTE_DEVIATION_GRACE_STEPS,
     # NOTE Task1:Roundabout
     "start": ROUNDABOUT_START.copy(),  # start waypoint
     "destination": ROUNDABOUT_DESTINATION.copy(),  # destination
@@ -406,6 +417,10 @@ def _make_env_params(args, scenario):
     env_params["route_deviation_terminal_distance"] = (
         args.route_deviation_terminal_distance
     )
+    env_params["formal_curriculum_enabled"] = args.formal_curriculum_enabled
+    env_params["formal_curriculum_warmup_steps"] = args.formal_curriculum_warmup_steps
+    env_params["offroad_terminal_grace_steps"] = args.offroad_terminal_grace_steps
+    env_params["route_deviation_grace_steps"] = args.route_deviation_grace_steps
     return env_params
 
 
@@ -422,6 +437,7 @@ def _make_config(args):
     config["num_eval_episodes"] = args.num_eval_episodes
     config["seed"] = args.seed
     config["buffer_size"] = args.buffer_size
+    config["max_episode_steps"] = args.max_episode_steps
     return config
 
 
@@ -509,6 +525,8 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "record_interval": int(config["record_interval"]),
                 "num_eval_episodes": int(config["num_eval_episodes"]),
                 "buffer_size": int(config["buffer_size"]),
+                "max_episode_steps": int(config.get("max_episode_steps", 500)),
+                "raw_max_time_episode": int(env_params["max_time_episode"]),
                 "seed": int(config["seed"]),
             },
             "external_training_conditions": {
@@ -572,7 +590,7 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                     env_params.get("formal_pid_forbidden", False)
                 ),
                 "formal_rl_disable_anti_stall": bool(
-                    env_params.get("formal_rl_disable_anti_stall", True)
+                    env_params.get("formal_rl_disable_anti_stall", False)
                 ),
                 "anti_stall_pid_free": bool(
                     env_params.get("anti_stall_pid_free", False)
@@ -591,6 +609,18 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 ),
                 "route_deviation_terminal_distance": float(
                     env_params.get("route_deviation_terminal_distance", 0.0)
+                ),
+                "formal_curriculum_enabled": bool(
+                    env_params.get("formal_curriculum_enabled", False)
+                ),
+                "formal_curriculum_warmup_steps": int(
+                    env_params.get("formal_curriculum_warmup_steps", 0)
+                ),
+                "offroad_terminal_grace_steps": int(
+                    env_params.get("offroad_terminal_grace_steps", 0)
+                ),
+                "route_deviation_grace_steps": int(
+                    env_params.get("route_deviation_grace_steps", 0)
                 ),
                 "physics_ticks_per_step": int(env_params["physics_ticks_per_step"]),
                 "sensor_wait_timeout": float(env_params["sensor_wait_timeout"]),
@@ -717,6 +747,9 @@ def _export_tensorboard_images_after_training(args, log_dir):
 def _run_scenario(args, scenario, device):
     env_params = _make_env_params(args, scenario)
     config = _make_config(args)
+    env_params["max_time_episode"] = int(config["max_episode_steps"]) * int(
+        config["action_repeat"]
+    )
     log_dir, resume_training = _resolve_training_log_dir(args, scenario)
 
     env = make_carla(
@@ -892,6 +925,12 @@ def build_parser(default_overrides=None):
     )
     parser.add_argument(
         "--num_steps", type=int, default=USER_NUM_STEPS, help="Number of training steps"
+    )
+    parser.add_argument(
+        "--max-episode-steps",
+        type=int,
+        default=USER_MAX_EPISODE_STEPS,
+        help="Formal RL high-level steps per episode before action repeat is applied",
     )
     parser.add_argument(
         "--eval_interval",
@@ -1309,6 +1348,30 @@ def build_parser(default_overrides=None):
         type=float,
         default=params["route_deviation_terminal_distance"],
         help="Maximum allowed XY distance in meters from ego to the fixed global route",
+    )
+    parser.add_argument(
+        "--formal-curriculum-enabled",
+        action=argparse.BooleanOptionalAction,
+        default=params["formal_curriculum_enabled"],
+        help="Use formal RL grace curriculum for offroad and route deviation terminals",
+    )
+    parser.add_argument(
+        "--formal-curriculum-warmup-steps",
+        type=int,
+        default=params["formal_curriculum_warmup_steps"],
+        help="Formal RL env steps used to anneal terminal grace",
+    )
+    parser.add_argument(
+        "--offroad-terminal-grace-steps",
+        type=int,
+        default=params["offroad_terminal_grace_steps"],
+        help="Initial consecutive offroad steps allowed before terminal",
+    )
+    parser.add_argument(
+        "--route-deviation-grace-steps",
+        type=int,
+        default=params["route_deviation_grace_steps"],
+        help="Initial consecutive route-deviation steps allowed before terminal",
     )
     parser.add_argument(
         "--show-all-visualization-pages",

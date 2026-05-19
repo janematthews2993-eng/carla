@@ -14,7 +14,7 @@ USER_NPC_VEHICLES = 10
 USER_SHOW_CARLA_WINDOW = False
 
 # pygame 传感器窗口开关：True 打开 pygame 观测窗口；False 关闭 pygame 窗口。
-USER_SHOW_PYGAME_WINDOW = True
+USER_SHOW_PYGAME_WINDOW = False
 
 # 正式 RL 训练启动按钮：只改下面这个数字。
 # 1 = restart_from_collection：重新开始整个正式 RL 训练。
@@ -95,8 +95,8 @@ USER_ADAPTIVE_CONTROL_ENABLED = True
 
 # ========================= 用户配置区：正式 RL 算法参数 =========================
 # Formal RL 控制安全夹紧：禁止 PID，只允许对 actor 输出做物理安全约束。
-USER_FORMAL_MAX_STEER = 0.30
-USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.03
+USER_FORMAL_MAX_STEER = 0.42
+USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.05
 USER_FORMAL_BRAKE_DEADBAND = 1.10
 USER_FORMAL_MAX_BRAKE = 0.12
 USER_FORMAL_MIN_EGO_SPEED = 6.0
@@ -107,9 +107,16 @@ USER_FORMAL_STEER_SAFETY_CLAMP = True
 USER_FORMAL_STEER_SAFETY_LATERAL_M = 0.60
 USER_FORMAL_STEER_SAFETY_YAW_RAD = 0.25
 
-# 偏离固定全局规划线超过该距离立即结束本回合。
+# 正式 RL 终止 curriculum：轻微连续偏离先给 grace，避免初期短回合。
+USER_FORMAL_CURRICULUM_ENABLED = True
+USER_FORMAL_CURRICULUM_WARMUP_STEPS = 30000
+USER_OFFROAD_TERMINAL_GRACE_STEPS = 6
+USER_ROUTE_DEVIATION_GRACE_STEPS = 8
+USER_MAX_EPISODE_STEPS = 500
+
+# 偏离固定全局规划线超过该距离后按连续违规 grace 结束本回合。
 USER_TERMINATE_ON_ROUTE_DEVIATION = True
-USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M = 4.0
+USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M = 4.8
 
 # 任务域名称：只影响日志和环境名称。
 USER_DOMAIN_NAME = "Carla"
@@ -262,6 +269,7 @@ def _make_user_algorithm_config():
             "start_alpha": USER_START_ALPHA,
             "start_lagrange": USER_START_LAGRANGE,
             "budget": USER_BUDGET,
+            "max_episode_steps": USER_MAX_EPISODE_STEPS,
             "num_steps": USER_NUM_STEPS,
             "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
             "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
@@ -344,7 +352,7 @@ def _make_user_environment_params():
     params["desired_speed"] = USER_EGO_TARGET_SPEED_KMH
     params["pid_target_speed_kmh"] = USER_EGO_TARGET_SPEED_KMH
     params["cost_desired_speed_mps"] = USER_COST_DESIRED_SPEED_MPS
-    params["formal_rl_disable_anti_stall"] = True
+    params["formal_rl_disable_anti_stall"] = False
     params["formal_pid_forbidden"] = True
     params["anti_stall_pid_free"] = True
     params["steer_safety_clamp"] = USER_FORMAL_STEER_SAFETY_CLAMP
@@ -362,6 +370,11 @@ def _make_user_environment_params():
     params["route_deviation_terminal_distance"] = (
         USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M
     )
+    params["formal_curriculum_enabled"] = USER_FORMAL_CURRICULUM_ENABLED
+    params["formal_curriculum_warmup_steps"] = USER_FORMAL_CURRICULUM_WARMUP_STEPS
+    params["offroad_terminal_grace_steps"] = USER_OFFROAD_TERMINAL_GRACE_STEPS
+    params["route_deviation_grace_steps"] = USER_ROUTE_DEVIATION_GRACE_STEPS
+    params["max_time_episode"] = USER_MAX_EPISODE_STEPS * USER_ACTION_REPEAT
     return params
 
 
@@ -506,6 +519,7 @@ def _make_user_cli_defaults():
             "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
             "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
             "num_steps": USER_NUM_STEPS,
+            "max_episode_steps": USER_MAX_EPISODE_STEPS,
             "eval_interval": USER_EVAL_INTERVAL,
             "record_interval": USER_RECORD_INTERVAL,
             "num_eval_episodes": USER_NUM_EVAL_EPISODES,
@@ -698,11 +712,16 @@ def _validate_locked_formal_rl_environment():
 
     expected_controls = {
         "formal_pid_forbidden": True,
-        "formal_rl_disable_anti_stall": True,
+        "formal_rl_disable_anti_stall": False,
         "steer_safety_clamp": True,
         "adaptive_control_enabled": True,
         "formal_max_steer": USER_FORMAL_MAX_STEER,
         "formal_max_steer_control_delta": USER_FORMAL_MAX_STEER_CONTROL_DELTA,
+        "formal_curriculum_enabled": USER_FORMAL_CURRICULUM_ENABLED,
+        "formal_curriculum_warmup_steps": USER_FORMAL_CURRICULUM_WARMUP_STEPS,
+        "offroad_terminal_grace_steps": USER_OFFROAD_TERMINAL_GRACE_STEPS,
+        "route_deviation_grace_steps": USER_ROUTE_DEVIATION_GRACE_STEPS,
+        "max_time_episode": USER_MAX_EPISODE_STEPS * USER_ACTION_REPEAT,
     }
     for key, expected in expected_controls.items():
         actual = USER_ENVIRONMENT_PARAMS.get(key)

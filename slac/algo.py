@@ -60,6 +60,15 @@ def _load_model_state(path, device):
     return torch.load(path, **kwargs)  # NOSONAR - loads project state_dict files only, with weights_only when available.
 
 
+def _softplus_inverse_scalar(value):
+    value = float(value)
+    if value <= 1e-8:
+        return -18.420680743952367
+    if value > 20.0:
+        return value
+    return math.log(math.expm1(value))
+
+
 class SlacAlgorithm:
     """
     Stochactic Latent Actor-Critic(SLAC).
@@ -658,7 +667,9 @@ class SafetyCriticSlacAlgorithm:
         with torch.no_grad():
             self.alpha = self.log_alpha.exp()
         
-        self.raw_lag = torch.tensor([np.log(np.exp(start_lagrange)-1)], requires_grad=True, device=device, dtype=torch.float32)
+        self.max_lagrange = 20.0
+        start_lagrange = min(max(float(start_lagrange), 1e-8), self.max_lagrange)
+        self.raw_lag = torch.tensor([_softplus_inverse_scalar(start_lagrange)], requires_grad=True, device=device, dtype=torch.float32)
         with torch.no_grad():
             self.lagrange = torch.nn.functional.softplus(self.raw_lag)
 
@@ -707,6 +718,12 @@ class SafetyCriticSlacAlgorithm:
         self.epoch_rewardreturns = []
         self.episode_costreturn = 0
         self.episode_rewardreturn = 0
+        self.episode_length = 0
+        self.target_cost_rate = float(self.budget_undiscounted) / float(max(1, self.steps))
+        self.cost_rate_ema_beta = 0.02
+        self.cost_rate_ema = self.target_cost_rate
+        self.lagrange_observed_cost_rate = self.target_cost_rate
+        self.last_episode_cost_rate = None
         self.last_info = {}
         self.last_episode_summary = None
         
@@ -737,6 +754,40 @@ class SafetyCriticSlacAlgorithm:
             raw = np.asarray(self.last_raw_policy_action, dtype=np.float32)
             info["policy_raw_action_accel"] = float(raw[0])
             info["policy_raw_action_steer"] = float(raw[1])
+            info["actor_raw_action"] = raw.astype(np.float32, copy=True)
+        info["actor_scaled_action"] = env_action.astype(np.float32, copy=True)
+        if "final_control_action" in info:
+            final_control = np.asarray(info["final_control_action"], dtype=np.float32)
+            if final_control.shape[0] >= 3:
+                info["final_control_throttle"] = float(final_control[0])
+                info["final_control_brake"] = float(final_control[1])
+                info["final_control_steer"] = float(final_control[2])
+
+    def _record_cost_observation(self, cost):
+        cost = float(cost)
+        if self.cost_rate_ema is None:
+            self.cost_rate_ema = cost
+        else:
+            beta = float(np.clip(self.cost_rate_ema_beta, 0.0, 1.0))
+            self.cost_rate_ema = (1.0 - beta) * float(self.cost_rate_ema) + beta * cost
+        self.lagrange_observed_cost_rate = float(self.cost_rate_ema)
+
+    def _record_episode_cost_rate(self, length):
+        observed = float(self.episode_costreturn) / float(max(1, int(length)))
+        self.last_episode_cost_rate = observed
+        self.lagrange_observed_cost_rate = observed
+        return observed
+
+    def _clamp_lagrange(self):
+        with torch.no_grad():
+            self.raw_lag.clamp_(
+                min=_softplus_inverse_scalar(1e-8),
+                max=_softplus_inverse_scalar(self.max_lagrange),
+            )
+            self.lagrange = torch.nn.functional.softplus(self.raw_lag).clamp(
+                0.0,
+                self.max_lagrange,
+            )
 
     def preprocess(self, ob):
         
@@ -791,6 +842,8 @@ class SafetyCriticSlacAlgorithm:
         self.lastcost = cost
         self.episode_costreturn += cost
         self.episode_rewardreturn += reward
+        self.episode_length = int(t)
+        self._record_cost_observation(cost)
         mask = False if t >= env._max_episode_steps else done
         ob.append(state, replay_action)
 
@@ -799,19 +852,23 @@ class SafetyCriticSlacAlgorithm:
         if done:
             if not is_random:
                 self.last_costreturn = self.episode_costreturn
+                episode_cost_rate = self._record_episode_cost_rate(t)
                 self.epoch_costreturns.append(self.episode_costreturn)
                 self.epoch_rewardreturns.append(self.episode_rewardreturn)
                 self.last_episode_summary = {
                     "length": int(t),
                     "reward_return": float(self.episode_rewardreturn),
                     "cost_return": float(self.episode_costreturn),
+                    "cost_rate": float(episode_cost_rate),
                     "success": float(info.get("is_success", False)),
                     "collision": float(info.get("is_collision", False)),
                     "timeout": float(info.get("is_timeout", False)),
                     "offroad": float(info.get("is_offroad", False)),
+                    "route_deviation": float(info.get("route_deviation", False)),
                 }
             self.episode_costreturn = 0
             self.episode_rewardreturn = 0
+            self.episode_length = 0
             t = 0
             state, info = env.reset()
             ob.reset_episode(state)
@@ -943,14 +1000,16 @@ class SafetyCriticSlacAlgorithm:
     def update_lag(self, t, writer):
         del t
         try:
-            last_cost = float(self.lastcost)
+            observed_cost_rate = float(self.lagrange_observed_cost_rate)
         except (AttributeError, TypeError, ValueError):
             return
-        per_step_budget = float(self.budget_undiscounted) / float(max(1, self.steps))
+        if not np.isfinite(observed_cost_rate):
+            return
+        target_cost_rate = float(self.target_cost_rate)
         loss_lag = (
             torch.nn.functional.softplus(self.raw_lag)
             / torch.nn.functional.softplus(self.raw_lag).detach()
-            * (per_step_budget - last_cost)
+            * (target_cost_rate - observed_cost_rate)
         ).mean()
 
         self.optim_lagrange.zero_grad()
@@ -958,13 +1017,13 @@ class SafetyCriticSlacAlgorithm:
         torch.nn.utils.clip_grad_norm_(self.raw_lag, self.grad_clip_norm*50)
 
         self.optim_lagrange.step()
-        with torch.no_grad():
-            self.lagrange = torch.nn.functional.softplus(self.raw_lag)
+        self._clamp_lagrange()
             
         if self.learning_steps_sac % self.record_interval == 0:
             writer.add_scalar("stats/lag", self.lagrange.item(), self.learning_steps_sac)
-            writer.add_scalar("stats/lag_step_cost", last_cost, self.learning_steps_sac)
-            writer.add_scalar("stats/lag_step_budget", per_step_budget, self.learning_steps_sac)
+            writer.add_scalar("train/lagrange", self.lagrange.item(), self.learning_steps_sac)
+            writer.add_scalar("train/lag_observed_cost_rate", observed_cost_rate, self.learning_steps_sac)
+            writer.add_scalar("train/target_cost_rate", target_cost_rate, self.learning_steps_sac)
 
     def save_model(self, save_dir):
         os.makedirs(save_dir, exist_ok=True)
@@ -1064,7 +1123,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         with torch.no_grad():
             self.alpha = self.log_alpha.exp()
         
-        self.raw_lag = torch.tensor([np.log(np.exp(start_lagrange)-1)], requires_grad=True, device=device, dtype=torch.float32)
+        self.max_lagrange = 20.0
+        start_lagrange = min(max(float(start_lagrange), 1e-8), self.max_lagrange)
+        self.raw_lag = torch.tensor([_softplus_inverse_scalar(start_lagrange)], requires_grad=True, device=device, dtype=torch.float32)
         with torch.no_grad():
             self.lagrange = torch.nn.functional.softplus(self.raw_lag)
         # Optimizers.
@@ -1112,6 +1173,12 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.epoch_rewardreturns = []
         self.episode_costreturn = 0
         self.episode_rewardreturn = 0
+        self.episode_length = 0
+        self.target_cost_rate = float(self.budget_undiscounted) / float(max(1, self.steps))
+        self.cost_rate_ema_beta = 0.02
+        self.cost_rate_ema = self.target_cost_rate
+        self.lagrange_observed_cost_rate = self.target_cost_rate
+        self.last_episode_cost_rate = None
         self.last_info = {}
         self.last_episode_summary = None
         
@@ -1145,6 +1212,40 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             raw = np.asarray(self.last_raw_policy_action, dtype=np.float32)
             info["policy_raw_action_accel"] = float(raw[0])
             info["policy_raw_action_steer"] = float(raw[1])
+            info["actor_raw_action"] = raw.astype(np.float32, copy=True)
+        info["actor_scaled_action"] = env_action.astype(np.float32, copy=True)
+        if "final_control_action" in info:
+            final_control = np.asarray(info["final_control_action"], dtype=np.float32)
+            if final_control.shape[0] >= 3:
+                info["final_control_throttle"] = float(final_control[0])
+                info["final_control_brake"] = float(final_control[1])
+                info["final_control_steer"] = float(final_control[2])
+
+    def _record_cost_observation(self, cost):
+        cost = float(cost)
+        if self.cost_rate_ema is None:
+            self.cost_rate_ema = cost
+        else:
+            beta = float(np.clip(self.cost_rate_ema_beta, 0.0, 1.0))
+            self.cost_rate_ema = (1.0 - beta) * float(self.cost_rate_ema) + beta * cost
+        self.lagrange_observed_cost_rate = float(self.cost_rate_ema)
+
+    def _record_episode_cost_rate(self, length):
+        observed = float(self.episode_costreturn) / float(max(1, int(length)))
+        self.last_episode_cost_rate = observed
+        self.lagrange_observed_cost_rate = observed
+        return observed
+
+    def _clamp_lagrange(self):
+        with torch.no_grad():
+            self.raw_lag.clamp_(
+                min=_softplus_inverse_scalar(1e-8),
+                max=_softplus_inverse_scalar(self.max_lagrange),
+            )
+            self.lagrange = torch.nn.functional.softplus(self.raw_lag).clamp(
+                0.0,
+                self.max_lagrange,
+            )
 
     def _reset_random_action(self):
         self.random_action = np.zeros(self.action_shape, dtype=np.float32)
@@ -1252,6 +1353,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.lastcost = cost
         self.episode_costreturn += cost
         self.episode_rewardreturn += reward
+        self.episode_length = int(t)
+        self._record_cost_observation(cost)
         mask = False if t >= env._max_episode_steps else done
         ob.append(state, replay_action)
 
@@ -1260,6 +1363,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         if done:
             if not is_random:
                 self.last_costreturn = self.episode_costreturn
+                episode_cost_rate = self._record_episode_cost_rate(t)
                 
                 self.epoch_costreturns.append(self.episode_costreturn)
                 self.epoch_rewardreturns.append(self.episode_rewardreturn)
@@ -1267,14 +1371,17 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
                     "length": int(t),
                     "reward_return": float(self.episode_rewardreturn),
                     "cost_return": float(self.episode_costreturn),
+                    "cost_rate": float(episode_cost_rate),
                     "success": float(info.get("is_success", False)),
                     "collision": float(info.get("is_collision", False)),
                     "timeout": float(info.get("is_timeout", False)),
                     "offroad": float(info.get("is_offroad", False)),
+                    "route_deviation": float(info.get("route_deviation", False)),
                 }
 
             self.episode_costreturn = 0
             self.episode_rewardreturn = 0
+            self.episode_length = 0
             t = 0
             state,info  = env.reset()
             ob.reset_episode(state)
@@ -1345,14 +1452,16 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
     def update_lag(self, t, writer):
         del t
         try:
-            last_cost = float(self.lastcost)
+            observed_cost_rate = float(self.lagrange_observed_cost_rate)
         except (AttributeError, TypeError, ValueError):
             return
-        per_step_budget = float(self.budget_undiscounted) / float(max(1, self.steps))
+        if not np.isfinite(observed_cost_rate):
+            return
+        target_cost_rate = float(self.target_cost_rate)
         loss_lag = (
             torch.nn.functional.softplus(self.raw_lag)
             / torch.nn.functional.softplus(self.raw_lag).detach()
-            * (per_step_budget - last_cost)
+            * (target_cost_rate - observed_cost_rate)
         ).mean()
 
         self.optim_lagrange.zero_grad()
@@ -1360,13 +1469,13 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         torch.nn.utils.clip_grad_norm_(self.raw_lag, self.grad_clip_norm*50)
         self.optim_lagrange.step()
         
-        with torch.no_grad():
-            self.lagrange = torch.nn.functional.softplus(self.raw_lag)
+        self._clamp_lagrange()
         
         if self.learning_steps_sac % self.record_interval == 0:
             writer.add_scalar("stats/lag", self.lagrange.item(), self.learning_steps_sac)
-            writer.add_scalar("stats/lag_step_cost", last_cost, self.learning_steps_sac)
-            writer.add_scalar("stats/lag_step_budget", per_step_budget, self.learning_steps_sac)
+            writer.add_scalar("train/lagrange", self.lagrange.item(), self.learning_steps_sac)
+            writer.add_scalar("train/lag_observed_cost_rate", observed_cost_rate, self.learning_steps_sac)
+            writer.add_scalar("train/target_cost_rate", target_cost_rate, self.learning_steps_sac)
 
     def update_sac(self, writer):
         self.learning_steps_sac += 1

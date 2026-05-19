@@ -216,6 +216,12 @@ class Trainer:
         if self.env_test is not self.env and hasattr(self.env_test, "set_collection_mode"):
             self.env_test.set_collection_mode(enabled)
 
+    def _set_formal_curriculum_step(self, total_steps):
+        if hasattr(self.env, "set_formal_curriculum_step"):
+            self.env.set_formal_curriculum_step(total_steps)
+        if self.env_test is not self.env and hasattr(self.env_test, "set_formal_curriculum_step"):
+            self.env_test.set_formal_curriculum_step(total_steps)
+
     def _load_existing_log(self):
         if not os.path.exists(self.csv_path):
             return
@@ -505,6 +511,12 @@ class Trainer:
             "episode_costreturn": self.algo.episode_costreturn,
             "episode_rewardreturn": self.algo.episode_rewardreturn,
             "lastcost": getattr(self.algo, "lastcost", None),
+            "episode_length": getattr(self.algo, "episode_length", 0),
+            "cost_rate_ema": getattr(self.algo, "cost_rate_ema", None),
+            "lagrange_observed_cost_rate": getattr(
+                self.algo, "lagrange_observed_cost_rate", None
+            ),
+            "last_episode_cost_rate": getattr(self.algo, "last_episode_cost_rate", None),
         }
         if hasattr(self.algo, "log_alpha"):
             state["log_alpha"] = self.algo.log_alpha.detach().clone()
@@ -525,8 +537,11 @@ class Trainer:
         with torch.no_grad():
             if hasattr(self.algo, "log_alpha"):
                 self.algo.alpha = self.algo.log_alpha.exp()
-            if hasattr(self.algo, "raw_lag"):
-                self.algo.lagrange = torch.nn.functional.softplus(self.algo.raw_lag)
+        if hasattr(self.algo, "raw_lag"):
+            self.algo.lagrange = torch.nn.functional.softplus(self.algo.raw_lag)
+            clamp_lagrange = getattr(self.algo, "_clamp_lagrange", None)
+            if clamp_lagrange is not None:
+                clamp_lagrange()
 
     def _restore_optimizers(self, state):
         for name, optimizer_state in state.get("optimizers", {}).items():
@@ -553,6 +568,20 @@ class Trainer:
         self.algo.epoch_rewardreturns = state.get("epoch_rewardreturns", self.algo.epoch_rewardreturns)
         self.algo.episode_costreturn = state.get("episode_costreturn", self.algo.episode_costreturn)
         self.algo.episode_rewardreturn = state.get("episode_rewardreturn", self.algo.episode_rewardreturn)
+        if hasattr(self.algo, "episode_length"):
+            self.algo.episode_length = state.get("episode_length", self.algo.episode_length)
+        if state.get("cost_rate_ema") is not None and hasattr(self.algo, "cost_rate_ema"):
+            self.algo.cost_rate_ema = state["cost_rate_ema"]
+        if (
+            state.get("lagrange_observed_cost_rate") is not None
+            and hasattr(self.algo, "lagrange_observed_cost_rate")
+        ):
+            self.algo.lagrange_observed_cost_rate = state["lagrange_observed_cost_rate"]
+        if (
+            state.get("last_episode_cost_rate") is not None
+            and hasattr(self.algo, "last_episode_cost_rate")
+        ):
+            self.algo.last_episode_cost_rate = state["last_episode_cost_rate"]
         if state.get("lastcost") is not None:
             self.algo.lastcost = state["lastcost"]
 
@@ -1268,6 +1297,12 @@ class Trainer:
             "control/brake_train": info.get("control_brake"),
             "control/steer_train": info.get("control_steer"),
             "control/anti_stall_forced_train": float(info.get("anti_stall_forced", False)),
+            "control/anti_stall_active_train": float(info.get("anti_stall_active", False)),
+            "control/throttle_before_envelope_train": info.get("throttle_before_envelope"),
+            "control/throttle_after_envelope_train": info.get("throttle_after_envelope"),
+            "action/steer_abs_mean": abs(float(info.get("control_steer", 0.0))),
+            "action/throttle_mean": info.get("control_throttle"),
+            "action/brake_mean": info.get("control_brake"),
             "control/min_moving_forced_train": float(info.get("min_moving_forced", False)),
             "env/speed_mps_train": info.get("speed_mps"),
             "env/target_speed_mps_train": info.get("target_speed_mps"),
@@ -1286,7 +1321,24 @@ class Trainer:
             "env/distance_to_destination_train": info.get("distance_to_destination"),
             "env/front_vehicle_train": float(info.get("front_vehicle", False)),
             "env/local_waypoints_train": info.get("local_waypoints"),
+            "env/reset_fail_count": info.get("reset_fail_count"),
+            "env/destroy_timeout_count": info.get("destroy_timeout_count"),
+            "env/carla_timeout_count": info.get("carla_timeout_count"),
+            "env/offroad_consecutive_steps": info.get("offroad_consecutive_steps"),
+            "env/route_deviation_consecutive_steps": info.get("route_deviation_consecutive_steps"),
+            "env/offroad_terminal_grace_steps": info.get("offroad_terminal_grace_steps"),
+            "env/route_deviation_terminal_grace_steps": info.get("route_deviation_terminal_grace_steps"),
+            "env/formal_curriculum_total_steps": info.get("formal_curriculum_total_steps"),
+            "train/lagrange": getattr(getattr(self.algo, "lagrange", None), "item", lambda: None)(),
+            "train/lag_observed_cost_rate": getattr(
+                self.algo, "lagrange_observed_cost_rate", None
+            ),
+            "train/target_cost_rate": getattr(self.algo, "target_cost_rate", None),
         }
+        steer_limit = float(info.get("formal_max_steer", 1.0) or 1.0)
+        scalars["action/steer_saturation_rate"] = float(
+            abs(float(info.get("control_steer", 0.0))) >= 0.98 * max(1e-6, steer_limit)
+        )
         for tag, value in scalars.items():
             if value is not None:
                 self.writer.add_scalar(tag, float(value), step_env)
@@ -1294,17 +1346,30 @@ class Trainer:
         if not episode_summary:
             return
         self.writer.add_scalar("episode/length_train", episode_summary["length"], step_env)
+        self.writer.add_scalar("episode/length", episode_summary["length"], step_env)
         self.writer.add_scalar("episode/success_train", episode_summary["success"], step_env)
+        self.writer.add_scalar("episode/success", episode_summary["success"], step_env)
         self.writer.add_scalar("episode/collision_train", episode_summary["collision"], step_env)
+        self.writer.add_scalar("episode/collision_count", episode_summary["collision"], step_env)
         self.writer.add_scalar("episode/timeout_train", episode_summary["timeout"], step_env)
         self.writer.add_scalar("episode/offroad_train", episode_summary["offroad"], step_env)
+        self.writer.add_scalar("episode/offroad_count", episode_summary["offroad"], step_env)
+        self.writer.add_scalar(
+            "episode/route_deviation_count",
+            episode_summary.get("route_deviation", 0.0),
+            step_env,
+        )
+        if episode_summary.get("cost_rate") is not None:
+            self.writer.add_scalar("episode/cost_rate", episode_summary["cost_rate"], step_env)
         reward_return = episode_summary.get("reward_return")
         cost_return = episode_summary.get("cost_return")
         if reward_return is not None:
             self.writer.add_scalar("episode/reward_return_train", reward_return, step_env)
+            self.writer.add_scalar("episode/reward_return", reward_return, step_env)
             self._update_formal_reward_window(step_env, reward_return)
         if cost_return is not None:
             self.writer.add_scalar("episode/cost_return_train", cost_return, step_env)
+            self.writer.add_scalar("episode/cost_return", cost_return, step_env)
 
     def _update_formal_reward_window(self, step_env, reward_return):
         if not self.show_formal_reward_window:
@@ -1412,6 +1477,7 @@ class Trainer:
                 train_step,
                 t,
             )
+            self._set_formal_curriculum_step((step - 1) * self.action_repeat)
             t = self.algo.step(self.env, self.ob, t, False, self.writer)
             self.algo.update_lag(t, self.writer)
             self.algo.update_latent(self.writer)

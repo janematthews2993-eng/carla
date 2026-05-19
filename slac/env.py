@@ -94,12 +94,16 @@ class CarlaWrapper(gym.Wrapper):
         if hasattr(self.env, "set_collection_mode"):
             self.env.set_collection_mode(enabled)
 
+    def set_formal_curriculum_step(self, total_steps):
+        if hasattr(self.env, "set_formal_curriculum_step"):
+            self.env.set_formal_curriculum_step(total_steps)
+
     def reward_cost_contract(self):
         contract_provider = getattr(self.env, "reward_cost_contract", None)
         if contract_provider is None:
             raise RuntimeError("Wrapped CARLA environment does not expose a reward/cost contract.")
         return {
-            "schema_version": 2,
+            "schema_version": 3,
             "wrapper": "CarlaWrapper",
             "action_repeat": int(self.action_repeat),
             "agent_action_space": {
