@@ -1,8 +1,13 @@
 # ruff: noqa: E402
 
 # ========================= 用户配置区：最常用参数，必须放在最前面 =========================
-# 已训练环境模型目录：必须包含 latent.pth、replay_buffer.pt、metadata.json。
-USER_ENV_MODEL_DIR = "/home/li/桌面/safe-e2e-driving-main/envmodel"
+# 已训练环境模型所在路径和模型名：正式训练会读取
+# /home/li/桌面/safe-e2e-driving-main/envmodel 下的 latent.pth、replay_buffer.pt、metadata.json。
+USER_ENV_MODEL_PARENT_DIR = "/home/li/桌面/safe-e2e-driving-main"
+USER_ENV_MODEL_NAME = "envmodel"
+USER_ENV_MODEL_DIR = (
+    f"{USER_ENV_MODEL_PARENT_DIR.rstrip('/')}/{USER_ENV_MODEL_NAME.strip('/')}"
+)
 
 # 正式 RL 总环境步数：actor、critic、安全 critic、lagrange 和 latent 会一起更新。
 USER_NUM_STEPS = 300000
@@ -609,6 +614,8 @@ def _print_formal_rl_startup_banner(cli_defaults):
         f"{USER_ENVIRONMENT_PARAMS['formal_curriculum_initial_throttle_cap']:.2f}, "
         f"max_brake={USER_ENVIRONMENT_PARAMS['max_brake']:.2f}"
     )
+    print(f"ENV_MODEL_PARENT_DIR={USER_ENV_MODEL_PARENT_DIR}")
+    print(f"ENV_MODEL_NAME={USER_ENV_MODEL_NAME}")
     print(f"ENV_MODEL_DIR={USER_ENV_MODEL_DIR}")
     print(f"TRAINING_START_MODE={cli_defaults['training_start_mode']}")
     print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")
