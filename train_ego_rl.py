@@ -819,7 +819,7 @@ def _apply_environment_model_runtime_contract(metadata):
     )
 
 
-def _prepare_environment_model(argv):
+def _prepare_environment_model():
     try:
         metadata = _validate_environment_model_ready()
         _apply_environment_model_runtime_contract(metadata)
@@ -946,7 +946,7 @@ def _reject_cli_formal_locked_overrides(argv):
 
 def main(argv=None):
     _reject_cli_formal_locked_overrides(argv)
-    _prepare_environment_model(argv)
+    _prepare_environment_model()
     with _formal_rl_progress_only_console():
         _configure_roundabout_npc_distribution()
         _validate_locked_formal_rl_environment()
