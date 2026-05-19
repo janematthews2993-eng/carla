@@ -7,8 +7,8 @@ USER_ENV_MODEL_DIR = "/home/li/桌面/safe-e2e-driving-main/envmodel"
 # 正式 RL 总环境步数：actor、critic、安全 critic、lagrange 和 latent 会一起更新。
 USER_NUM_STEPS = 300000
 
-# 正式 RL NPC 车辆总数：必须与 train_env_model.py 完全一致。
-USER_NPC_VEHICLES = 95
+# 正式 RL NPC 车辆总数：可按训练压力修改；其它 NPC/TM 参数继承 train_env_model.py。
+USER_NPC_VEHICLES = 10
 
 # CARLA 主界面开关：True 打开 CARLA UE4 主窗口；False 使用离屏渲染。
 USER_SHOW_CARLA_WINDOW = False
@@ -200,7 +200,6 @@ FORMAL_RL_ENTRYPOINT_SCRIPT = "train_ego_rl.py"
 FORMAL_RL_TRAINING_PHASE = "formal_rl"
 LOW_ENV_MODEL_REPLAY_SAMPLE_WARNING = USER_BATCH_SIZE_SAC * 10
 LOCKED_ENV_MODEL_PARAM_KEYS = (
-    "number_of_vehicles",
     "npc_spawn_exclusion_radius",
     "tm_randomize_seed_per_reset",
     "tm_distance",
@@ -220,10 +219,16 @@ LOCKED_FORMAL_CLI_OPTIONS = {
 LOCKED_FORMAL_CLI_PREFIXES = ("--tm-", "--no-tm-")
 NPC_DISTRIBUTION_CONSTANTS = (
     ("NPC_ROUNDABOUT_ANGLE_BINS", "USER_NPC_ROUNDABOUT_ANGLE_BINS"),
-    ("NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M", "USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M"),
+    (
+        "NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M",
+        "USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M",
+    ),
     ("NPC_ROUNDABOUT_INNER_RADIUS_M", "USER_NPC_ROUNDABOUT_INNER_RADIUS_M"),
     ("NPC_ROUNDABOUT_OUTER_RADIUS_M", "USER_NPC_ROUNDABOUT_OUTER_RADIUS_M"),
-    ("NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M", "USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M"),
+    (
+        "NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M",
+        "USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M",
+    ),
     ("NPC_MAP_ROUTE_RADIUS_M", "USER_NPC_MAP_ROUTE_RADIUS_M"),
 )
 RESTART_FROM_ENV_MODEL = USER_RL_TRAINING_START_BUTTON_OPTIONS[1]
@@ -278,12 +283,6 @@ def _validated_user_npc_vehicles():
     npc_vehicles = int(USER_NPC_VEHICLES)
     if npc_vehicles < 0:
         raise ValueError("USER_NPC_VEHICLES 必须是大于等于 0 的整数。")
-    env_model_npc_vehicles = int(env_model_config.USER_NPC_VEHICLES)
-    if npc_vehicles != env_model_npc_vehicles:
-        raise ValueError(
-            "正式 RL 的 USER_NPC_VEHICLES 必须与 train_env_model.py 一致："
-            f"{npc_vehicles} != {env_model_npc_vehicles}"
-        )
     return npc_vehicles
 
 
@@ -511,8 +510,12 @@ def _configure_roundabout_npc_distribution():
     CarlaEnv.NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = (
         env_model_config.USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M
     )
-    CarlaEnv.NPC_ROUNDABOUT_INNER_RADIUS_M = env_model_config.USER_NPC_ROUNDABOUT_INNER_RADIUS_M
-    CarlaEnv.NPC_ROUNDABOUT_OUTER_RADIUS_M = env_model_config.USER_NPC_ROUNDABOUT_OUTER_RADIUS_M
+    CarlaEnv.NPC_ROUNDABOUT_INNER_RADIUS_M = (
+        env_model_config.USER_NPC_ROUNDABOUT_INNER_RADIUS_M
+    )
+    CarlaEnv.NPC_ROUNDABOUT_OUTER_RADIUS_M = (
+        env_model_config.USER_NPC_ROUNDABOUT_OUTER_RADIUS_M
+    )
     CarlaEnv.NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = (
         env_model_config.USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M
     )
@@ -618,6 +621,14 @@ def _same_config_value(left, right):
 def _validate_locked_formal_rl_environment():
     source_params = env_model_config.USER_ENVIRONMENT_PARAMS
     mismatches = []
+    npc_vehicles = _validated_user_npc_vehicles()
+    if USER_ENVIRONMENT_PARAMS.get("number_of_vehicles") != npc_vehicles:
+        mismatches.append(
+            "number_of_vehicles: "
+            f"formal={USER_ENVIRONMENT_PARAMS.get('number_of_vehicles')!r} "
+            f"USER_NPC_VEHICLES={npc_vehicles!r}"
+        )
+
     for key in LOCKED_ENV_MODEL_PARAM_KEYS:
         left = USER_ENVIRONMENT_PARAMS.get(key)
         right = source_params.get(key)
@@ -644,8 +655,7 @@ def _validate_locked_formal_rl_environment():
 
     if mismatches:
         raise RuntimeError(
-            "正式 RL 环境/NPC/控制配置未锁定到安全契约："
-            + "; ".join(mismatches)
+            "正式 RL 环境/NPC/控制配置未锁定到安全契约：" + "; ".join(mismatches)
         )
 
 
