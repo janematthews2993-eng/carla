@@ -27,13 +27,18 @@ USER_RL_TRAINING_START_BUTTON_OPTIONS = {
 
 # ========================= 用户配置区：环境模型契约参数 =========================
 # 环境模型采集步数：必须小于等于已训练环境模型 metadata.json 中的 collection_step。
-USER_INITIAL_COLLECTION_STEPS = 40000
+# 当前 envmodel 已有 10000 步；train_ego_rl.py 必须直接进入正式 RL，不自动切到采集模式。
+USER_INITIAL_COLLECTION_STEPS = 10000
 
 # 环境模型预训练步数：必须小于等于已训练环境模型 metadata.json 中的 latent_pretrain_step。
-USER_INITIAL_LEARNING_STEPS = 50000
+# 当前 envmodel 已有 20000 步；更高门槛请先单独运行 train_env_model.py。
+USER_INITIAL_LEARNING_STEPS = 20000
 
-# 环境模型缺失、步数不足或奖励契约过旧时，自动先重训环境模型再进入正式 RL。
-USER_AUTO_REBUILD_ENV_MODEL = True
+# train_ego_rl.py 禁止自动重训环境模型；环境模型重训只能显式运行 train_env_model.py。
+USER_AUTO_REBUILD_ENV_MODEL = False
+
+# 允许使用现有旧 envmodel 直接启动 formal RL；不因此自动进入采集/预训练。
+USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = True
 
 # CARLA 根目录：固定使用 CARLA 0.9.16。
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
@@ -462,6 +467,7 @@ def _make_user_environment_params():
     params["offroad_terminal_grace_steps"] = USER_OFFROAD_TERMINAL_GRACE_STEPS
     params["route_deviation_grace_steps"] = USER_ROUTE_DEVIATION_GRACE_STEPS
     params["max_time_episode"] = USER_MAX_EPISODE_STEPS
+    params["allow_legacy_env_model_contract"] = USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT
     return params
 
 
@@ -810,9 +816,14 @@ def _apply_environment_model_runtime_contract(metadata):
         int(wrapper_contract.get("schema_version", 0)) < 4
         or int(env_contract.get("schema_version", 0)) < 4
     ):
-        raise EnvironmentModelNotReady(
-            "环境模型 reward/cost 契约版本过旧；本次修复已改奖励函数，"
-            "必须先重新运行 train_env_model.py 生成新的 envmodel。"
+        if not USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT:
+            raise EnvironmentModelNotReady(
+                "环境模型 reward/cost 契约版本过旧；本次修复已改奖励函数，"
+                "必须先重新运行 train_env_model.py 生成新的 envmodel。"
+            )
+        print(
+            "WARNING: 使用旧 envmodel 契约直接进入 formal RL；"
+            "train_ego_rl.py 不会自动进入环境采集。"
         )
     USER_ENVIRONMENT_PARAMS["replay_action_source"] = (
         _environment_model_replay_action_source(contract)

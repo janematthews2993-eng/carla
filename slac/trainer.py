@@ -459,6 +459,13 @@ class Trainer:
             "max_time_episode": terminal.get("max_time_episode"),
         }
 
+    def _allow_legacy_env_model_contract(self):
+        context = self.training_context if isinstance(self.training_context, dict) else {}
+        conditions = context.get("external_training_conditions", {})
+        return self.training_phase == "formal_rl" and bool(
+            conditions.get("allow_legacy_env_model_contract", False)
+        )
+
     def _validate_env_model_semantic_contract(self, metadata, metadata_path):
         source_contract_path = self._env_model_source_contract_path(metadata, metadata_path)
         if not os.path.exists(source_contract_path):
@@ -477,18 +484,31 @@ class Trainer:
             )
         source_view = self._semantic_contract_view(source_contract)
         current_view = self._semantic_contract_view(self.training_contract)
+        legacy_contract_allowed = False
         if source_view != current_view:
             diff = self._context_diff(source_view, current_view)
-            raise RuntimeError(
-                "Formal RL environment model semantic contract mismatch; refusing "
-                "to train with incompatible reward/cost/action/horizon. "
-                f"source={source_contract_path} diff={diff}"
+            if not self._allow_legacy_env_model_contract():
+                raise RuntimeError(
+                    "Formal RL environment model semantic contract mismatch; refusing "
+                    "to train with incompatible reward/cost/action/horizon. "
+                    f"source={source_contract_path} diff={diff}"
+                )
+            legacy_contract_allowed = True
+            print(
+                "WARNING: Formal RL uses legacy environment model contract by explicit "
+                f"config; source={source_contract_path} diff={diff}"
             )
         if metadata_hash and metadata_hash != self.training_contract_hash:
-            print(
-                "Formal RL environment model full hash differs, semantic contract matches; "
-                f"env_model_hash={metadata_hash} formal_hash={self.training_contract_hash}"
-            )
+            if legacy_contract_allowed:
+                print(
+                    "WARNING: Formal RL envmodel hash differs and legacy contract is allowed; "
+                    f"env_model_hash={metadata_hash} formal_hash={self.training_contract_hash}"
+                )
+            else:
+                print(
+                    "Formal RL environment model full hash differs, semantic contract matches; "
+                    f"env_model_hash={metadata_hash} formal_hash={self.training_contract_hash}"
+                )
         return metadata_hash
 
     def _contract_mismatch_message(self, source, saved_hash):

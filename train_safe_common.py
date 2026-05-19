@@ -669,6 +669,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "carla_no_rendering_mode": bool(env_params["carla_no_rendering_mode"]),
                 "enable_display": bool(env_params["enable_display"]),
                 "show_opencv_display": bool(args.show_opencv_display),
+                "allow_legacy_env_model_contract": bool(
+                    env_params.get("allow_legacy_env_model_contract", False)
+                ),
             },
         }
     )
