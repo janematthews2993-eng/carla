@@ -1,4 +1,5 @@
 import cv2
+import csv
 import hashlib
 import json
 import os
@@ -169,6 +170,10 @@ class Trainer:
         ):
             os.makedirs(path, exist_ok=True)
         self.csv_path = os.path.join(self.results_dir, "log.csv")
+        self.formal_step_debug_path = os.path.join(
+            self.results_dir,
+            "formal_step_debug.csv",
+        )
         self.progress_path = os.path.join(self.results_dir, "progress.json")
         self.checkpoint_path = os.path.join(self.checkpoint_dir, "latest.pt")
         self.replay_buffer_path = os.path.join(self.replay_buffer_dir, "latest.pt")
@@ -215,6 +220,32 @@ class Trainer:
         self._last_env_speed_time = self.start_time
         self._last_env_speed_step = 0
         self._last_console_progress_time = 0.0
+        self._formal_step_debug_fields = (
+            "formal_env_step",
+            "episode_index",
+            "episode_step",
+            "terminal_reason",
+            "lateral_distance",
+            "yaw_error",
+            "speed_mps",
+            "raw_requested_action_accel",
+            "raw_requested_action_steer",
+            "raw_executed_action_accel",
+            "raw_executed_action_steer",
+            "control_throttle",
+            "control_brake",
+            "control_steer",
+            "steer_safety_clamped",
+            "route_progress_delta",
+            "route_progress",
+            "route_deviation_distance",
+            "adaptive_target_speed",
+            "adaptive_steer_limit",
+            "adaptive_throttle_cap",
+            "traffic_pressure",
+            "nearby_npc_count",
+            "terminal",
+        )
 
     def _set_collection_mode(self, enabled):
         if hasattr(self.env, "set_collection_mode"):
@@ -416,11 +447,7 @@ class Trainer:
                 "raw_high": action_space.get("raw_high"),
                 "replay_action_source": action_space.get("replay_action_source"),
             },
-            "reward": {
-                "waypoint_update": reward.get("waypoint_update"),
-                "step": reward.get("step"),
-                "aggregation": reward.get("aggregation"),
-            },
+            "reward": reward,
             "cost": {
                 "collision": cost.get("collision"),
                 "fast": cost.get("fast"),
@@ -1378,8 +1405,33 @@ class Trainer:
             if value is not None:
                 self.writer.add_scalar(tag, float(value), collection_step)
 
+    def _write_formal_step_debug(self, step_env, info):
+        if not info:
+            return
+        row = {}
+        for field in self._formal_step_debug_fields:
+            if field == "formal_env_step":
+                value = int(step_env)
+            elif field == "terminal":
+                value = bool(info.get("terminal_reason"))
+            else:
+                value = info.get(field, "")
+            if isinstance(value, np.generic):
+                value = value.item()
+            row[field] = value
+        write_header = (
+            not os.path.exists(self.formal_step_debug_path)
+            or os.path.getsize(self.formal_step_debug_path) == 0
+        )
+        with open(self.formal_step_debug_path, "a", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=self._formal_step_debug_fields)
+            if write_header:
+                writer.writeheader()
+            writer.writerow(row)
+
     def _record_train_step_info(self, step_env):
         info = getattr(self.algo, "last_info", {}) or {}
+        self._write_formal_step_debug(step_env, info)
         now = time()
         elapsed = max(1e-9, now - self._last_env_speed_time)
         step_delta = max(0, int(step_env) - int(self._last_env_speed_step))

@@ -170,6 +170,8 @@ def get_preview_lane_dis(waypoints, x, y):
     vec = np.array([x - waypt[0], y - waypt[1]])
     lv = np.linalg.norm(np.array(vec))
     w = np.array([np.cos(waypt[2]/180*np.pi), np.sin(waypt[2]/180*np.pi)])
+    if lv <= 1e-6:
+        return 0.0, w
     cross = np.cross(w, vec/lv)
     dis = - lv * cross
     return dis, w
@@ -184,6 +186,8 @@ def get_lane_dis(waypoints, x, y):
     Return: 
         a tuple of the lateral distance and the '##CLOSEST## waypoint orientation
     """
+    if not waypoints:
+        return 0.0, np.array([1.0, 0.0])
     dis_min = 1000
     waypt = waypoint2xyz(waypoints[0])
     for pt in waypoints:
@@ -195,6 +199,8 @@ def get_lane_dis(waypoints, x, y):
     vec = np.array([x - waypt[0], y - waypt[1]])
     lv = np.linalg.norm(np.array(vec))
     w = np.array([np.cos(waypt[2]/180*np.pi), np.sin(waypt[2]/180*np.pi)])
+    if lv <= 1e-6:
+        return 0.0, w
     cross = np.cross(w, vec/lv)
     dis = - lv * cross
     return dis, w
@@ -361,4 +367,3 @@ def display_to_rgb(display, obs_size):
 
 if __name__ == '__main__':
     print(command2vector('LaneFollow'))
-

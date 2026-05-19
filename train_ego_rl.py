@@ -11,7 +11,7 @@ USER_NUM_STEPS = 300000
 USER_SHOW_CARLA_WINDOW = False
 
 # pygame 传感器窗口开关：True 打开 pygame 观测窗口；False 关闭 pygame 窗口。
-USER_SHOW_PYGAME_WINDOW = False
+USER_SHOW_PYGAME_WINDOW = True
 
 # 正式 RL 全程 NPC 车辆数量唯一入口；只改这里，命令行和环境模型配置不会覆盖它。
 USER_NPC_VEHICLES = 20
@@ -27,10 +27,10 @@ USER_RL_TRAINING_START_BUTTON_OPTIONS = {
 
 # ========================= 用户配置区：环境模型契约参数 =========================
 # 环境模型采集步数：必须小于等于已训练环境模型 metadata.json 中的 collection_step。
-USER_INITIAL_COLLECTION_STEPS = 5000
+USER_INITIAL_COLLECTION_STEPS = 40000
 
 # 环境模型预训练步数：必须小于等于已训练环境模型 metadata.json 中的 latent_pretrain_step。
-USER_INITIAL_LEARNING_STEPS = 10000
+USER_INITIAL_LEARNING_STEPS = 50000
 
 # CARLA 根目录：固定使用 CARLA 0.9.16。
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
@@ -64,33 +64,33 @@ USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
 # Formal RL 控制安全夹紧：禁止 PID，只允许对 actor 输出做物理安全约束。
 USER_FORMAL_MAX_STEER = 0.42
 USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.05
-USER_FORMAL_BRAKE_DEADBAND = 1.10
-USER_FORMAL_MAX_BRAKE = 0.12
+USER_FORMAL_BRAKE_DEADBAND = 0.25
+USER_FORMAL_MAX_BRAKE = 0.35
 USER_FORMAL_MIN_EGO_SPEED = 4.0
 USER_FORMAL_ANTI_STALL_SPEED = 1.2
 USER_FORMAL_MIN_MOVING_THROTTLE = 0.28
 USER_FORMAL_ANTI_STALL_THROTTLE = 0.45
-USER_FORMAL_STEER_SAFETY_CLAMP = False
+USER_FORMAL_STEER_SAFETY_CLAMP = True
 USER_FORMAL_STEER_SAFETY_LATERAL_M = 0.60
 USER_FORMAL_STEER_SAFETY_YAW_RAD = 0.25
 USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS = 12
 
 # 正式 RL 终止规则：actor-only 训练中保留高精度轮胎越界和无动作静止终止。
-USER_FORMAL_CURRICULUM_ENABLED = False
+USER_FORMAL_CURRICULUM_ENABLED = True
 USER_FORMAL_CURRICULUM_WARMUP_STEPS = 30000
 USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER = 3.0
 USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = 0.55
 USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = 0.35
 USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = True
-USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 0
+USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 4
 USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 40
-USER_OFFROAD_TERMINAL_GRACE_STEPS = 0
+USER_OFFROAD_TERMINAL_GRACE_STEPS = 4
 USER_ROUTE_DEVIATION_GRACE_STEPS = 8
 USER_MAX_EPISODE_STEPS = 500
 
-# formal 阶段禁用 route 早停；轮胎实线/路外和无动作静止由上方专用规则终止。
+# formal 阶段启用固定全局路线早停，避免 actor 长时间偏离路线后继续采样坏轨迹。
 USER_TERMINATE_ON_OFFROAD = True
-USER_TERMINATE_ON_ROUTE_DEVIATION = False
+USER_TERMINATE_ON_ROUTE_DEVIATION = True
 USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M = 4.8
 
 # 任务域名称：只影响日志和环境名称。
@@ -152,10 +152,10 @@ USER_LR_LATENT = 1e-4
 USER_START_ALPHA = 4e-3
 
 # 初始安全拉格朗日乘子：控制安全约束强度。
-USER_START_LAGRANGE = 0.02
+USER_START_LAGRANGE = 0.1
 
 # 安全预算：cost 约束目标。
-USER_BUDGET = 75
+USER_BUDGET = 10
 
 # 评估间隔：按环境步计数。
 USER_EVAL_INTERVAL = 25 * 10**3
@@ -229,12 +229,8 @@ NPC_ENV_MODEL_PARAM_KEYS = (
 USER_NPC_SPAWN_EXCLUSION_RADIUS = float(
     env_model_config.USER_NPC_SPAWN_EXCLUSION_RADIUS
 )
-USER_NPC_RANDOMIZE_EACH_EPISODE = bool(
-    env_model_config.USER_NPC_RANDOMIZE_EACH_EPISODE
-)
-USER_NPC_ROUNDABOUT_ANGLE_BINS = int(
-    env_model_config.USER_NPC_ROUNDABOUT_ANGLE_BINS
-)
+USER_NPC_RANDOMIZE_EACH_EPISODE = bool(env_model_config.USER_NPC_RANDOMIZE_EACH_EPISODE)
+USER_NPC_ROUNDABOUT_ANGLE_BINS = int(env_model_config.USER_NPC_ROUNDABOUT_ANGLE_BINS)
 USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = float(
     env_model_config.USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M
 )
@@ -261,12 +257,10 @@ USER_TM_SPEED_DIFFERENCE = float(
 USER_TM_DISABLE_AUTO_LANE_CHANGE = bool(
     env_model_config.USER_ENVIRONMENT_PARAMS["tm_disable_auto_lane_change"]
 )
-USER_ADAPTIVE_CONTROL_ENABLED = bool(
-    env_model_config.USER_ENVIRONMENT_PARAMS.get("adaptive_control_enabled", False)
-)
-USER_FORMAL_NPC_WARMUP_VEHICLES = USER_NPC_VEHICLES
-FORMAL_NPC_CURRICULUM_ENABLED = False
-FORMAL_NPC_CURRICULUM_WARMUP_STEPS = 1
+USER_ADAPTIVE_CONTROL_ENABLED = True
+USER_FORMAL_NPC_WARMUP_VEHICLES = 0
+FORMAL_NPC_CURRICULUM_ENABLED = True
+FORMAL_NPC_CURRICULUM_WARMUP_STEPS = USER_FORMAL_CURRICULUM_WARMUP_STEPS
 RESTART_FROM_ENV_MODEL = USER_RL_TRAINING_START_BUTTON_OPTIONS[1]
 RESUME_LATEST_UNFINISHED = USER_RL_TRAINING_START_BUTTON_OPTIONS[2]
 USER_FORMAL_RL_CONSOLE_PROGRESS_ONLY = True
@@ -391,7 +385,7 @@ def _adaptive_formal_control_params():
         ),
         "max_brake": float(
             min(
-                0.25,
+                0.35,
                 max(USER_FORMAL_MAX_BRAKE, USER_FORMAL_MAX_BRAKE + 0.06 * high_density),
             )
         ),
@@ -413,7 +407,7 @@ def _make_user_environment_params():
     params["desired_speed"] = USER_EGO_TARGET_SPEED_KMH
     params["pid_target_speed_kmh"] = USER_EGO_TARGET_SPEED_KMH
     params["cost_desired_speed_mps"] = USER_COST_DESIRED_SPEED_MPS
-    params["formal_rl_disable_anti_stall"] = True
+    params["formal_rl_disable_anti_stall"] = False
     params["formal_pid_forbidden"] = True
     params["anti_stall_pid_free"] = True
     params["steer_safety_clamp"] = USER_FORMAL_STEER_SAFETY_CLAMP
@@ -804,6 +798,16 @@ def _validate_environment_model_ready():
 
 def _apply_environment_model_runtime_contract(metadata):
     contract = _load_environment_model_contract(metadata)
+    wrapper_contract = contract.get("environment", {})
+    env_contract = wrapper_contract.get("environment", {})
+    if (
+        int(wrapper_contract.get("schema_version", 0)) < 4
+        or int(env_contract.get("schema_version", 0)) < 4
+    ):
+        raise RuntimeError(
+            "环境模型 reward/cost 契约版本过旧；本次修复已改奖励函数，"
+            "必须先重新运行 train_env_model.py 生成新的 envmodel。"
+        )
     USER_ENVIRONMENT_PARAMS["replay_action_source"] = (
         _environment_model_replay_action_source(contract)
     )
@@ -843,9 +847,9 @@ def _validate_locked_formal_rl_environment():
 
     expected_controls = {
         "formal_pid_forbidden": True,
-        "formal_rl_disable_anti_stall": True,
-        "steer_safety_clamp": False,
-        "adaptive_control_enabled": False,
+        "formal_rl_disable_anti_stall": False,
+        "steer_safety_clamp": USER_FORMAL_STEER_SAFETY_CLAMP,
+        "adaptive_control_enabled": USER_ADAPTIVE_CONTROL_ENABLED,
         "formal_max_steer": USER_FORMAL_MAX_STEER,
         "formal_max_steer_control_delta": USER_FORMAL_MAX_STEER_CONTROL_DELTA,
         "emergency_blocked_stuck_grace_steps": (

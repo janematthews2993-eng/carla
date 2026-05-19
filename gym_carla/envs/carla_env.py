@@ -49,21 +49,24 @@ class CarlaEnv(gym.Env):
     """
     An OpenAI gym wrapper for CARLA simulator.
     """
-    REWARD_WAYPOINT_UPDATE = 1.0
-    REWARD_STEP = -0.1
-    REWARD_STALL_PENALTY = 0.0
-    REWARD_ALIVE = 0.0
-    REWARD_SPEED_FLOOR = 0.0
-    REWARD_LOW_SPEED_PENALTY = 0.0
-    REWARD_LATERAL_PENALTY = 0.0
-    REWARD_STEER_PENALTY = 0.0
-    REWARD_ROUTE_PROGRESS = 0.0
-    REWARD_TARGET_SPEED = 0.0
-    REWARD_TARGET_SPEED_PENALTY = 0.0
-    REWARD_TERMINAL_SUCCESS = 0.0
-    REWARD_TERMINAL_COLLISION = 0.0
-    REWARD_TERMINAL_OFFROAD = 0.0
-    REWARD_TERMINAL_ROUTE_DEVIATION = 0.0
+    REWARD_WAYPOINT_UPDATE = 0.5
+    REWARD_STEP = -0.02
+    REWARD_STALL_PENALTY = -0.25
+    REWARD_ALIVE = 0.02
+    REWARD_SPEED_FLOOR = 0.05
+    REWARD_LOW_SPEED_PENALTY = -0.15
+    REWARD_LATERAL_PENALTY = 0.80
+    REWARD_YAW_PENALTY = 0.35
+    REWARD_STEER_PENALTY = 0.04
+    REWARD_STEER_DELTA_PENALTY = 0.03
+    REWARD_ROUTE_PROGRESS = 1.50
+    REWARD_TARGET_SPEED = 0.50
+    REWARD_TARGET_SPEED_PENALTY = 0.40
+    REWARD_TERMINAL_SUCCESS = 50.0
+    REWARD_TERMINAL_COLLISION = -80.0
+    REWARD_TERMINAL_OFFROAD = -60.0
+    REWARD_TERMINAL_ROUTE_DEVIATION = -60.0
+    REWARD_TERMINAL_IDLE_STUCK = -20.0
 
     COST_COLLISION_VALUE = 100.0
     COST_OUT_VALUE = 1.0
@@ -2125,52 +2128,32 @@ class CarlaEnv(gym.Env):
             return steer
         if adaptive_context is None:
             adaptive_context = self._adaptive_control_context()
-        lateral_distance = float(adaptive_context["lateral_distance"])
-        yaw_error = float(adaptive_context["yaw_error"])
         route_error_active = bool(adaptive_context["route_error_active"])
         steer_limit = float(adaptive_context["adaptive_steer_limit"])
         correction_gain = float(adaptive_context["correction_gain"])
         steer = float(steer)
         corrective_steer = self._geometric_lane_steer(steer_limit, correction_gain)
+        if corrective_steer is None:
+            return float(np.clip(steer, -steer_limit, steer_limit))
         wrong_direction = (
-            corrective_steer is not None
-            and abs(corrective_steer) > 0.03
+            abs(corrective_steer) > 0.03
             and abs(steer) > 0.03
             and steer * corrective_steer < 0.0
         )
         excessive_same_direction = (
-            corrective_steer is not None
-            and steer * corrective_steer > 0.0
+            steer * corrective_steer > 0.0
             and abs(steer) > abs(corrective_steer) + 0.05
         )
         if not route_error_active and not wrong_direction and not excessive_same_direction:
             return steer
-        if corrective_steer is None:
-            drift_error = lateral_distance
-            if abs(yaw_error) > self.steer_safety_yaw_threshold:
-                drift_error += yaw_error * 1.5
-            if abs(drift_error) < 1e-6:
-                return steer
-            corrective_steer = -float(np.sign(drift_error)) * min(
-                steer_limit,
-                max(0.08, min(steer_limit, abs(drift_error) * 0.25)),
-            )
-        elif abs(lateral_distance) > self.steer_safety_lateral_threshold:
-            corrective_steer -= float(np.sign(lateral_distance)) * min(
-                steer_limit,
-                abs(lateral_distance) * 0.12,
-            )
-            corrective_steer = float(np.clip(
-                corrective_steer,
-                -steer_limit,
-                steer_limit,
-            ))
+        corrective_steer = float(np.clip(corrective_steer, -steer_limit, steer_limit))
         if abs(corrective_steer) < 1e-6:
             return steer
         if (
             not wrong_direction
             and steer * corrective_steer > 0.0
-            and abs(steer) <= abs(corrective_steer)
+            and abs(steer) >= 0.60 * abs(corrective_steer)
+            and abs(steer) <= abs(corrective_steer) + 0.03
         ):
             return steer
         self.steer_safety_clamped = True
@@ -2913,8 +2896,6 @@ class CarlaEnv(gym.Env):
             return True
 
         if (
-            not formal_mode
-            and
             self._last_route_deviation_active
             and self.route_deviation_consecutive_steps
             > self._effective_route_deviation_grace_steps
@@ -3027,34 +3008,112 @@ class CarlaEnv(gym.Env):
     
     def _get_reward(self):
         """
-        Calculate the reward of current state
-        Args:
-            
-        Returns:
-            Reward
-                Update Reward.
-                Step Reward.
+        Calculate a dense route-following reward for formal RL.
         """
-        
-        # reward for update target waypoint
         r_update = 0.0
         if self.update_target:
             r_update = self.REWARD_WAYPOINT_UPDATE
 
-        r_step = self.REWARD_STEP
         self._refresh_motion_counters()
+        try:
+            state = self._get_state()
+            lateral_distance = float(state[0])
+            yaw_error = float(state[1])
+            speed_mps = float(state[2])
+        except Exception:
+            lateral_distance = 0.0
+            yaw_error = 0.0
+            speed_mps = 0.0
 
-        r = r_update + r_step
+        lane_width = 3.5
+        try:
+            lane_width = float(self.target_waypoint.lane_width)
+        except Exception:
+            pass
+        lane_half_width = max(1.0, lane_width * 0.5)
+        lateral_ratio = float(np.clip(abs(lateral_distance) / lane_half_width, 0.0, 3.0))
+        yaw_abs = float(np.clip(abs(yaw_error), 0.0, math.pi))
+        route_progress_delta = float(
+            np.clip(self._last_route_progress_delta, -1.0, 5.0)
+        )
+        target_speed = max(0.5, float(getattr(self, "_last_adaptive_target_speed", 0.0)))
+        speed_alignment = max(0.0, 1.0 - abs(speed_mps - target_speed) / target_speed)
+        overspeed_ratio = max(0.0, speed_mps - target_speed * 1.15) / target_speed
+        steer = float(np.clip(self.applied_control[2], -1.0, 1.0))
+        try:
+            steer_delta = abs(float(self.current_action[1]) - float(self.last_action[1]))
+        except Exception:
+            steer_delta = 0.0
 
-        return r
+        r = (
+            r_update
+            + self.REWARD_STEP
+            + self.REWARD_ALIVE
+            + self.REWARD_ROUTE_PROGRESS * route_progress_delta
+            + self.REWARD_TARGET_SPEED * speed_alignment
+            + self.REWARD_SPEED_FLOOR * min(speed_mps, target_speed) / target_speed
+            - self.REWARD_LATERAL_PENALTY * (lateral_ratio ** 2)
+            - self.REWARD_YAW_PENALTY * yaw_abs
+            - self.REWARD_STEER_PENALTY * abs(steer)
+            - self.REWARD_STEER_DELTA_PENALTY * steer_delta
+            - self.REWARD_TARGET_SPEED_PENALTY * overspeed_ratio
+        )
+
+        if (
+            route_progress_delta < 0.02
+            and speed_mps < max(0.4, self.anti_stall_speed)
+            and not self.formal_emergency_blocked
+        ):
+            r += self.REWARD_LOW_SPEED_PENALTY
+        if (
+            self.progress_stall_consecutive_steps
+            >= max(5, int(self.stuck_terminal_grace_steps) // 4)
+            and not self.formal_emergency_blocked
+        ):
+            r += self.REWARD_STALL_PENALTY
+
+        terminal_rewards = {
+            "success": self.REWARD_TERMINAL_SUCCESS,
+            "collision": self.REWARD_TERMINAL_COLLISION,
+            "solid_or_offroad_wheel": self.REWARD_TERMINAL_OFFROAD,
+            "route_deviation": self.REWARD_TERMINAL_ROUTE_DEVIATION,
+            "idle_no_action_stuck": self.REWARD_TERMINAL_IDLE_STUCK,
+        }
+        r += terminal_rewards.get(str(self.terminal_reason), 0.0)
+
+        return float(r)
 
     def reward_cost_contract(self):
         return {
-            "schema_version": 3,
+            "schema_version": 4,
             "environment": "CarlaEnv",
             "reward": {
                 "waypoint_update": self.REWARD_WAYPOINT_UPDATE,
                 "step": self.REWARD_STEP,
+                "alive": self.REWARD_ALIVE,
+                "route_progress_per_meter": self.REWARD_ROUTE_PROGRESS,
+                "target_speed_alignment": self.REWARD_TARGET_SPEED,
+                "speed_floor": self.REWARD_SPEED_FLOOR,
+                "stall_penalty": self.REWARD_STALL_PENALTY,
+                "low_speed_penalty": self.REWARD_LOW_SPEED_PENALTY,
+                "lateral_penalty": {
+                    "weight": self.REWARD_LATERAL_PENALTY,
+                    "formula": "(abs(lateral_distance) / max(1m, lane_width / 2)) ** 2",
+                },
+                "yaw_penalty": {
+                    "weight": self.REWARD_YAW_PENALTY,
+                    "formula": "abs(route_heading_error_rad)",
+                },
+                "steer_penalty": self.REWARD_STEER_PENALTY,
+                "steer_delta_penalty": self.REWARD_STEER_DELTA_PENALTY,
+                "target_speed_penalty": self.REWARD_TARGET_SPEED_PENALTY,
+                "terminal": {
+                    "success": self.REWARD_TERMINAL_SUCCESS,
+                    "collision": self.REWARD_TERMINAL_COLLISION,
+                    "solid_or_offroad_wheel": self.REWARD_TERMINAL_OFFROAD,
+                    "route_deviation": self.REWARD_TERMINAL_ROUTE_DEVIATION,
+                    "idle_no_action_stuck": self.REWARD_TERMINAL_IDLE_STUCK,
+                },
                 "aggregation": "sum_over_action_repeat",
             },
             "cost": {
@@ -3088,7 +3147,7 @@ class CarlaEnv(gym.Env):
                 "off_drivable_road": bool(self.terminate_on_offroad),
                 "solid_or_offroad_wheel": bool(self.formal_terminate_on_solid_or_offroad),
                 "solid_like_lane_marking_types": sorted(self.SOLID_LANE_MARKING_TYPES),
-                "route_deviation": False,
+                "route_deviation": bool(self.terminate_on_route_deviation),
                 "route_deviation_terminal_distance_m": float(self.route_deviation_terminal_distance),
                 "formal_curriculum_enabled": bool(self.formal_curriculum_enabled),
                 "formal_curriculum_warmup_steps": int(self.formal_curriculum_warmup_steps),
@@ -3197,6 +3256,7 @@ class CarlaEnv(gym.Env):
             "route_deviation": bool(self._last_route_deviation_active),
             "route_guided_used": route_guided_used,
             "actor_used": not route_guided_used,
+            "episode_index": int(self.reset_step),
             "episode_step": int(self.time_step),
             "requested_action_accel": float(self.requested_action[0]),
             "requested_action_steer": float(self.requested_action[1]),

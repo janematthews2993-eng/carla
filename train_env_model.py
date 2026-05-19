@@ -1,10 +1,10 @@
 # ruff: noqa: E402
 
 # 环境采集阶段总步数：用route-guided PID采集环岛经验并写入replay buffer。
-USER_INITIAL_COLLECTION_STEPS = 5000
+USER_INITIAL_COLLECTION_STEPS = 40000
 
 # 环境模型预训练步数：只用已采集数据训练SLAC latent环境模型。
-USER_INITIAL_LEARNING_STEPS = 10000
+USER_INITIAL_LEARNING_STEPS = 50000
 
 # formal RL总环境步数：本文件只训练环境模型，保留该值用于配置一致性，实际formal阶段会跳过。
 USER_NUM_STEPS = 300000
