@@ -31,7 +31,8 @@ USER_RL_TRAINING_START_BUTTON_OPTIONS = {
 }
 
 # ========================= 用户配置区：环境模型读取 =========================
-# formal RL 只读取顶部 USER_ENV_MODEL_DIR 指定的 envmodel；不按采集/预训练步数做质量门槛。
+# formal RL 只读取顶部 USER_ENV_MODEL_DIR 指定的 envmodel；有效序列偏少时只警告，不重训。
+USER_ENV_MODEL_MIN_REPLAY_SAMPLES = 1280
 
 # 当前 envmodel 是用户已训练模型；formal RL 必须直接读取，不触发重采集。
 USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 4
@@ -73,11 +74,13 @@ USER_FORMAL_MAX_STEER = 0.42
 USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.05
 USER_FORMAL_BRAKE_DEADBAND = 0.25
 USER_FORMAL_MAX_BRAKE = 0.35
+USER_FORMAL_ACTOR_ONLY_CONTROL = True
+USER_FORMAL_RL_DISABLE_ANTI_STALL = True
 USER_FORMAL_MIN_EGO_SPEED = 4.0
 USER_FORMAL_ANTI_STALL_SPEED = 1.2
 USER_FORMAL_MIN_MOVING_THROTTLE = 0.34
 USER_FORMAL_ANTI_STALL_THROTTLE = 0.52
-USER_FORMAL_STEER_SAFETY_CLAMP = True
+USER_FORMAL_STEER_SAFETY_CLAMP = False
 USER_FORMAL_STEER_SAFETY_LATERAL_M = 0.60
 USER_FORMAL_STEER_SAFETY_YAW_RAD = 0.25
 USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS = 12
@@ -86,14 +89,14 @@ USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS = 12
 USER_FORMAL_CURRICULUM_ENABLED = True
 USER_FORMAL_CURRICULUM_WARMUP_STEPS = 30000
 USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER = 3.0
-USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = 0.72
-USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = 0.50
+USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = 1.0
+USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = 1.0
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
 USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = True
-USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 4
-USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 40
-USER_OFFROAD_TERMINAL_GRACE_STEPS = 4
-USER_ROUTE_DEVIATION_GRACE_STEPS = 8
+USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 20
+USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 80
+USER_OFFROAD_TERMINAL_GRACE_STEPS = 20
+USER_ROUTE_DEVIATION_GRACE_STEPS = 20
 USER_MAX_EPISODE_STEPS = 500
 
 # formal 阶段启用固定全局路线早停，避免 actor 长时间偏离路线后继续采样坏轨迹。
@@ -160,10 +163,10 @@ USER_LR_LATENT = 1e-4
 USER_START_ALPHA = 4e-3
 
 # 初始安全拉格朗日乘子：控制安全约束强度。
-USER_START_LAGRANGE = 0.1
+USER_START_LAGRANGE = 0.02
 
 # 安全预算：cost 约束目标。
-USER_BUDGET = 10
+USER_BUDGET = 75
 
 # 评估间隔：按环境步计数。
 USER_EVAL_INTERVAL = 25 * 10**3
@@ -265,7 +268,7 @@ USER_TM_SPEED_DIFFERENCE = float(
 USER_TM_DISABLE_AUTO_LANE_CHANGE = bool(
     env_model_config.USER_ENVIRONMENT_PARAMS["tm_disable_auto_lane_change"]
 )
-USER_ADAPTIVE_CONTROL_ENABLED = True
+USER_ADAPTIVE_CONTROL_ENABLED = False
 USER_FORMAL_NPC_WARMUP_VEHICLES = USER_NPC_VEHICLES
 FORMAL_NPC_CURRICULUM_ENABLED = False
 FORMAL_NPC_CURRICULUM_WARMUP_STEPS = USER_FORMAL_CURRICULUM_WARMUP_STEPS
@@ -422,7 +425,8 @@ def _make_user_environment_params():
     params["desired_speed"] = USER_EGO_TARGET_SPEED_KMH
     params["pid_target_speed_kmh"] = USER_EGO_TARGET_SPEED_KMH
     params["cost_desired_speed_mps"] = USER_COST_DESIRED_SPEED_MPS
-    params["formal_rl_disable_anti_stall"] = False
+    params["formal_actor_only_control"] = USER_FORMAL_ACTOR_ONLY_CONTROL
+    params["formal_rl_disable_anti_stall"] = USER_FORMAL_RL_DISABLE_ANTI_STALL
     params["formal_pid_forbidden"] = True
     params["anti_stall_pid_free"] = True
     params["steer_safety_clamp"] = USER_FORMAL_STEER_SAFETY_CLAMP
@@ -587,6 +591,13 @@ def _print_formal_rl_startup_banner(cli_defaults):
         f"hybrid={USER_ENVIRONMENT_PARAMS['tm_hybrid_physics']}, "
         f"hybrid_radius={USER_ENVIRONMENT_PARAMS['tm_hybrid_radius']}, "
         f"disable_auto_lane_change={USER_ENVIRONMENT_PARAMS['tm_disable_auto_lane_change']}"
+    )
+    print(
+        "FORMAL_ACTOR_ONLY_CONTROL="
+        f"enabled={USER_ENVIRONMENT_PARAMS['formal_actor_only_control']}, "
+        f"anti_stall_disabled={USER_ENVIRONMENT_PARAMS['formal_rl_disable_anti_stall']}, "
+        f"steer_safety_clamp={USER_ENVIRONMENT_PARAMS['steer_safety_clamp']}, "
+        f"target_speed_mps={USER_EGO_TARGET_SPEED_KMH / 3.6:.2f}"
     )
     print(
         "ADAPTIVE_CONTROL="
@@ -789,7 +800,18 @@ def _environment_model_replay_action_source(contract):
 
 
 def _validate_environment_model_ready():
-    return _load_environment_model_metadata()
+    metadata = _load_environment_model_metadata()
+    try:
+        replay_samples = int(metadata.get("replay_samples", 0))
+    except (TypeError, ValueError):
+        replay_samples = 0
+    if replay_samples < int(USER_ENV_MODEL_MIN_REPLAY_SAMPLES):
+        print(
+            "WARNING: 环境模型 replay_buffer 有效序列偏少："
+            f"{replay_samples} < {USER_ENV_MODEL_MIN_REPLAY_SAMPLES}；"
+            "按用户要求仍使用现有 envmodel 直接启动 formal RL。"
+        )
+    return metadata
 
 
 def _apply_environment_model_runtime_contract(metadata):
@@ -855,7 +877,8 @@ def _validate_locked_formal_rl_environment():
 
     expected_controls = {
         "formal_pid_forbidden": True,
-        "formal_rl_disable_anti_stall": False,
+        "formal_actor_only_control": USER_FORMAL_ACTOR_ONLY_CONTROL,
+        "formal_rl_disable_anti_stall": USER_FORMAL_RL_DISABLE_ANTI_STALL,
         "steer_safety_clamp": USER_FORMAL_STEER_SAFETY_CLAMP,
         "adaptive_control_enabled": USER_ADAPTIVE_CONTROL_ENABLED,
         "formal_max_steer": USER_FORMAL_MAX_STEER,
