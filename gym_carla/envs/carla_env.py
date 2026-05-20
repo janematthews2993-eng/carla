@@ -51,17 +51,17 @@ class CarlaEnv(gym.Env):
     """
     REWARD_WAYPOINT_UPDATE = 0.5
     REWARD_STEP = -0.02
-    REWARD_STALL_PENALTY = -0.25
+    REWARD_STALL_PENALTY = -0.35
     REWARD_ALIVE = 0.02
-    REWARD_SPEED_FLOOR = 0.05
-    REWARD_LOW_SPEED_PENALTY = -0.15
+    REWARD_SPEED_FLOOR = 0.12
+    REWARD_LOW_SPEED_PENALTY = -0.35
     REWARD_LATERAL_PENALTY = 0.80
     REWARD_YAW_PENALTY = 0.35
     REWARD_STEER_PENALTY = 0.04
     REWARD_STEER_DELTA_PENALTY = 0.03
-    REWARD_ROUTE_PROGRESS = 1.50
-    REWARD_TARGET_SPEED = 0.50
-    REWARD_TARGET_SPEED_PENALTY = 0.40
+    REWARD_ROUTE_PROGRESS = 1.70
+    REWARD_TARGET_SPEED = 0.90
+    REWARD_TARGET_SPEED_PENALTY = 0.55
     REWARD_TERMINAL_SUCCESS = 50.0
     REWARD_TERMINAL_COLLISION = -80.0
     REWARD_TERMINAL_OFFROAD = -60.0
@@ -139,6 +139,11 @@ class CarlaEnv(gym.Env):
         self.tm_disable_auto_lane_change = params.get('tm_disable_auto_lane_change', True)
         self.tm_random_seed = int(params.get('tm_random_seed', 0))
         self.tm_randomize_seed_per_reset = bool(params.get('tm_randomize_seed_per_reset', False))
+        self.npc_spawn_mode = str(params.get('npc_spawn_mode', 'base1')).lower()
+        self.npc_base1_spawn_radius_m = max(
+            1.0,
+            float(params.get('npc_base1_spawn_radius_m', 100.0)),
+        )
         self.control_smoothing_alpha = params.get('control_smoothing_alpha', 0.45)
         self.max_accel_delta = params.get('max_accel_delta', 0.9)
         self.max_steer_delta = params.get('max_steer_delta', 0.12)
@@ -626,80 +631,14 @@ class CarlaEnv(gym.Env):
                 self.number_of_vehicles = self._effective_npc_vehicle_count()
                 requested_npc_vehicles = max(0, int(self.number_of_vehicles))
                 self.requested_npc_vehicles = requested_npc_vehicles
-                (
-                    roundabout_vehicle_spawn_candidates,
-                    roundabout_spawn_center,
-                ) = self._build_roundabout_vehicle_spawn_candidates()
-                route_vehicle_spawn_candidates = (
-                    self._build_route_vehicle_spawn_candidates()
-                )
-                route_candidate_locations = [
-                    spawn_point.location
-                    for spawn_point in route_vehicle_spawn_candidates
-                ]
-                supplemental_map_spawn_candidates = []
-                for spawn_point in self.vehicle_spawn_points:
-                    distance_from_ego_start = spawn_point.location.distance(
-                        self.start_transform.location)
-                    if distance_from_ego_start < self.npc_spawn_exclusion_radius:
-                        continue
-                    is_roundabout_supplement = (
-                        self._is_roundabout_supplemental_location(
-                            spawn_point.location,
-                            roundabout_spawn_center)
-                    )
-                    is_near_route = self._is_near_any_location(
-                        spawn_point.location,
-                        route_candidate_locations,
-                        self.NPC_MAP_ROUTE_RADIUS_M)
-                    if (
-                            is_roundabout_supplement
-                            and (distance_from_ego_start < 100 or is_near_route)):
-                        supplemental_map_spawn_candidates.append(spawn_point)
-
-                random.shuffle(route_vehicle_spawn_candidates)
-                random.shuffle(supplemental_map_spawn_candidates)
-                roundabout_vehicle_spawn_candidates = self._dedupe_spawn_candidates(
-                    roundabout_vehicle_spawn_candidates)
-                roundabout_vehicle_spawn_candidates = (
-                    self._spread_spawn_candidates_by_angle(
-                        roundabout_vehicle_spawn_candidates,
-                        roundabout_spawn_center)
-                )
-                supplemental_vehicle_spawn_candidates = self._dedupe_spawn_candidates(
-                    [
-                        spawn_point
-                        for spawn_point in route_vehicle_spawn_candidates
-                        if self._is_roundabout_supplemental_location(
-                            spawn_point.location,
-                            roundabout_spawn_center)
-                    ]
-                    + supplemental_map_spawn_candidates)
-                supplemental_vehicle_spawn_candidates = (
-                    self._remove_existing_spawn_candidates(
-                        supplemental_vehicle_spawn_candidates,
-                        roundabout_vehicle_spawn_candidates)
-                )
-                supplemental_vehicle_spawn_candidates = self._spread_spawn_candidates_by_angle(
-                    supplemental_vehicle_spawn_candidates,
-                    roundabout_spawn_center)
-                vehicle_spawn_candidates = (
-                    roundabout_vehicle_spawn_candidates
-                    + supplemental_vehicle_spawn_candidates
-                )
+                vehicle_spawn_candidates = self._base1_vehicle_spawn_candidates()
                 spawned_npc_vehicles = 0
-                spawned_sector_counts = [0] * self.NPC_ROUNDABOUT_ANGLE_BINS
                 for spawn_point in vehicle_spawn_candidates:
                     if spawned_npc_vehicles >= requested_npc_vehicles:
                         break
                     if self._try_spawn_random_vehicle_at(
                             spawn_point, number_of_wheels=[4]):
                         spawned_npc_vehicles += 1
-                        if roundabout_spawn_center is not None:
-                            sector = self._angle_bucket(
-                                spawn_point.location,
-                                roundabout_spawn_center)
-                            spawned_sector_counts[sector] += 1
                 if spawned_npc_vehicles < requested_npc_vehicles:
                     print(
                         "NPC vehicle spawn warning: requested={}, spawned={}, "
@@ -710,14 +649,11 @@ class CarlaEnv(gym.Env):
                         ))
                 print(
                     "NPC vehicles spawned: requested={}, spawned={}, "
-                    "roundabout_candidates={}, route_candidates={}, "
-                    "map_candidates={}, sector_counts={}.".format(
+                    "base1_candidates={}, spawn_radius_m={}.".format(
                         requested_npc_vehicles,
                         spawned_npc_vehicles,
-                        len(roundabout_vehicle_spawn_candidates),
-                        len(route_vehicle_spawn_candidates),
-                        len(supplemental_map_spawn_candidates),
-                        spawned_sector_counts,
+                        len(vehicle_spawn_candidates),
+                        float(self.npc_base1_spawn_radius_m),
                     ))
                 self.spawned_npc_vehicles = spawned_npc_vehicles
                 minimum_spawned = min(
@@ -1067,6 +1003,23 @@ class CarlaEnv(gym.Env):
         dx = location.x - center.x
         dy = location.y - center.y
         return math.sqrt(dx * dx + dy * dy)
+
+    def _base1_vehicle_spawn_candidates(self):
+        # base1规则：优先使用ego起点100m内生成点，不够再用全图随机点补足。
+        spawn_points = list(self.vehicle_spawn_points)
+        random.shuffle(spawn_points)
+        ego_location = self.start_transform.location
+        near_start = []
+        far_points = []
+        for spawn_point in spawn_points:
+            distance = spawn_point.location.distance(ego_location)
+            if distance < 2.0:
+                continue
+            if distance < self.npc_base1_spawn_radius_m:
+                near_start.append(spawn_point)
+            else:
+                far_points.append(spawn_point)
+        return self._dedupe_spawn_candidates(near_start + far_points)
 
     def _angle_bucket(self, location, center):
         angle = math.atan2(location.y - center.y, location.x - center.x)
@@ -2057,7 +2010,7 @@ class CarlaEnv(gym.Env):
         actual_npc = max(0, len(getattr(self, "vehicle_list", []) or []) - 1)
         if self.spawned_npc_vehicles > 0:
             actual_npc = self.spawned_npc_vehicles
-        safety_distance = 6.0 + min(10.0, actual_npc * 0.08) + min(6.0, speed_mps * 0.55)
+        safety_distance = 4.0 + min(4.0, actual_npc * 0.03) + min(3.0, speed_mps * 0.35)
         front_pressure = 0.0
         if math.isfinite(front_distance):
             front_pressure = float(np.clip((safety_distance * 1.5 - front_distance) / max(safety_distance, 1.0), 0.0, 1.0))
@@ -2097,41 +2050,36 @@ class CarlaEnv(gym.Env):
                 1.0,
             )
         )
-        target_speed = base_target_speed * (
-            1.0
-            - 0.38 * curvature
-            - 0.24 * severity_factor
-            - 0.30 * traffic_pressure
-            - 0.08 * min(npc_density, 1.5)
-        )
-        if (
-            npc_density < 0.20
-            and traffic_pressure < 0.10
-            and curvature < 0.15
-            and not route_error_active
-        ):
-            target_speed += 0.4
         front_distance = traffic["front_vehicle_distance"]
         safety_distance = traffic["safety_distance"]
+        front_blocked = bool(traffic["front_vehicle_blocked"])
+        minimum_free_target = max(
+            float(self.min_ego_speed),
+            float(self.target_speed_mps) * 0.95,
+        )
+        target_speed = base_target_speed
         if math.isfinite(front_distance):
             if front_distance < safety_distance:
-                target_speed = min(target_speed, max(0.0, (front_distance - 3.0) * 0.55))
-            elif front_distance < safety_distance * 1.5:
-                target_speed *= max(0.55, front_distance / max(safety_distance * 1.5, 1.0))
-        if traffic["front_vehicle_blocked"]:
+                target_speed = min(
+                    target_speed,
+                    max(0.0, (front_distance - 2.5) * 0.75),
+                )
+            elif front_distance < safety_distance + 5.0:
+                target_speed = min(
+                    target_speed,
+                    max(minimum_free_target, base_target_speed * 0.96),
+                )
+        if front_blocked:
             minimum_target = 0.0
         else:
-            minimum_target = min(
-                base_target_speed,
-                max(float(self.min_ego_speed), float(self.target_speed_mps) * 0.90),
-            )
+            minimum_target = min(base_target_speed, minimum_free_target)
         target_speed = float(
             np.clip(target_speed, minimum_target, min(speed_limit, base_target_speed * 1.08))
         )
-        if route_error_active and not traffic["front_vehicle_blocked"]:
+        if route_error_active and not front_blocked:
             route_error_cap = max(
                 minimum_target,
-                base_target_speed * (0.92 - 0.10 * severity_factor),
+                base_target_speed * (0.98 - 0.04 * severity_factor),
             )
             target_speed = min(
                 target_speed,
@@ -2145,10 +2093,14 @@ class CarlaEnv(gym.Env):
             speed_factor *= 0.90
         steer_limit = float(np.clip(steer_limit * speed_factor, min(0.08, actor_limit), actor_limit))
         correction_gain = float(np.clip(0.72 + 0.45 * curvature + 0.20 * severity_factor, 0.65, 1.25))
-        throttle_cap = 0.68 - 0.18 * curvature - 0.20 * traffic_pressure - 0.14 * min(npc_density, 1.2) - 0.14 * severity_factor
-        if npc_density < 0.20 and traffic_pressure < 0.20:
-            throttle_cap += 0.08
-        throttle_cap = float(np.clip(throttle_cap, 0.08, 0.72))
+        throttle_cap = 0.82 - 0.10 * curvature - 0.08 * severity_factor
+        if front_blocked:
+            throttle_cap = float(np.clip(min(throttle_cap, 0.18), 0.0, 0.18))
+        elif math.isfinite(front_distance) and front_distance < safety_distance + 5.0:
+            throttle_cap = min(throttle_cap, 0.55)
+            throttle_cap = float(np.clip(throttle_cap, 0.35, 0.55))
+        else:
+            throttle_cap = float(np.clip(throttle_cap, 0.55, 0.88))
 
         self._last_adaptive_target_speed = target_speed
         self._last_nearby_npc_count = int(traffic["nearby_npc_count"])
@@ -2166,7 +2118,7 @@ class CarlaEnv(gym.Env):
             "route_curvature": curvature,
             "nearby_npc_count": int(traffic["nearby_npc_count"]),
             "front_vehicle_distance": front_distance,
-            "front_vehicle_blocked": bool(traffic["front_vehicle_blocked"]),
+            "front_vehicle_blocked": bool(front_blocked),
             "traffic_pressure": traffic_pressure,
             "safety_distance": safety_distance,
             "route_error_active": bool(route_error_active),
@@ -2322,8 +2274,8 @@ class CarlaEnv(gym.Env):
         if route_error_active and formal_mode and self.adaptive_control_enabled:
             severity = float(np.clip(max(route_error_severity, 1.0), 1.0, 3.0))
             throttle_cap = max(
-                0.08,
-                self.min_moving_throttle * max(0.25, 0.70 - 0.15 * severity),
+                0.35,
+                self.min_moving_throttle * max(0.65, 0.92 - 0.08 * severity),
             )
             throttle_cap = min(
                 throttle_cap,
@@ -2333,11 +2285,11 @@ class CarlaEnv(gym.Env):
                 float(adaptive_context["adaptive_target_speed"]),
                 self.anti_stall_speed,
             )
-            if speed > max(speed_for_brake * 1.05, speed_for_brake + 0.6):
+            if speed > max(speed_for_brake * 1.10, speed_for_brake + 1.0):
                 target_control[0] = 0.0
                 target_control[1] = max(
                     target_control[1],
-                    min(self.max_brake, 0.04 + 0.03 * severity),
+                    min(self.max_brake, 0.03 + 0.02 * severity),
                 )
             else:
                 target_control[0] = min(target_control[0], throttle_cap)
@@ -2358,7 +2310,7 @@ class CarlaEnv(gym.Env):
                         min(self.max_brake, brake_request),
                     )
                 self.steer_safety_speed_limited = front_blocked
-            elif speed < target_speed * 0.60 and not emergency_blocked:
+            elif speed < target_speed * 0.92 and not emergency_blocked:
                 target_control[0] = max(
                     target_control[0],
                     min(throttle_cap, self.min_moving_throttle),
@@ -3165,11 +3117,13 @@ class CarlaEnv(gym.Env):
         max_allowed_speed = max(target_speed, float(self.max_allowed_speed_mps))
         speed_band = max(0.8, float(self.speed_reward_band_mps))
         speed_alignment = max(0.0, 1.0 - abs(speed_mps - target_speed) / speed_band)
+        cruise_margin = 2.0 / 3.6
+        cruise_bonus = 1.0 if abs(speed_mps - target_speed) <= cruise_margin else 0.0
         overspeed_ratio = max(0.0, speed_mps - max_allowed_speed) / max(
             0.1,
             max_allowed_speed - target_speed,
         )
-        underspeed_ratio = max(0.0, target_speed * 0.75 - speed_mps) / target_speed
+        underspeed_ratio = max(0.0, target_speed * 0.90 - speed_mps) / target_speed
         steer = float(np.clip(self.applied_control[2], -1.0, 1.0))
         try:
             steer_delta = abs(float(self.current_action[1]) - float(self.last_action[1]))
@@ -3181,7 +3135,7 @@ class CarlaEnv(gym.Env):
             + self.REWARD_STEP
             + self.REWARD_ALIVE
             + self.REWARD_ROUTE_PROGRESS * route_progress_delta
-            + self.REWARD_TARGET_SPEED * speed_alignment
+            + self.REWARD_TARGET_SPEED * (0.65 * speed_alignment + 0.35 * cruise_bonus)
             + self.REWARD_SPEED_FLOOR * min(speed_mps, target_speed) / target_speed
             - self.REWARD_LATERAL_PENALTY * (lateral_ratio ** 2)
             - self.REWARD_YAW_PENALTY * yaw_abs
@@ -3193,7 +3147,7 @@ class CarlaEnv(gym.Env):
 
         if (
             route_progress_delta < 0.02
-            and speed_mps < max(0.4, target_speed * 0.70)
+            and speed_mps < max(0.4, target_speed * 0.90)
             and not self.formal_emergency_blocked
         ):
             r += self.REWARD_LOW_SPEED_PENALTY
@@ -3229,7 +3183,11 @@ class CarlaEnv(gym.Env):
                     "target_speed_mps": float(self.target_speed_mps),
                     "target_speed_kmh": float(self.target_speed_mps) * 3.6,
                     "band_mps": float(self.speed_reward_band_mps),
-                    "formula": "max(0, 1 - abs(speed_mps - target_speed_mps) / band_mps)",
+                    "cruise_bonus_kmh": [
+                        float(self.target_speed_mps) * 3.6 - 2.0,
+                        float(self.target_speed_mps) * 3.6 + 2.0,
+                    ],
+                    "formula": "0.65 * triangular_alignment + 0.35 * bonus_inside_target_pm_2kmh",
                 },
                 "speed_floor": self.REWARD_SPEED_FLOOR,
                 "stall_penalty": self.REWARD_STALL_PENALTY,

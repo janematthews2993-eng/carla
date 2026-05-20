@@ -675,6 +675,7 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "carla_no_rendering_mode": bool(env_params["carla_no_rendering_mode"]),
                 "enable_display": bool(env_params["enable_display"]),
                 "show_opencv_display": bool(args.show_opencv_display),
+                "show_formal_reward_window": bool(args.show_formal_reward_window),
                 "allow_legacy_env_model_contract": bool(
                     env_params.get("allow_legacy_env_model_contract", False)
                 ),
@@ -869,6 +870,7 @@ def _run_scenario(args, scenario, device):
             train_steps_per_iter=config["train_steps_per_iter"],
             env_steps_per_train_step=config["env_steps_per_train_step"],
             show_opencv_display=args.show_opencv_display,
+            show_formal_reward_window=bool(args.show_formal_reward_window),
             resume_training=resume_training and not args.play,
             checkpoint_interval=args.checkpoint_interval,
             checkpoint_keep=args.checkpoint_keep,
@@ -1443,6 +1445,12 @@ def build_parser(default_overrides=None):
         action=argparse.BooleanOptionalAction,
         default=None,
         help="Enable the extra OpenCV Playback window",
+    )
+    parser.add_argument(
+        "--show-formal-reward-window",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Show the formal RL per-episode reward curve window",
     )
     parser.add_argument(
         "--carla-root",

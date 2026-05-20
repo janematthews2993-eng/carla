@@ -16,10 +16,16 @@ USER_NUM_STEPS = 300000
 USER_SHOW_CARLA_WINDOW = False
 
 # pygame 传感器窗口开关：True 打开 pygame 观测窗口；False 关闭 pygame 窗口。
-USER_SHOW_PYGAME_WINDOW = False
+USER_SHOW_PYGAME_WINDOW = True
 
 # 正式 RL 全程 NPC 车辆数量唯一入口；只改这里，命令行和环境模型配置不会覆盖它。
-USER_NPC_VEHICLES = 10
+USER_NPC_VEHICLES = 50
+
+# NPC 速度差百分比：负数表示比道路限速更快；-40 与 /home/li/桌面/base1 保持一致。
+USER_NPC_SPEED_DIFFERENCE_PERCENT = -40.0
+
+# formal RL 奖励曲线窗口：True 打开每回合总奖励实时曲线；False 关闭。
+USER_SHOW_FORMAL_REWARD_WINDOW = True
 
 # 正式 RL 训练启动按钮：只改下面这个数字。
 # 1 = restart_from_collection：重新开始整个正式 RL 训练。
@@ -44,7 +50,8 @@ USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
 # Ego 训练目标速度：目标 20 km/h，硬约束最高 25 km/h。
 USER_EGO_TARGET_SPEED_KMH = 20.0
-USER_COST_DESIRED_SPEED_MPS = 25.0 / 3.6
+USER_EGO_MAX_SPEED_KMH = 25.0
+USER_COST_DESIRED_SPEED_MPS = USER_EGO_MAX_SPEED_KMH / 3.6
 
 # 训练输出根目录：正式 RL 的全部日志、模型权重、快照和断点都会写入这里。
 USER_OUTPUT_ROOT = "/home/li/桌面/safe-e2e-driving-main/training_runs"
@@ -86,13 +93,13 @@ USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS = 12
 USER_FORMAL_CURRICULUM_ENABLED = True
 USER_FORMAL_CURRICULUM_WARMUP_STEPS = 30000
 USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER = 3.0
-USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = 0.72
-USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = 0.50
+USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = 0.85
+USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = 0.55
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
 USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = True
-USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 12
+USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 0
 USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 40
-USER_OFFROAD_TERMINAL_GRACE_STEPS = 12
+USER_OFFROAD_TERMINAL_GRACE_STEPS = 0
 USER_ROUTE_DEVIATION_GRACE_STEPS = 16
 USER_MAX_EPISODE_STEPS = 500
 
@@ -209,62 +216,32 @@ LOCKED_FORMAL_CLI_OPTIONS = {
     "--formal-max-steer-control-delta",
     "--max-steer-delta",
     "--max-steer-control-delta",
+    "--desired-speed",
+    "--cost-desired-speed-mps",
+    "--min-ego-speed",
+    "--anti-stall-speed",
+    "--min-moving-throttle",
+    "--anti-stall-throttle",
+    "--max-brake",
 }
 LOCKED_FORMAL_CLI_PREFIXES = ("--tm-", "--no-tm-")
-NPC_DISTRIBUTION_CONSTANTS = (
-    ("NPC_ROUNDABOUT_ANGLE_BINS", "USER_NPC_ROUNDABOUT_ANGLE_BINS"),
-    (
-        "NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M",
-        "USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M",
-    ),
-    ("NPC_ROUNDABOUT_INNER_RADIUS_M", "USER_NPC_ROUNDABOUT_INNER_RADIUS_M"),
-    ("NPC_ROUNDABOUT_OUTER_RADIUS_M", "USER_NPC_ROUNDABOUT_OUTER_RADIUS_M"),
-    (
-        "NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M",
-        "USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M",
-    ),
-    ("NPC_MAP_ROUTE_RADIUS_M", "USER_NPC_MAP_ROUTE_RADIUS_M"),
-)
 NPC_ENV_MODEL_PARAM_KEYS = (
-    "npc_spawn_exclusion_radius",
     "tm_randomize_seed_per_reset",
     "tm_distance",
     "tm_hybrid_physics",
     "tm_hybrid_radius",
     "tm_speed_difference",
     "tm_disable_auto_lane_change",
+    "npc_spawn_mode",
+    "npc_base1_spawn_radius_m",
 )
-USER_NPC_SPAWN_EXCLUSION_RADIUS = float(
-    env_model_config.USER_NPC_SPAWN_EXCLUSION_RADIUS
-)
-USER_NPC_RANDOMIZE_EACH_EPISODE = bool(env_model_config.USER_NPC_RANDOMIZE_EACH_EPISODE)
-USER_NPC_ROUNDABOUT_ANGLE_BINS = int(env_model_config.USER_NPC_ROUNDABOUT_ANGLE_BINS)
-USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = float(
-    env_model_config.USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M
-)
-USER_NPC_ROUNDABOUT_INNER_RADIUS_M = float(
-    env_model_config.USER_NPC_ROUNDABOUT_INNER_RADIUS_M
-)
-USER_NPC_ROUNDABOUT_OUTER_RADIUS_M = float(
-    env_model_config.USER_NPC_ROUNDABOUT_OUTER_RADIUS_M
-)
-USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = float(
-    env_model_config.USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M
-)
-USER_NPC_MAP_ROUTE_RADIUS_M = float(env_model_config.USER_NPC_MAP_ROUTE_RADIUS_M)
-USER_TM_DISTANCE = float(env_model_config.USER_ENVIRONMENT_PARAMS["tm_distance"])
-USER_TM_HYBRID_PHYSICS = bool(
-    env_model_config.USER_ENVIRONMENT_PARAMS["tm_hybrid_physics"]
-)
-USER_TM_HYBRID_RADIUS = float(
-    env_model_config.USER_ENVIRONMENT_PARAMS["tm_hybrid_radius"]
-)
-USER_TM_SPEED_DIFFERENCE = float(
-    env_model_config.USER_ENVIRONMENT_PARAMS["tm_speed_difference"]
-)
-USER_TM_DISABLE_AUTO_LANE_CHANGE = bool(
-    env_model_config.USER_ENVIRONMENT_PARAMS["tm_disable_auto_lane_change"]
-)
+USER_NPC_RANDOMIZE_EACH_EPISODE = False
+USER_NPC_BASE1_SPAWN_RADIUS_M = 100.0
+USER_TM_DISTANCE = 3.0
+USER_TM_HYBRID_PHYSICS = False
+USER_TM_HYBRID_RADIUS = 70.0
+USER_TM_SPEED_DIFFERENCE = float(USER_NPC_SPEED_DIFFERENCE_PERCENT)
+USER_TM_DISABLE_AUTO_LANE_CHANGE = True
 USER_ADAPTIVE_CONTROL_ENABLED = True
 USER_FORMAL_NPC_WARMUP_VEHICLES = USER_NPC_VEHICLES
 FORMAL_NPC_CURRICULUM_ENABLED = False
@@ -364,43 +341,22 @@ def _npc_density_ratio():
 
 
 def _adaptive_formal_control_params():
-    density = _npc_density_ratio()
-    low_density = max(0.0, (0.35 - density) / 0.35)
-    high_density = max(0.0, (density - 0.65) / 0.85)
+    target_speed_mps = USER_EGO_TARGET_SPEED_KMH / 3.6
     return {
         "min_ego_speed": float(
-            max(3.5, USER_FORMAL_MIN_EGO_SPEED + 1.0 * low_density - 1.2 * high_density)
+            max(USER_FORMAL_MIN_EGO_SPEED, target_speed_mps * 0.90)
         ),
         "anti_stall_speed": float(
-            max(1.2, USER_FORMAL_ANTI_STALL_SPEED - 0.4 * high_density)
+            max(1.2, USER_FORMAL_ANTI_STALL_SPEED)
         ),
         "min_moving_throttle": float(
-            min(
-                0.55,
-                max(
-                    0.25,
-                    USER_FORMAL_MIN_MOVING_THROTTLE
-                    + 0.06 * low_density
-                    - 0.10 * high_density,
-                ),
-            )
+            min(0.70, max(0.50, USER_FORMAL_MIN_MOVING_THROTTLE))
         ),
         "anti_stall_throttle": float(
-            min(
-                0.78,
-                max(
-                    0.42,
-                    USER_FORMAL_ANTI_STALL_THROTTLE
-                    + 0.04 * low_density
-                    - 0.18 * high_density,
-                ),
-            )
+            min(0.82, max(0.55, USER_FORMAL_ANTI_STALL_THROTTLE))
         ),
         "max_brake": float(
-            min(
-                0.35,
-                max(USER_FORMAL_MAX_BRAKE, USER_FORMAL_MAX_BRAKE + 0.06 * high_density),
-            )
+            min(0.35, max(0.25, USER_FORMAL_MAX_BRAKE))
         ),
     }
 
@@ -411,7 +367,9 @@ def _make_user_environment_params():
     npc_vehicles = _validated_user_npc_vehicles()
     params["number_of_vehicles"] = npc_vehicles
     params["minimum_spawned_npc_vehicles"] = 1 if npc_vehicles > 0 else 0
-    params["npc_spawn_exclusion_radius"] = USER_NPC_SPAWN_EXCLUSION_RADIUS
+    params["npc_spawn_mode"] = "base1"
+    params["npc_base1_spawn_radius_m"] = USER_NPC_BASE1_SPAWN_RADIUS_M
+    params["npc_spawn_exclusion_radius"] = 0.0
     params["tm_randomize_seed_per_reset"] = USER_NPC_RANDOMIZE_EACH_EPISODE
     params["tm_distance"] = USER_TM_DISTANCE
     params["tm_hybrid_physics"] = USER_TM_HYBRID_PHYSICS
@@ -424,6 +382,7 @@ def _make_user_environment_params():
     params["target_speed_mps"] = USER_EGO_TARGET_SPEED_KMH / 3.6
     params["max_allowed_speed_mps"] = USER_COST_DESIRED_SPEED_MPS
     params["cost_desired_speed_mps"] = USER_COST_DESIRED_SPEED_MPS
+    params["speed_reward_band_mps"] = 4.0 / 3.6
     params["formal_rl_disable_anti_stall"] = False
     params["formal_pid_forbidden"] = True
     params["anti_stall_pid_free"] = True
@@ -583,6 +542,11 @@ def _print_formal_rl_startup_banner(cli_defaults):
     print(f"NPC_VEHICLES={_validated_user_npc_vehicles()}")
     print(f"NPC_DENSITY_RATIO={_npc_density_ratio():.3f}")
     print(
+        "EGO_SPEED="
+        f"target={USER_EGO_TARGET_SPEED_KMH:.1f}km/h "
+        f"max={USER_EGO_MAX_SPEED_KMH:.1f}km/h"
+    )
+    print(
         "TM_CONFIG="
         f"distance={USER_ENVIRONMENT_PARAMS['tm_distance']}, "
         f"speed_difference={USER_ENVIRONMENT_PARAMS['tm_speed_difference']}, "
@@ -610,6 +574,7 @@ def _print_formal_rl_startup_banner(cli_defaults):
     print(f"ENV_MODEL_DIR={USER_ENV_MODEL_DIR}")
     print("FORMAL_RL_MODE=load_existing_envmodel_no_collection")
     print(f"TRAINING_START_MODE={cli_defaults['training_start_mode']}")
+    print(f"FORMAL_REWARD_WINDOW={USER_SHOW_FORMAL_REWARD_WINDOW}")
     print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")
     print(f"EXPECTED_FORMAL_RL_PROGRESS_TOTAL={USER_NUM_STEPS // USER_ACTION_REPEAT}")
     print("=" * 72)
@@ -654,6 +619,7 @@ def _make_user_cli_defaults():
             "target_speed_mps": USER_EGO_TARGET_SPEED_KMH / 3.6,
             "max_allowed_speed_mps": USER_COST_DESIRED_SPEED_MPS,
             "cost_desired_speed_mps": USER_COST_DESIRED_SPEED_MPS,
+            "speed_reward_band_mps": 4.0 / 3.6,
             "formal_max_steer": USER_FORMAL_MAX_STEER,
             "formal_max_steer_control_delta": USER_FORMAL_MAX_STEER_CONTROL_DELTA,
             "brake_deadband": USER_FORMAL_BRAKE_DEADBAND,
@@ -701,9 +667,7 @@ def _make_user_cli_defaults():
             "tm_hybrid_physics": USER_ENVIRONMENT_PARAMS["tm_hybrid_physics"],
             "tm_hybrid_radius": USER_ENVIRONMENT_PARAMS["tm_hybrid_radius"],
             "tm_speed_difference": USER_ENVIRONMENT_PARAMS["tm_speed_difference"],
-            "npc_spawn_exclusion_radius": USER_ENVIRONMENT_PARAMS[
-                "npc_spawn_exclusion_radius"
-            ],
+            "npc_spawn_exclusion_radius": 0.0,
             "carla_root": USER_CARLA_ROOT,
             "auto_start_carla": True,
             "keep_carla_alive": False,
@@ -711,6 +675,7 @@ def _make_user_cli_defaults():
             "carla_quality_level": None,
             "carla_sound": False,
             "console_progress_only": USER_FORMAL_RL_CONSOLE_PROGRESS_ONLY,
+            "show_formal_reward_window": USER_SHOW_FORMAL_REWARD_WINDOW,
             "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
         }
     )
@@ -719,21 +684,13 @@ def _make_user_cli_defaults():
     defaults["show_all_visualization_pages"] = False
     defaults["enable_display"] = USER_SHOW_PYGAME_WINDOW
     defaults["show_opencv_display"] = False
+    defaults["show_formal_reward_window"] = USER_SHOW_FORMAL_REWARD_WINDOW
     return defaults
 
 
 def _configure_roundabout_npc_distribution():
-    # 正式 RL 的 NPC 分布规则从本文件顶部配置生效。
-    CarlaEnv.NPC_ROUNDABOUT_ANGLE_BINS = USER_NPC_ROUNDABOUT_ANGLE_BINS
-    CarlaEnv.NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = (
-        USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M
-    )
-    CarlaEnv.NPC_ROUNDABOUT_INNER_RADIUS_M = USER_NPC_ROUNDABOUT_INNER_RADIUS_M
-    CarlaEnv.NPC_ROUNDABOUT_OUTER_RADIUS_M = USER_NPC_ROUNDABOUT_OUTER_RADIUS_M
-    CarlaEnv.NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = (
-        USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M
-    )
-    CarlaEnv.NPC_MAP_ROUTE_RADIUS_M = USER_NPC_MAP_ROUTE_RADIUS_M
+    # NPC 生成规则固定为 base1 兼容模式；数量只由 USER_NPC_VEHICLES 控制。
+    return None
 
 
 USER_ALGORITHM_CONFIG = _make_user_algorithm_config()
@@ -850,12 +807,6 @@ def _validate_locked_formal_rl_environment():
             mismatches.append(
                 f"{key}: formal={formal_value!r} env_model={env_model_value!r}"
             )
-
-    for carla_attr, config_attr in NPC_DISTRIBUTION_CONSTANTS:
-        left = getattr(CarlaEnv, carla_attr)
-        right = globals()[config_attr]
-        if not _same_config_value(left, right):
-            mismatches.append(f"{carla_attr}: formal={left!r} USER_CONFIG={right!r}")
 
     expected_controls = {
         "formal_pid_forbidden": True,

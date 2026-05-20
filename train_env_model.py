@@ -15,34 +15,35 @@ USER_SHOW_CARLA_WINDOW = False
 # 是否打开pygame传感器窗口：True显示训练观测窗口；False关闭额外pygame窗口。
 USER_SHOW_PYGAME_WINDOW = False
 
-USER_NPC_VEHICLES = 50  # NPC车辆数量：论文默认环岛周围车辆数量。
-# NPC生成排除半径：只保护ego出生点近距离区域，避免大半径把环岛一整块区域排除掉。
-USER_NPC_SPAWN_EXCLUSION_RADIUS = 8.0
-# NPC每回合随机化：让Traffic Manager每回合使用不同随机种子，NPC路径和起始位置更分散。
-USER_NPC_RANDOMIZE_EACH_EPISODE = True
-# 环岛NPC角度分区数：数值越大，NPC越倾向覆盖完整环岛各个方向。
-USER_NPC_ROUNDABOUT_ANGLE_BINS = 32
-# 环岛密集生成间距：放大间距可减少局部扎堆，让100辆车沿整个环岛展开。
-USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = 4.5
-# 环岛候选点半径：扩大内外圈候选区域，使NPC覆盖环岛内圈、外圈、入口和出口附近。
-USER_NPC_ROUNDABOUT_INNER_RADIUS_M = 12.0
-USER_NPC_ROUNDABOUT_OUTER_RADIUS_M = 72.0
-USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = 84.0
-# 路线附近补充候选半径：补足环岛入口、出口、并线区域，避免只占据环岛一侧。
-USER_NPC_MAP_ROUTE_RADIUS_M = 42.0
+# NPC车辆数量唯一入口：只改这里；命令行不会覆盖本文件的NPC数量。
+USER_NPC_VEHICLES = 50
 
 from train_safe import (
     ROUNDABOUT_DESTINATION as TRAIN_SAFE_ROUNDABOUT_DESTINATION,
     ROUNDABOUT_START as TRAIN_SAFE_ROUNDABOUT_START,
     params as TRAIN_SAFE_ENVIRONMENT_PARAMS,
 )
-from gym_carla.envs.carla_env import CarlaEnv
 from train_safe_common import cli
 
 # 文件用途：训练环岛环境模型，只执行环境采集和latent环境模型预训练。
 # 用户配置入口：只需要修改下方 USER_* 常量和字典；命令行参数仍可覆盖同名默认值。
 # 固定约束：CARLA=/home/li/桌面/CARLA_0.9.16，训练环境=/home/li/桌面/safe_e2e_env，GPU固定为0。
 # 输出产物：USER_ENV_MODEL_DIR 下保存 latent.pth、replay_buffer.pt、metadata.json。
+
+_BASE1_NPC_SPAWN_MODE = "base1"
+_BASE1_NPC_SPAWN_RADIUS_M = 100.0
+_BASE1_NPC_SPAWN_EXCLUSION_RADIUS = 0.0
+_BASE1_NPC_RANDOMIZE_EACH_EPISODE = False
+_BASE1_TM_DISTANCE = 3.0
+_BASE1_TM_HYBRID_PHYSICS = False
+_BASE1_TM_HYBRID_RADIUS = 70.0
+_BASE1_TM_SPEED_DIFFERENCE = -40.0
+_BASE1_TM_DISABLE_AUTO_LANE_CHANGE = True
+LOCKED_ENV_MODEL_CLI_OPTIONS = {
+    "--num-vehicles",
+    "--npc-spawn-exclusion-radius",
+}
+LOCKED_ENV_MODEL_CLI_PREFIXES = ("--tm-", "--no-tm-")
 
 # ========================= 本文件可直接修改的环境模型训练配置 =========================
 # 环境模型产物目录：第一阶段训练完成后写入这里。
@@ -70,32 +71,45 @@ def _clone_config_value(value):
 
 
 def _make_user_environment_params():
-    # 严格复用train_safe.py；NPC数量只由顶部USER_NPC_VEHICLES通过CLI默认值覆盖。
+    # 严格复用train_safe.py底座；NPC数量只由顶部USER_NPC_VEHICLES控制。
     environment_params = {
         key: _clone_config_value(value)
         for key, value in TRAIN_SAFE_ENVIRONMENT_PARAMS.items()
     }
-    # 让NPC主要覆盖环岛内外圈各个角度区域，而不是被ego起点大半径排除到局部区域。
     environment_params["number_of_vehicles"] = USER_NPC_VEHICLES
-    environment_params["npc_spawn_exclusion_radius"] = USER_NPC_SPAWN_EXCLUSION_RADIUS
-    environment_params["tm_randomize_seed_per_reset"] = USER_NPC_RANDOMIZE_EACH_EPISODE
+    environment_params["minimum_spawned_npc_vehicles"] = 1 if USER_NPC_VEHICLES > 0 else 0
+    environment_params["npc_spawn_mode"] = _BASE1_NPC_SPAWN_MODE
+    environment_params["npc_base1_spawn_radius_m"] = _BASE1_NPC_SPAWN_RADIUS_M
+    environment_params["npc_spawn_exclusion_radius"] = _BASE1_NPC_SPAWN_EXCLUSION_RADIUS
+    environment_params["tm_randomize_seed_per_reset"] = _BASE1_NPC_RANDOMIZE_EACH_EPISODE
+    environment_params["tm_distance"] = _BASE1_TM_DISTANCE
+    environment_params["tm_hybrid_physics"] = _BASE1_TM_HYBRID_PHYSICS
+    environment_params["tm_hybrid_radius"] = _BASE1_TM_HYBRID_RADIUS
+    environment_params["tm_speed_difference"] = _BASE1_TM_SPEED_DIFFERENCE
+    environment_params["tm_disable_auto_lane_change"] = _BASE1_TM_DISABLE_AUTO_LANE_CHANGE
     # pygame窗口显示仍由本文件顶部用户开关控制，不改变NPC相关配置。
     environment_params["enable_display"] = USER_SHOW_PYGAME_WINDOW
     return environment_params
 
 
 def _configure_roundabout_npc_distribution():
-    # 入口级覆盖环岛NPC候选点规则：生成点更多、更宽、更均匀，每回合随机挑选不同位置。
-    CarlaEnv.NPC_ROUNDABOUT_ANGLE_BINS = USER_NPC_ROUNDABOUT_ANGLE_BINS
-    CarlaEnv.NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = (
-        USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M
-    )
-    CarlaEnv.NPC_ROUNDABOUT_INNER_RADIUS_M = USER_NPC_ROUNDABOUT_INNER_RADIUS_M
-    CarlaEnv.NPC_ROUNDABOUT_OUTER_RADIUS_M = USER_NPC_ROUNDABOUT_OUTER_RADIUS_M
-    CarlaEnv.NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = (
-        USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M
-    )
-    CarlaEnv.NPC_MAP_ROUTE_RADIUS_M = USER_NPC_MAP_ROUTE_RADIUS_M
+    # NPC生成固定为 /home/li/桌面/base1 兼容规则；这里不再覆盖环岛分布参数。
+    return None
+
+
+def _reject_env_model_locked_overrides(argv):
+    import sys
+
+    cli_args = sys.argv[1:] if argv is None else list(argv)
+    for arg in cli_args:
+        option = arg.split("=", 1)[0]
+        if option in LOCKED_ENV_MODEL_CLI_OPTIONS or option.startswith(
+            LOCKED_ENV_MODEL_CLI_PREFIXES
+        ):
+            raise RuntimeError(
+                "train_env_model.py 的 NPC 数量和 base1 交通参数只能从文件顶部/固定配置生效，"
+                f"请删除命令行覆盖：{option}"
+            )
 
 
 # 算法参数：控制SLAC latent模型、SAC、安全critic、buffer和训练步数。
@@ -171,6 +185,7 @@ USER_CLI_DEFAULTS = {
     "run_name": "active",
     "training_start_mode": "restart_from_collection",
     "resume_training": None,
+    "lock_npc_vehicles_to_user_config": True,
     "checkpoint_interval": 0,
     "checkpoint_keep": 5,
     # TensorBoard导出。
@@ -278,6 +293,7 @@ USER_SCENARIO_OVERRIDES = {"roundabout": USER_ROUNDABOUT_ROUTE}
 
 def main(argv=None):
     # 执行入口：把本文件的全部USER_*配置交给公共训练逻辑。
+    _reject_env_model_locked_overrides(argv)
     _configure_roundabout_npc_distribution()
     cli(
         argv=argv,
