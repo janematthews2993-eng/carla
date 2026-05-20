@@ -3,7 +3,7 @@
 
 本文件只保存两个入口脚本共用的环境契约参数。
 采集步数、训练步数、窗口按钮等运行配置分别写在 train_env_model.py 和 train_ego_rl.py 顶端。
-正式 RL 必须锁定到现有 envmodel 的训练契约：20 m/s、budget=75、95 NPC。
+正式 RL 必须锁定到现有 envmodel 的训练契约，参数不一致会直接报错。
 """
 
 import json
@@ -42,7 +42,7 @@ USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
 
 # 交通流参数：必须和现有 envmodel 源训练上下文一致。
 # NPC 目标车辆数：不包含 ego 车，影响环境交通密度。
-USER_NPC_VEHICLES = 30
+USER_NPC_VEHICLES = 95
 
 # NPC 最少成功生成数：低于该数时 reset 失败并重试。
 USER_MINIMUM_SPAWNED_NPC_VEHICLES = 1
@@ -85,9 +85,6 @@ USER_EGO_MAX_ALLOWED_SPEED_MPS = 20.0
 
 # cost 速度目标：计算低速/速度偏差 cost 使用的目标速度，单位 m/s。
 USER_COST_DESIRED_SPEED_MPS = 20.0
-
-# 速度奖励容忍带：单位 m/s；越大表示接近目标速度的奖励区间越宽。
-USER_SPEED_REWARD_BAND_MPS = 1.1111111111111112
 
 # 环岛路线：必须和 envmodel 源 reward_cost_contract.json 一致。
 USER_ROUNDABOUT_ROUTE = {
@@ -325,7 +322,6 @@ def _base_environment_params(runtime_config):
             "target_speed_mps": USER_EGO_TARGET_SPEED_MPS,
             "max_allowed_speed_mps": USER_EGO_MAX_ALLOWED_SPEED_MPS,
             "cost_desired_speed_mps": USER_COST_DESIRED_SPEED_MPS,
-            "speed_reward_band_mps": USER_SPEED_REWARD_BAND_MPS,
             "control_smoothing_alpha": USER_CONTROL_SMOOTHING_ALPHA,
             "max_accel_delta": USER_MAX_ACCEL_DELTA,
             "max_steer_delta": USER_MAX_STEER_DELTA,
@@ -917,7 +913,12 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "tm_hybrid_radius",
         "tm_speed_difference",
         "tm_disable_auto_lane_change",
+        "tm_random_seed",
+        "tm_randomize_seed_per_reset",
         "npc_spawn_exclusion_radius",
+        "minimum_spawned_npc_vehicles",
+        "npc_spawn_mode",
+        "npc_base1_spawn_radius_m",
         "route_guided_collection",
         "route_guided_lookahead",
         "route_guided_target_distance",
@@ -939,6 +940,19 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "formal_max_steer_control_delta",
         "brake_deadband",
         "max_brake",
+        "stuck_speed_threshold",
+        "stuck_progress_epsilon",
+        "emergency_blocked_stuck_grace_steps",
+        "steer_safety_lateral_threshold",
+        "steer_safety_yaw_threshold",
+        "formal_curriculum_initial_grace_multiplier",
+        "formal_npc_warmup_vehicles",
+        "formal_npc_curriculum_warmup_steps",
+        "formal_curriculum_initial_throttle_cap",
+        "formal_steer_saturation_throttle_cap",
+        "offroad_terminal_grace_steps",
+        "route_deviation_grace_steps",
+        "adaptive_reference_npc_vehicles",
         "physics_ticks_per_step",
         "sensor_wait_timeout",
         "carla_no_rendering_mode",

@@ -528,6 +528,13 @@ def _make_training_context(args, env_params, config, scenario, log_dir):
                 "npc_spawn_exclusion_radius": float(
                     env_params["npc_spawn_exclusion_radius"]
                 ),
+                "minimum_spawned_npc_vehicles": int(
+                    env_params.get("minimum_spawned_npc_vehicles", 0)
+                ),
+                "npc_spawn_mode": str(env_params.get("npc_spawn_mode", "base1")),
+                "npc_base1_spawn_radius_m": float(
+                    env_params.get("npc_base1_spawn_radius_m", 100.0)
+                ),
                 "route_guided_collection": bool(env_params["route_guided_collection"]),
                 "route_guided_lookahead": int(env_params["route_guided_lookahead"]),
                 "route_guided_target_distance": float(
@@ -619,6 +626,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir):
                 ),
                 "formal_steer_saturation_throttle_cap": float(
                     env_params.get("formal_steer_saturation_throttle_cap", 1.0)
+                ),
+                "adaptive_reference_npc_vehicles": int(
+                    env_params.get("adaptive_reference_npc_vehicles", 95)
                 ),
                 "offroad_terminal_grace_steps": int(
                     env_params.get("offroad_terminal_grace_steps", 0)

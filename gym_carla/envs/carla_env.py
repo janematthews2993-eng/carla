@@ -98,10 +98,6 @@ class CarlaEnv(gym.Env):
             self.target_speed_mps,
             float(params.get('max_allowed_speed_mps', self.cost_desired_speed_mps)),
         )
-        self.speed_reward_band_mps = max(
-            0.8,
-            float(params.get('speed_reward_band_mps', 1.0)),
-        )
         self.max_ego_spawn_times = params['max_ego_spawn_times']
         self.ego_bp_filter = params['ego_vehicle_filter']
         self.number_of_walkers = params['number_of_walkers']
