@@ -71,17 +71,30 @@ USER_TM_HYBRID_PHYSICS = False
 # 混合物理半径：启用混合物理时，ego 周围该半径内保留完整物理，单位米。
 USER_TM_HYBRID_RADIUS = 70.0
 
-# NPC 速度差百分比：当未配置绝对目标速度时使用；CARLA TM 中负值通常表示比默认限速更快。
+# NPC 速度差百分比：未启用绝对目标速度时使用；CARLA TM 中负值通常表示比默认限速更快。
 USER_TM_SPEED_DIFFERENCE = -40.0
 
-# NPC 绝对目标速度：单位 m/s；20 km/h = 20.0 / 3.6 m/s。
-USER_NPC_TARGET_SPEED_MPS = 20.0 / 3.6
+# envmodel 采集阶段 NPC 目标速度：单位 km/h；只作用于 train_env_model.py 的环境采集。
+USER_ENV_MODEL_COLLECTION_NPC_SPEED_KMH = 20.0
+
+# envmodel 采集阶段 NPC 目标速度派生值：单位 m/s；CARLA 环境内部统一使用 m/s。
+USER_ENV_MODEL_COLLECTION_NPC_SPEED_MPS = (
+    USER_ENV_MODEL_COLLECTION_NPC_SPEED_KMH / 3.6
+)
+
+# 正式 RL 默认 NPC 绝对目标速度：None 表示不在基础配置中强制覆盖 NPC 速度。
+USER_FORMAL_RL_NPC_TARGET_SPEED_MPS = None
 
 # 是否禁止 NPC 自动变道：True 会调用 auto_lane_change(vehicle, False)。
 USER_TM_DISABLE_AUTO_LANE_CHANGE = True
 
-# envmodel 采集阶段 Ego PID 目标速度：单位 m/s；20 km/h = 20.0 / 3.6 m/s。
-USER_ENV_MODEL_COLLECTION_EGO_SPEED_MPS = 20.0 / 3.6
+# envmodel 采集阶段 Ego PID 目标速度：单位 km/h；只作用于 train_env_model.py 的环境采集。
+USER_ENV_MODEL_COLLECTION_EGO_SPEED_KMH = 20.0
+
+# envmodel 采集阶段 Ego PID 目标速度派生值：单位 m/s；route-guided PID 实际读取该值。
+USER_ENV_MODEL_COLLECTION_EGO_SPEED_MPS = (
+    USER_ENV_MODEL_COLLECTION_EGO_SPEED_KMH / 3.6
+)
 
 # 正式 RL 默认 Ego 目标速度：单位 m/s；正式运行时还会被 envmodel 契约锁定覆盖。
 USER_FORMAL_RL_EGO_TARGET_SPEED_MPS = 20.0
@@ -302,13 +315,12 @@ def _runtime_value(runtime_config, key):
     return runtime_config[key]
 
 
-def _set_ego_speed_params(environment_params, speed_mps):
+def _set_ego_collection_speed_params(environment_params, speed_mps):
+    """只设置采集阶段 Ego 控制速度，不覆盖 cost、终止阈值或正式 RL 契约速度。"""
     speed_mps = float(speed_mps)
     environment_params["desired_speed"] = speed_mps
     environment_params["pid_target_speed_mps"] = speed_mps
     environment_params["target_speed_mps"] = speed_mps
-    environment_params["max_allowed_speed_mps"] = speed_mps
-    environment_params["cost_desired_speed_mps"] = speed_mps
 
 
 def _base_environment_params(runtime_config):
@@ -331,7 +343,7 @@ def _base_environment_params(runtime_config):
             "tm_hybrid_physics": USER_TM_HYBRID_PHYSICS,
             "tm_hybrid_radius": USER_TM_HYBRID_RADIUS,
             "tm_speed_difference": USER_TM_SPEED_DIFFERENCE,
-            "tm_target_speed_mps": USER_NPC_TARGET_SPEED_MPS,
+            "tm_target_speed_mps": USER_FORMAL_RL_NPC_TARGET_SPEED_MPS,
             "tm_disable_auto_lane_change": USER_TM_DISABLE_AUTO_LANE_CHANGE,
             "desired_speed": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,
             "pid_target_speed_mps": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,
@@ -439,8 +451,11 @@ def _base_environment_params(runtime_config):
 def make_environment_params(phase, runtime_config):
     environment_params = _base_environment_params(runtime_config)
     if phase == "env_model":
-        _set_ego_speed_params(
+        _set_ego_collection_speed_params(
             environment_params, USER_ENV_MODEL_COLLECTION_EGO_SPEED_MPS
+        )
+        environment_params["tm_target_speed_mps"] = (
+            USER_ENV_MODEL_COLLECTION_NPC_SPEED_MPS
         )
         environment_params["enable_display"] = bool(
             _runtime_value(runtime_config, "show_pygame_window")
@@ -871,6 +886,15 @@ def apply_environment_model_contract(env_params, contract):
     env_params["pid_target_speed_mps"] = env_params["target_speed_mps"]
     env_params.pop("pid_target_speed_kmh", None)
     env_params["max_time_episode"] = int(env_contract["terminal"]["max_time_episode"])
+
+
+def apply_environment_model_training_context(env_params, context):
+    """只同步 envmodel 已记录的 NPC 绝对速度，避免正式 RL 手工配置覆盖训练交通速度。"""
+    conditions = context.get("external_training_conditions", {})
+    if "tm_target_speed_mps" in conditions:
+        env_params["tm_target_speed_mps"] = clone_config_value(
+            conditions["tm_target_speed_mps"]
+        )
 
 
 def _same_value(left, right):

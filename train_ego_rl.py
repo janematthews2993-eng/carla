@@ -259,6 +259,7 @@ def _prepare_locked_environment_model():
     contract = envcfg.load_environment_model_contract(metadata)
     context = envcfg.load_environment_model_context(metadata)
     envcfg.apply_environment_model_contract(USER_ENVIRONMENT_PARAMS, contract)
+    envcfg.apply_environment_model_training_context(USER_ENVIRONMENT_PARAMS, context)
     safety = contract["algorithm_safety"]
     USER_ALGORITHM_CONFIG["action_repeat"] = int(safety["action_repeat"])
     USER_ALGORITHM_CONFIG["budget"] = float(safety["budget"])
