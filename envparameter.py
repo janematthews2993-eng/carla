@@ -248,14 +248,14 @@ USER_FORCE_ROUTE_GUIDED_PID_CONTROL = False
 # 路线参考是否固定为 start 到 destination：True 表示按配置路线采集。
 USER_ROUTE_REFERENCE_START_TO_DESTINATION = True
 
-# 采集阶段是否给 PID 动作加噪声：True 用于增加 replay 多样性。
-USER_COLLECTION_PID_NOISE = True
+# 采集阶段是否给 PID 动作加噪声：False 表示让 ego 车速更稳定贴近 20 m/s。
+USER_COLLECTION_PID_NOISE = False
 
 # 采集阶段转向噪声标准差：影响 PID 转向扰动强度。
 USER_COLLECTION_STEER_NOISE_STD = 0.03
 
-# 采集阶段加速度噪声标准差：影响 PID 油门/加速度扰动强度。
-USER_COLLECTION_ACCEL_NOISE_STD = 0.05
+# 采集阶段加速度噪声标准差：0.0 表示不额外扰动 20 m/s 速度控制。
+USER_COLLECTION_ACCEL_NOISE_STD = 0.0
 
 # 采集噪声衰减步数：控制采集噪声从初始值衰减的长度。
 USER_COLLECTION_NOISE_DECAY_STEPS = 5000
