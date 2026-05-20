@@ -1,10 +1,169 @@
 # ruff: noqa: E402
 """训练 envmodel：只执行环境采集和 latent 预训练。"""
 
+import os
 import sys
 
 import envparameter as envcfg
 from train_safe_common import cli
+
+# ========================= envmodel 采集和训练用户配置区 =========================
+# 训练输出根目录：采集数据、模型、日志和 TensorBoard 都写到这里。
+USER_OUTPUT_ROOT = os.path.join(envcfg.PROJECT_ROOT, "training_runs")
+
+# 本次 envmodel 训练运行名：最终目录位于 training_runs/roundabout/ 下。
+USER_RUN_NAME = "envmodel"
+
+# 初始环境采集步数：只采集真实 CARLA 交互数据，不更新策略。
+USER_INITIAL_COLLECTION_STEPS = 10000
+
+# 初始 latent/envmodel 学习步数：使用已采集 replay 预训练环境模型。
+USER_INITIAL_LEARNING_STEPS = 20000
+
+# envmodel 阶段总训练步数：控制 train_env_model.py 的完整训练长度。
+USER_NUM_STEPS = 300000
+
+# 每个高层动作在 CARLA 中重复的次数：必须和后续正式 RL 契约一致。
+USER_ACTION_REPEAT = 4
+
+# 每回合最大高层步数：会写入 envmodel 契约，正式 RL 必须保持一致。
+USER_MAX_EPISODE_STEPS = 500
+
+# 每个高层 step 内推进的 CARLA 物理 tick 数。
+USER_PHYSICS_TICKS_PER_STEP = 2
+
+# 每步等待传感器数据的最长秒数。
+USER_SENSOR_WAIT_TIMEOUT = 1.0
+
+# 是否启动 CARLA 服务；项目固定使用 GPU0，禁止 CPU 回退。
+USER_AUTO_START_CARLA = True
+
+# 是否打开 CARLA UE4 图形窗口；False 表示离屏渲染但仍保留相机图像。
+USER_SHOW_CARLA_UE4_WINDOW = False
+
+# 是否打开 pygame 传感器窗口；训练时建议 False，调试可改 True。
+USER_SHOW_PYGAME_WINDOW = False
+
+# 是否启用 CARLA no_rendering_mode；True 会导致相机图像为空，训练通常必须 False。
+USER_CARLA_NO_RENDERING_MODE = False
+
+# 评估间隔步数：每隔多少环境步跑一次评估。
+USER_EVAL_INTERVAL = 25 * 10**3
+
+# 日志记录间隔步数：控制 TensorBoard/控制台记录频率。
+USER_RECORD_INTERVAL = 10**3
+
+# 每次评估的回合数。
+USER_NUM_EVAL_EPISODES = 10
+
+# 自动保存间隔；0 表示按总步数自动推导。
+USER_CHECKPOINT_INTERVAL = 0
+
+# 每阶段最多保留的 checkpoint 数。
+USER_CHECKPOINT_KEEP = 5
+
+# 训练成功后是否导出 TensorBoard 图片。
+USER_EXPORT_TENSORBOARD_IMAGES = True
+
+# TensorBoard 图片导出格式。
+USER_TENSORBOARD_IMAGE_FORMAT = "png"
+
+# TensorBoard 图片导出目录名。
+USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
+
+# 随机种子。
+USER_SEED = 0
+
+# SLAC 序列长度。
+USER_NUM_SEQUENCES = 10
+
+# cost 折扣因子。
+USER_GAMMA_C = 0.995
+
+# replay buffer 容量。
+USER_BUFFER_SIZE = 2 * 10**5
+
+# latent/SAC 网络维度。
+USER_FEATURE_DIM = 256
+USER_Z1_DIM = 32
+USER_Z2_DIM = 256
+USER_HIDDEN_UNITS = (256, 256)
+
+# latent 和 SAC 的 batch size。
+USER_BATCH_SIZE_LATENT = 32
+USER_BATCH_SIZE_SAC = 128
+
+# SAC 和 latent 学习率。
+USER_LR_SAC = 1e-4
+USER_LR_LATENT = 1e-4
+
+# 初始熵系数。
+USER_START_ALPHA = 4e-3
+
+# envmodel 阶段安全拉格朗日乘子初值。
+USER_START_LAGRANGE = 0.02
+
+# episode 级 cost 预算：必须和论文/envmodel 契约一致。
+USER_BUDGET = 75.0
+
+# 梯度裁剪阈值。
+USER_GRAD_CLIP_NORM = 40.0
+
+# 目标网络软更新系数。
+USER_TAU = 5e-3
+
+# 每轮训练的梯度更新步数。
+USER_TRAIN_STEPS_PER_ITER = 100
+
+# 每轮训练对应的环境步跨度。
+USER_ENV_STEPS_PER_TRAIN_STEP = 100
+
+# 控制台是否只输出正式 RL 简洁进度；envmodel 阶段固定 False。
+USER_CONSOLE_PROGRESS_ONLY = False
+
+USER_RUNTIME_CONFIG = {
+    "output_root": USER_OUTPUT_ROOT,
+    "run_name": USER_RUN_NAME,
+    "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
+    "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
+    "num_steps": USER_NUM_STEPS,
+    "action_repeat": USER_ACTION_REPEAT,
+    "max_episode_steps": USER_MAX_EPISODE_STEPS,
+    "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
+    "sensor_wait_timeout": USER_SENSOR_WAIT_TIMEOUT,
+    "auto_start_carla": USER_AUTO_START_CARLA,
+    "show_carla_ue4_window": USER_SHOW_CARLA_UE4_WINDOW,
+    "show_pygame_window": USER_SHOW_PYGAME_WINDOW,
+    "carla_no_rendering_mode": USER_CARLA_NO_RENDERING_MODE,
+    "eval_interval": USER_EVAL_INTERVAL,
+    "record_interval": USER_RECORD_INTERVAL,
+    "num_eval_episodes": USER_NUM_EVAL_EPISODES,
+    "checkpoint_interval": USER_CHECKPOINT_INTERVAL,
+    "checkpoint_keep": USER_CHECKPOINT_KEEP,
+    "export_tensorboard_images": USER_EXPORT_TENSORBOARD_IMAGES,
+    "tensorboard_image_format": USER_TENSORBOARD_IMAGE_FORMAT,
+    "tensorboard_image_dir_name": USER_TENSORBOARD_IMAGE_DIR_NAME,
+    "seed": USER_SEED,
+    "num_sequences": USER_NUM_SEQUENCES,
+    "gamma_c": USER_GAMMA_C,
+    "buffer_size": USER_BUFFER_SIZE,
+    "feature_dim": USER_FEATURE_DIM,
+    "z1_dim": USER_Z1_DIM,
+    "z2_dim": USER_Z2_DIM,
+    "hidden_units": USER_HIDDEN_UNITS,
+    "batch_size_latent": USER_BATCH_SIZE_LATENT,
+    "batch_size_sac": USER_BATCH_SIZE_SAC,
+    "lr_sac": USER_LR_SAC,
+    "lr_latent": USER_LR_LATENT,
+    "start_alpha": USER_START_ALPHA,
+    "start_lagrange": USER_START_LAGRANGE,
+    "budget": USER_BUDGET,
+    "grad_clip_norm": USER_GRAD_CLIP_NORM,
+    "tau": USER_TAU,
+    "train_steps_per_iter": USER_TRAIN_STEPS_PER_ITER,
+    "env_steps_per_train_step": USER_ENV_STEPS_PER_TRAIN_STEP,
+    "console_progress_only": USER_CONSOLE_PROGRESS_ONLY,
+}
 
 LOCKED_ENV_MODEL_CLI_OPTIONS = {
     "--num-vehicles",
@@ -16,9 +175,9 @@ LOCKED_ENV_MODEL_CLI_PREFIXES = ("--tm-", "--no-tm-")
 
 USER_NPC_VEHICLES = envcfg.USER_NPC_VEHICLES
 USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
-USER_ALGORITHM_CONFIG = envcfg.make_algorithm_config("env_model")
-USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params("env_model")
-USER_CLI_DEFAULTS = envcfg.make_cli_defaults("env_model")
+USER_ALGORITHM_CONFIG = envcfg.make_algorithm_config("env_model", USER_RUNTIME_CONFIG)
+USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params("env_model", USER_RUNTIME_CONFIG)
+USER_CLI_DEFAULTS = envcfg.make_cli_defaults("env_model", USER_RUNTIME_CONFIG)
 USER_SCENARIO_OVERRIDES = envcfg.USER_SCENARIO_OVERRIDES
 
 

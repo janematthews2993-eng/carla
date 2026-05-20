@@ -1,10 +1,182 @@
 # ruff: noqa: E402
 """正式 ego RL 入口：只读取现有 envmodel，不重新采集或训练环境模型。"""
 
+import os
 import sys
 
 import envparameter as envcfg
 from train_safe_common import cli
+
+# ========================= 正式 RL 训练用户配置区 =========================
+# 训练输出根目录：正式 RL 的模型、日志和 TensorBoard 都写到这里。
+USER_OUTPUT_ROOT = os.path.join(envcfg.PROJECT_ROOT, "training_runs")
+
+# 本次正式 RL 运行名：最终目录位于 training_runs/roundabout/ 下。
+USER_RUN_NAME = "active"
+
+# 正式 RL 总环境步数：只控制 train_ego_rl.py 的 actor/critic 正式训练长度。
+USER_NUM_STEPS = 300000
+
+# 正式 RL 每回合最大高层步数：启动后会被现有 envmodel 契约再次锁定校验。
+USER_MAX_EPISODE_STEPS = 500
+
+# 每个高层动作在 CARLA 中重复的次数：正式 RL 启动后必须等于 envmodel 契约。
+USER_ACTION_REPEAT = 4
+
+# 正式 RL 从 envmodel replay 离线 warmup 的 SAC/safety critic 更新次数。
+USER_FORMAL_OFFLINE_WARMUP_UPDATES = 1000
+
+# 正式 RL 是否冻结 latent/envmodel；用户要求不重新训练 envmodel，默认 True。
+USER_FREEZE_LATENT_DURING_FORMAL_RL = True
+
+# 是否显示每回合 reward/cost 实时曲线窗口。
+USER_SHOW_REWARD_COST_WINDOW = True
+
+# 是否启动 CARLA 服务；项目固定使用 GPU0，禁止 CPU 回退。
+USER_AUTO_START_CARLA = True
+
+# 是否打开 CARLA UE4 图形窗口；False 表示离屏渲染但仍保留相机图像。
+USER_SHOW_CARLA_UE4_WINDOW = False
+
+# 是否打开 pygame 传感器窗口；训练时建议 False，调试可改 True。
+USER_SHOW_PYGAME_WINDOW = False
+
+# 是否启用 CARLA no_rendering_mode；True 会导致相机图像为空，正式 RL 通常必须 False。
+USER_CARLA_NO_RENDERING_MODE = False
+
+# 每个高层 step 内推进的 CARLA 物理 tick 数：必须和 envmodel 契约一致。
+USER_PHYSICS_TICKS_PER_STEP = 2
+
+# 每步等待传感器数据的最长秒数：必须和 envmodel 契约一致。
+USER_SENSOR_WAIT_TIMEOUT = 1.0
+
+# 评估间隔步数：每隔多少环境步跑一次评估。
+USER_EVAL_INTERVAL = 25 * 10**3
+
+# 日志记录间隔步数：控制 TensorBoard/控制台记录频率。
+USER_RECORD_INTERVAL = 10**3
+
+# 每次评估的回合数。
+USER_NUM_EVAL_EPISODES = 10
+
+# 自动保存间隔；0 表示按总步数自动推导。
+USER_CHECKPOINT_INTERVAL = 0
+
+# 每阶段最多保留的 checkpoint 数。
+USER_CHECKPOINT_KEEP = 5
+
+# 训练成功后是否导出 TensorBoard 图片。
+USER_EXPORT_TENSORBOARD_IMAGES = True
+
+# TensorBoard 图片导出格式。
+USER_TENSORBOARD_IMAGE_FORMAT = "png"
+
+# TensorBoard 图片导出目录名。
+USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
+
+# 随机种子。
+USER_SEED = 0
+
+# SLAC 序列长度。
+USER_NUM_SEQUENCES = 10
+
+# cost 折扣因子：正式 RL 启动后必须等于 envmodel 契约。
+USER_GAMMA_C = 0.995
+
+# replay buffer 容量。
+USER_BUFFER_SIZE = 2 * 10**5
+
+# latent/SAC 网络维度。
+USER_FEATURE_DIM = 256
+USER_Z1_DIM = 32
+USER_Z2_DIM = 256
+USER_HIDDEN_UNITS = (256, 256)
+
+# latent 和 SAC 的 batch size。
+USER_BATCH_SIZE_LATENT = 32
+USER_BATCH_SIZE_SAC = 128
+
+# SAC 和 latent 学习率。
+USER_LR_SAC = 1e-4
+USER_LR_LATENT = 1e-4
+
+# 初始熵系数。
+USER_START_ALPHA = 4e-3
+
+# 正式 RL 阶段安全拉格朗日乘子初值。
+USER_START_LAGRANGE = 0.1
+
+# episode 级 cost 预算：正式 RL 启动后必须等于 envmodel 契约。
+USER_BUDGET = 75.0
+
+# 梯度裁剪阈值。
+USER_GRAD_CLIP_NORM = 40.0
+
+# 目标网络软更新系数。
+USER_TAU = 5e-3
+
+# 每轮训练的梯度更新步数。
+USER_TRAIN_STEPS_PER_ITER = 100
+
+# 每轮训练对应的环境步跨度。
+USER_ENV_STEPS_PER_TRAIN_STEP = 100
+
+# 正式 RL 启动按钮：1 从 envmodel replay 开始新正式训练；2 自动续训最近未完成正式训练。
+USER_RL_TRAINING_START_BUTTON = 1
+USER_RL_TRAINING_START_BUTTON_OPTIONS = {
+    1: "restart_from_collection",
+    2: "resume_latest_unfinished",
+}
+
+# 是否只在控制台输出简洁进度。
+USER_CONSOLE_PROGRESS_ONLY = False
+
+USER_RUNTIME_CONFIG = {
+    "output_root": USER_OUTPUT_ROOT,
+    "run_name": USER_RUN_NAME,
+    "num_steps": USER_NUM_STEPS,
+    "max_episode_steps": USER_MAX_EPISODE_STEPS,
+    "action_repeat": USER_ACTION_REPEAT,
+    "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
+    "freeze_latent_during_formal_rl": USER_FREEZE_LATENT_DURING_FORMAL_RL,
+    "show_reward_cost_window": USER_SHOW_REWARD_COST_WINDOW,
+    "auto_start_carla": USER_AUTO_START_CARLA,
+    "show_carla_ue4_window": USER_SHOW_CARLA_UE4_WINDOW,
+    "show_pygame_window": USER_SHOW_PYGAME_WINDOW,
+    "carla_no_rendering_mode": USER_CARLA_NO_RENDERING_MODE,
+    "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
+    "sensor_wait_timeout": USER_SENSOR_WAIT_TIMEOUT,
+    "eval_interval": USER_EVAL_INTERVAL,
+    "record_interval": USER_RECORD_INTERVAL,
+    "num_eval_episodes": USER_NUM_EVAL_EPISODES,
+    "checkpoint_interval": USER_CHECKPOINT_INTERVAL,
+    "checkpoint_keep": USER_CHECKPOINT_KEEP,
+    "export_tensorboard_images": USER_EXPORT_TENSORBOARD_IMAGES,
+    "tensorboard_image_format": USER_TENSORBOARD_IMAGE_FORMAT,
+    "tensorboard_image_dir_name": USER_TENSORBOARD_IMAGE_DIR_NAME,
+    "seed": USER_SEED,
+    "num_sequences": USER_NUM_SEQUENCES,
+    "gamma_c": USER_GAMMA_C,
+    "buffer_size": USER_BUFFER_SIZE,
+    "feature_dim": USER_FEATURE_DIM,
+    "z1_dim": USER_Z1_DIM,
+    "z2_dim": USER_Z2_DIM,
+    "hidden_units": USER_HIDDEN_UNITS,
+    "batch_size_latent": USER_BATCH_SIZE_LATENT,
+    "batch_size_sac": USER_BATCH_SIZE_SAC,
+    "lr_sac": USER_LR_SAC,
+    "lr_latent": USER_LR_LATENT,
+    "start_alpha": USER_START_ALPHA,
+    "start_lagrange": USER_START_LAGRANGE,
+    "budget": USER_BUDGET,
+    "grad_clip_norm": USER_GRAD_CLIP_NORM,
+    "tau": USER_TAU,
+    "train_steps_per_iter": USER_TRAIN_STEPS_PER_ITER,
+    "env_steps_per_train_step": USER_ENV_STEPS_PER_TRAIN_STEP,
+    "rl_training_start_button": USER_RL_TRAINING_START_BUTTON,
+    "rl_training_start_button_options": USER_RL_TRAINING_START_BUTTON_OPTIONS,
+    "console_progress_only": USER_CONSOLE_PROGRESS_ONLY,
+}
 
 FORMAL_RL_ENTRYPOINT_SCRIPT = "train_ego_rl.py"
 FORMAL_RL_TRAINING_PHASE = "formal_rl"
@@ -27,17 +199,18 @@ LOCKED_FORMAL_CLI_OPTIONS = {
 }
 LOCKED_FORMAL_CLI_PREFIXES = ("--tm-", "--no-tm-")
 
-USER_SHOW_REWARD_COST_WINDOW = envcfg.USER_SHOW_REWARD_COST_WINDOW
 USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
 USER_NPC_VEHICLES = envcfg.USER_NPC_VEHICLES
-USER_NUM_STEPS = envcfg.USER_NUM_STEPS
-USER_BUDGET = envcfg.USER_BUDGET
-USER_FORMAL_OFFLINE_WARMUP_UPDATES = envcfg.USER_FORMAL_OFFLINE_WARMUP_UPDATES
-USER_FREEZE_LATENT_DURING_FORMAL_RL = envcfg.USER_FREEZE_LATENT_DURING_FORMAL_RL
 
-USER_ALGORITHM_CONFIG = envcfg.make_algorithm_config(FORMAL_RL_TRAINING_PHASE)
-USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(FORMAL_RL_TRAINING_PHASE)
-USER_CLI_DEFAULTS = envcfg.make_cli_defaults(FORMAL_RL_TRAINING_PHASE)
+USER_ALGORITHM_CONFIG = envcfg.make_algorithm_config(
+    FORMAL_RL_TRAINING_PHASE, USER_RUNTIME_CONFIG
+)
+USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(
+    FORMAL_RL_TRAINING_PHASE, USER_RUNTIME_CONFIG
+)
+USER_CLI_DEFAULTS = envcfg.make_cli_defaults(
+    FORMAL_RL_TRAINING_PHASE, USER_RUNTIME_CONFIG
+)
 USER_SCENARIO_OVERRIDES = envcfg.USER_SCENARIO_OVERRIDES
 
 

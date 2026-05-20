@@ -2,7 +2,6 @@ import math
 
 import torch
 from torch import nn
-import numpy as np
 
 def sample_reproduction_sensors(latent_model, device, state, action):
     state_ = {}

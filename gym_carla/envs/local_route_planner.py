@@ -10,11 +10,9 @@
 
 from enum import Enum
 from collections import deque
-import random
-import numpy as np
 import carla
 from gym_carla.envs.misc import draw_waypoints, get_speed
-from gym_carla.envs.misc import distance_vehicle, is_within_distance_ahead, compute_magnitude_angle
+from gym_carla.envs.misc import is_within_distance_ahead, compute_magnitude_angle
 
 
 class RoadOption(Enum):
@@ -218,16 +216,13 @@ class LocalRoutePlanner():
 
         if self._target_waypoint is not None:
             if self._target_waypoint.is_intersection:
-                potential_lights = []
                 min_angle = 180.0
-                sel_magnitude = 0.0
                 sel_traffic_light = None
                 for traffic_light in lights_list:
                     loc = traffic_light.get_location()
                     magnitude, angle = compute_magnitude_angle(
                         loc, ego_vehicle_location, self._vehicle.get_transform().rotation.yaw)
                     if magnitude < 80.0 and angle < min(25.0, min_angle):
-                        sel_magnitude = magnitude
                         sel_traffic_light = traffic_light
                         min_angle = angle
 

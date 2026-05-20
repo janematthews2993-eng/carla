@@ -318,10 +318,12 @@ def _configure_training_performance(args):
 
 def _apply_visualization_defaults(args):
     if getattr(args, "training_phase", "full") == "env_model":
-        args.show_all_visualization_pages = False
-        args.enable_display = False
-        args.show_opencv_display = False
-        args.carla_render_offscreen = True
+        if args.enable_display is None:
+            args.enable_display = args.show_all_visualization_pages
+        if args.show_opencv_display is None:
+            args.show_opencv_display = False
+        if args.carla_render_offscreen is None:
+            args.carla_render_offscreen = not args.show_all_visualization_pages
         return
     if args.carla_no_rendering_mode:
         if args.enable_display is None:

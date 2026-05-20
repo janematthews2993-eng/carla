@@ -138,9 +138,9 @@ def get_info(vehicle):
     y = trans.location.y
     yaw = trans.rotation.yaw / 180 * np.pi
     bb = vehicle.bounding_box
-    l = bb.extent.x
+    length = bb.extent.x
     w = bb.extent.y
-    info = (x, y, yaw, l, w)
+    info = (x, y, yaw, length, w)
     return info
 
 def waypoint2xyz(waypoint):

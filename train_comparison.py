@@ -1,7 +1,6 @@
 import argparse
 import os
 from datetime import datetime
-import numpy as np
 
 os.environ.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
 os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
@@ -9,7 +8,7 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 import torch
 
 from carla_server import DEFAULT_CARLA_ROOT, managed_carla_server
-from slac.algo import LatentPolicySafetyCriticSlac, SlacAlgorithm, LatentPolicySlac
+from slac.algo import LatentPolicySlac
 from slac.env import make_carla
 from slac.trainer import Trainer
 import json

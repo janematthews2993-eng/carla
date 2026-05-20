@@ -1,7 +1,8 @@
 # ruff: noqa: E402
 """统一管理 CARLA 环境参数。
 
-本文件是 train_env_model.py 和 train_ego_rl.py 的唯一环境参数入口。
+本文件只保存两个入口脚本共用的环境契约参数。
+采集步数、训练步数、窗口按钮等运行配置分别写在 train_env_model.py 和 train_ego_rl.py 顶端。
 正式 RL 必须锁定到现有 envmodel 的训练契约：20 m/s、budget=75、95 NPC。
 """
 
@@ -22,15 +23,8 @@ USER_ENV_MODEL_PARENT_DIR = PROJECT_ROOT
 USER_ENV_MODEL_NAME = "envmodel"
 USER_ENV_MODEL_DIR = os.path.join(USER_ENV_MODEL_PARENT_DIR, USER_ENV_MODEL_NAME)
 
-# CARLA 和训练输出固定路径。
+# CARLA 固定路径。
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
-USER_OUTPUT_ROOT = os.path.join(PROJECT_ROOT, "training_runs")
-USER_RUN_NAME = "active"
-
-# 可视化按钮：只控制正式 RL 的 reward/cost 实时曲线窗口，不改变 CARLA/PID/环境契约。
-USER_SHOW_REWARD_COST_WINDOW = True
-USER_SHOW_CARLA_WINDOW = False
-USER_SHOW_PYGAME_WINDOW = False
 
 # envmodel 契约锁：禁止旧契约静默通过。
 USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 2
@@ -100,15 +94,6 @@ USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M = 4.8
 USER_ROUTE_DEVIATION_GRACE_STEPS = 16
 USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 40
 USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS = 12
-USER_MAX_EPISODE_STEPS = 500
-
-# envmodel 采集参数：只在 train_env_model.py 中使用，正式 RL 不重新采集。
-USER_INITIAL_COLLECTION_STEPS = 10000
-USER_INITIAL_LEARNING_STEPS = 20000
-USER_NUM_STEPS = 300000
-USER_ACTION_REPEAT = 4
-USER_PHYSICS_TICKS_PER_STEP = 2
-USER_SENSOR_WAIT_TIMEOUT = 1.0
 
 # route-guided PID 只允许在 envmodel collection 阶段使用。
 USER_ROUTE_GUIDED_COLLECTION = True
@@ -130,52 +115,9 @@ USER_COLLECTION_NOISE_DECAY_STEPS = 5000
 # 传感器、显示和调试线。
 USER_IMAGE_SIZE = 64
 USER_IMAGE_NOISE = 0.4
-USER_CARLA_NO_RENDERING_MODE = False
 USER_DRAW_GLOBAL_ROUTE_BLUE_LINE = False
 USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME = 1.0
 USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = 0.15
-
-# 算法公共参数：formal RL 使用现有 replay warmup 后从 formal_rl_step=0 开始。
-USER_SEED = 0
-USER_NUM_SEQUENCES = 10
-USER_GAMMA_C = 0.995
-USER_BUFFER_SIZE = 2 * 10**5
-USER_FEATURE_DIM = 256
-USER_Z1_DIM = 32
-USER_Z2_DIM = 256
-USER_HIDDEN_UNITS = (256, 256)
-USER_BATCH_SIZE_LATENT = 32
-USER_BATCH_SIZE_SAC = 128
-USER_LR_SAC = 1e-4
-USER_LR_LATENT = 1e-4
-USER_START_ALPHA = 4e-3
-USER_START_LAGRANGE_ENV_MODEL = 0.02
-USER_START_LAGRANGE_FORMAL = 0.1
-USER_BUDGET = 75.0
-USER_EVAL_INTERVAL = 25 * 10**3
-USER_RECORD_INTERVAL = 10**3
-USER_NUM_EVAL_EPISODES = 10
-USER_GRAD_CLIP_NORM = 40.0
-USER_TAU = 5e-3
-USER_TRAIN_STEPS_PER_ITER = 100
-USER_ENV_STEPS_PER_TRAIN_STEP = 100
-USER_FORMAL_OFFLINE_WARMUP_UPDATES = 1000
-USER_FREEZE_LATENT_DURING_FORMAL_RL = True
-
-# 正式 RL 启动按钮。
-USER_RL_TRAINING_START_BUTTON = 1
-USER_RL_TRAINING_START_BUTTON_OPTIONS = {
-    1: "restart_from_collection",
-    2: "resume_latest_unfinished",
-}
-
-# 断点和 TensorBoard 导出。
-USER_CHECKPOINT_INTERVAL = 0
-USER_CHECKPOINT_KEEP = 5
-USER_EXPORT_TENSORBOARD_IMAGES = True
-USER_TENSORBOARD_IMAGE_FORMAT = "png"
-USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
-USER_FORMAL_RL_CONSOLE_PROGRESS_ONLY = False
 
 USER_SCENARIO_OVERRIDES = {"roundabout": USER_ROUNDABOUT_ROUTE}
 
@@ -190,7 +132,13 @@ def clone_config_value(value):
     return value
 
 
-def _base_environment_params():
+def _runtime_value(runtime_config, key):
+    if runtime_config is None or key not in runtime_config:
+        raise KeyError(f"入口脚本缺少运行配置：{key}")
+    return runtime_config[key]
+
+
+def _base_environment_params(runtime_config):
     environment_params = {
         key: clone_config_value(value)
         for key, value in TRAIN_SAFE_ENVIRONMENT_PARAMS.items()
@@ -268,9 +216,15 @@ def _base_environment_params():
             "formal_steer_saturation_throttle_cap": (
                 USER_FORMAL_STEER_SATURATION_THROTTLE_CAP
             ),
-            "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
-            "sensor_wait_timeout": USER_SENSOR_WAIT_TIMEOUT,
-            "carla_no_rendering_mode": USER_CARLA_NO_RENDERING_MODE,
+            "physics_ticks_per_step": _runtime_value(
+                runtime_config, "physics_ticks_per_step"
+            ),
+            "sensor_wait_timeout": _runtime_value(
+                runtime_config, "sensor_wait_timeout"
+            ),
+            "carla_no_rendering_mode": _runtime_value(
+                runtime_config, "carla_no_rendering_mode"
+            ),
             "route_guided_collection": USER_ROUTE_GUIDED_COLLECTION,
             "route_guided_lookahead": USER_ROUTE_GUIDED_LOOKAHEAD,
             "route_guided_target_distance": USER_ROUTE_GUIDED_TARGET_DISTANCE,
@@ -295,7 +249,7 @@ def _base_environment_params():
             "global_route_blue_line_thickness": (
                 USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS
             ),
-            "max_time_episode": USER_MAX_EPISODE_STEPS,
+            "max_time_episode": _runtime_value(runtime_config, "max_episode_steps"),
             "start": USER_ROUNDABOUT_ROUTE["start"].copy(),
             "destination": USER_ROUNDABOUT_ROUTE["destination"].copy(),
             "allow_legacy_env_model_contract": USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT,
@@ -304,13 +258,17 @@ def _base_environment_params():
     return environment_params
 
 
-def make_environment_params(phase):
-    environment_params = _base_environment_params()
+def make_environment_params(phase, runtime_config):
+    environment_params = _base_environment_params(runtime_config)
     if phase == "env_model":
-        environment_params["enable_display"] = False
+        environment_params["enable_display"] = bool(
+            _runtime_value(runtime_config, "show_pygame_window")
+        )
         environment_params["show_opencv_display"] = False
     elif phase == "formal_rl":
-        environment_params["enable_display"] = USER_SHOW_PYGAME_WINDOW
+        environment_params["enable_display"] = bool(
+            _runtime_value(runtime_config, "show_pygame_window")
+        )
         environment_params["show_opencv_display"] = False
         environment_params["force_route_guided_pid_control"] = False
     else:
@@ -318,43 +276,51 @@ def make_environment_params(phase):
     return environment_params
 
 
-def make_algorithm_config(phase):
+def make_algorithm_config(phase, runtime_config):
     config = {
         "domain_name": "Carla",
         "task_name": "Sensors",
-        "action_repeat": USER_ACTION_REPEAT,
+        "action_repeat": _runtime_value(runtime_config, "action_repeat"),
         "image_size": USER_IMAGE_SIZE,
         "image_noise": USER_IMAGE_NOISE,
-        "seed": USER_SEED,
-        "num_sequences": USER_NUM_SEQUENCES,
-        "gamma_c": USER_GAMMA_C,
-        "buffer_size": USER_BUFFER_SIZE,
-        "feature_dim": USER_FEATURE_DIM,
-        "z1_dim": USER_Z1_DIM,
-        "z2_dim": USER_Z2_DIM,
-        "hidden_units": USER_HIDDEN_UNITS,
-        "batch_size_latent": USER_BATCH_SIZE_LATENT,
-        "batch_size_sac": USER_BATCH_SIZE_SAC,
-        "lr_sac": USER_LR_SAC,
-        "lr_latent": USER_LR_LATENT,
-        "start_alpha": USER_START_ALPHA,
-        "budget": USER_BUDGET,
-        "num_steps": USER_NUM_STEPS,
-        "max_episode_steps": USER_MAX_EPISODE_STEPS,
-        "eval_interval": USER_EVAL_INTERVAL,
-        "record_interval": USER_RECORD_INTERVAL,
-        "num_eval_episodes": USER_NUM_EVAL_EPISODES,
-        "grad_clip_norm": USER_GRAD_CLIP_NORM,
-        "tau": USER_TAU,
-        "train_steps_per_iter": USER_TRAIN_STEPS_PER_ITER,
-        "env_steps_per_train_step": USER_ENV_STEPS_PER_TRAIN_STEP,
+        "seed": _runtime_value(runtime_config, "seed"),
+        "num_sequences": _runtime_value(runtime_config, "num_sequences"),
+        "gamma_c": _runtime_value(runtime_config, "gamma_c"),
+        "buffer_size": _runtime_value(runtime_config, "buffer_size"),
+        "feature_dim": _runtime_value(runtime_config, "feature_dim"),
+        "z1_dim": _runtime_value(runtime_config, "z1_dim"),
+        "z2_dim": _runtime_value(runtime_config, "z2_dim"),
+        "hidden_units": _runtime_value(runtime_config, "hidden_units"),
+        "batch_size_latent": _runtime_value(runtime_config, "batch_size_latent"),
+        "batch_size_sac": _runtime_value(runtime_config, "batch_size_sac"),
+        "lr_sac": _runtime_value(runtime_config, "lr_sac"),
+        "lr_latent": _runtime_value(runtime_config, "lr_latent"),
+        "start_alpha": _runtime_value(runtime_config, "start_alpha"),
+        "budget": _runtime_value(runtime_config, "budget"),
+        "num_steps": _runtime_value(runtime_config, "num_steps"),
+        "max_episode_steps": _runtime_value(runtime_config, "max_episode_steps"),
+        "eval_interval": _runtime_value(runtime_config, "eval_interval"),
+        "record_interval": _runtime_value(runtime_config, "record_interval"),
+        "num_eval_episodes": _runtime_value(runtime_config, "num_eval_episodes"),
+        "grad_clip_norm": _runtime_value(runtime_config, "grad_clip_norm"),
+        "tau": _runtime_value(runtime_config, "tau"),
+        "train_steps_per_iter": _runtime_value(
+            runtime_config, "train_steps_per_iter"
+        ),
+        "env_steps_per_train_step": _runtime_value(
+            runtime_config, "env_steps_per_train_step"
+        ),
     }
     if phase == "env_model":
         config.update(
             {
-                "start_lagrange": USER_START_LAGRANGE_ENV_MODEL,
-                "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
-                "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
+                "start_lagrange": _runtime_value(runtime_config, "start_lagrange"),
+                "initial_collection_steps": _runtime_value(
+                    runtime_config, "initial_collection_steps"
+                ),
+                "initial_learning_steps": _runtime_value(
+                    runtime_config, "initial_learning_steps"
+                ),
                 "collect_with_policy": False,
                 "formal_offline_warmup_updates": 0,
                 "freeze_latent_during_formal_rl": False,
@@ -363,13 +329,15 @@ def make_algorithm_config(phase):
     elif phase == "formal_rl":
         config.update(
             {
-                "start_lagrange": USER_START_LAGRANGE_FORMAL,
+                "start_lagrange": _runtime_value(runtime_config, "start_lagrange"),
                 "initial_collection_steps": 0,
                 "initial_learning_steps": 0,
                 "collect_with_policy": False,
-                "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
+                "formal_offline_warmup_updates": _runtime_value(
+                    runtime_config, "formal_offline_warmup_updates"
+                ),
                 "freeze_latent_during_formal_rl": (
-                    USER_FREEZE_LATENT_DURING_FORMAL_RL
+                    _runtime_value(runtime_config, "freeze_latent_during_formal_rl")
                 ),
             }
         )
@@ -378,32 +346,38 @@ def make_algorithm_config(phase):
     return config
 
 
-def _common_cli_defaults(phase, env_params):
+def _common_cli_defaults(phase, env_params, runtime_config):
     return {
         "domain_name": "Carla",
         "task_name": "Sensors",
-        "num_steps": USER_NUM_STEPS,
-        "max_episode_steps": USER_MAX_EPISODE_STEPS,
-        "eval_interval": USER_EVAL_INTERVAL,
-        "record_interval": USER_RECORD_INTERVAL,
-        "num_eval_episodes": USER_NUM_EVAL_EPISODES,
-        "seed": USER_SEED,
-        "buffer_size": USER_BUFFER_SIZE,
+        "num_steps": _runtime_value(runtime_config, "num_steps"),
+        "max_episode_steps": _runtime_value(runtime_config, "max_episode_steps"),
+        "eval_interval": _runtime_value(runtime_config, "eval_interval"),
+        "record_interval": _runtime_value(runtime_config, "record_interval"),
+        "num_eval_episodes": _runtime_value(runtime_config, "num_eval_episodes"),
+        "seed": _runtime_value(runtime_config, "seed"),
+        "buffer_size": _runtime_value(runtime_config, "buffer_size"),
         "cpu_threads": None,
         "cuda": True,
         "play": False,
         "play_episodes": 50,
         "scenario": "roundabout",
         "model_dir": None,
-        "output_root": USER_OUTPUT_ROOT,
+        "output_root": _runtime_value(runtime_config, "output_root"),
         "env_model_dir": USER_ENV_MODEL_DIR,
-        "run_name": USER_RUN_NAME,
+        "run_name": _runtime_value(runtime_config, "run_name"),
         "lock_npc_vehicles_to_user_config": True,
-        "checkpoint_interval": _resolved_checkpoint_interval(),
-        "checkpoint_keep": USER_CHECKPOINT_KEEP,
-        "export_tensorboard_images": USER_EXPORT_TENSORBOARD_IMAGES,
-        "tensorboard_image_format": USER_TENSORBOARD_IMAGE_FORMAT,
-        "tensorboard_image_dir_name": USER_TENSORBOARD_IMAGE_DIR_NAME,
+        "checkpoint_interval": _resolved_checkpoint_interval(runtime_config),
+        "checkpoint_keep": _runtime_value(runtime_config, "checkpoint_keep"),
+        "export_tensorboard_images": _runtime_value(
+            runtime_config, "export_tensorboard_images"
+        ),
+        "tensorboard_image_format": _runtime_value(
+            runtime_config, "tensorboard_image_format"
+        ),
+        "tensorboard_image_dir_name": _runtime_value(
+            runtime_config, "tensorboard_image_dir_name"
+        ),
         "port": env_params["port"],
         "town": env_params["town"],
         "num_vehicles": USER_NPC_VEHICLES,
@@ -475,39 +449,51 @@ def _common_cli_defaults(phase, env_params):
         "show_all_visualization_pages": False,
         "enable_display": env_params["enable_display"],
         "show_opencv_display": False,
-        "show_formal_reward_window": (
-            USER_SHOW_REWARD_COST_WINDOW if phase == "formal_rl" else False
-        ),
+        "show_formal_reward_window": bool(
+            _runtime_value(runtime_config, "show_reward_cost_window")
+        )
+        if phase == "formal_rl"
+        else False,
         "carla_root": USER_CARLA_ROOT,
-        "auto_start_carla": True,
+        "auto_start_carla": _runtime_value(runtime_config, "auto_start_carla"),
         "keep_carla_alive": False,
         "carla_start_timeout": 180,
         "carla_quality_level": None,
-        "carla_render_offscreen": not USER_SHOW_CARLA_WINDOW,
+        "carla_render_offscreen": not bool(
+            _runtime_value(runtime_config, "show_carla_ue4_window")
+        ),
         "carla_sound": False,
         "carla_res_x": 1024,
         "carla_res_y": 576,
-        "console_progress_only": USER_FORMAL_RL_CONSOLE_PROGRESS_ONLY,
+        "console_progress_only": _runtime_value(
+            runtime_config, "console_progress_only"
+        ),
         "entrypoint_training_phase": phase,
         "training_phase": phase,
     }
 
 
-def make_cli_defaults(phase):
-    env_params = make_environment_params(phase)
-    defaults = _common_cli_defaults(phase, env_params)
+def make_cli_defaults(phase, runtime_config):
+    env_params = make_environment_params(phase, runtime_config)
+    defaults = _common_cli_defaults(phase, env_params, runtime_config)
     if phase == "env_model":
         defaults.update(
             {
-                "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
-                "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
+                "initial_collection_steps": _runtime_value(
+                    runtime_config, "initial_collection_steps"
+                ),
+                "initial_learning_steps": _runtime_value(
+                    runtime_config, "initial_learning_steps"
+                ),
                 "training_start_mode": "restart_from_collection",
                 "resume_training": False,
                 "entrypoint_script": "train_env_model.py",
             }
         )
     elif phase == "formal_rl":
-        run_name, training_start_mode, resume_training = resolve_formal_run_defaults()
+        run_name, training_start_mode, resume_training = resolve_formal_run_defaults(
+            runtime_config
+        )
         defaults.update(
             {
                 "initial_collection_steps": 0,
@@ -516,7 +502,9 @@ def make_cli_defaults(phase):
                 "training_start_mode": training_start_mode,
                 "resume_training": resume_training,
                 "entrypoint_script": "train_ego_rl.py",
-                "show_formal_reward_window": USER_SHOW_REWARD_COST_WINDOW,
+                "show_formal_reward_window": bool(
+                    _runtime_value(runtime_config, "show_reward_cost_window")
+                ),
             }
         )
     else:
@@ -524,22 +512,26 @@ def make_cli_defaults(phase):
     return defaults
 
 
-def _resolved_checkpoint_interval():
-    if USER_CHECKPOINT_INTERVAL and USER_CHECKPOINT_INTERVAL > 0:
-        return int(USER_CHECKPOINT_INTERVAL)
-    return max(USER_ACTION_REPEAT, min(5000, max(1, USER_NUM_STEPS // 20)))
+def _resolved_checkpoint_interval(runtime_config):
+    checkpoint_interval = _runtime_value(runtime_config, "checkpoint_interval")
+    if checkpoint_interval and checkpoint_interval > 0:
+        return int(checkpoint_interval)
+    num_steps = int(_runtime_value(runtime_config, "num_steps"))
+    action_repeat = int(_runtime_value(runtime_config, "action_repeat"))
+    return max(action_repeat, min(5000, max(1, num_steps // 20)))
 
 
-def _selected_training_start_mode():
-    button = USER_RL_TRAINING_START_BUTTON
+def _selected_training_start_mode(runtime_config):
+    button = _runtime_value(runtime_config, "rl_training_start_button")
+    options = _runtime_value(runtime_config, "rl_training_start_button_options")
     if isinstance(button, str):
         stripped = button.strip()
         if stripped.isdigit():
             button = int(stripped)
-        elif stripped in USER_RL_TRAINING_START_BUTTON_OPTIONS.values():
+        elif stripped in options.values():
             return stripped
-    if button in USER_RL_TRAINING_START_BUTTON_OPTIONS:
-        return USER_RL_TRAINING_START_BUTTON_OPTIONS[button]
+    if button in options:
+        return options[button]
     raise ValueError("USER_RL_TRAINING_START_BUTTON 只能配置为 1 或 2。")
 
 
@@ -551,10 +543,12 @@ def _training_progress_env_step(progress):
     return int(progress.get("train_step", 0)) * int(progress.get("action_repeat", 1))
 
 
-def _progress_is_unfinished(progress):
+def _progress_is_unfinished(progress, runtime_config):
     if not progress:
         return True
-    return _training_progress_env_step(progress) < USER_NUM_STEPS
+    return _training_progress_env_step(progress) < int(
+        _runtime_value(runtime_config, "num_steps")
+    )
 
 
 def _progress_is_formal_rl(progress):
@@ -563,17 +557,18 @@ def _progress_is_formal_rl(progress):
     )
 
 
-def _run_name_matches_user_prefix(run_name):
-    return run_name == USER_RUN_NAME or run_name.startswith(f"{USER_RUN_NAME}-")
+def _run_name_matches_user_prefix(run_name, runtime_config):
+    user_run_name = _runtime_value(runtime_config, "run_name")
+    return run_name == user_run_name or run_name.startswith(f"{user_run_name}-")
 
 
-def _latest_unfinished_run_name():
-    scenario_root = os.path.join(USER_OUTPUT_ROOT, "roundabout")
+def _latest_unfinished_run_name(runtime_config):
+    scenario_root = os.path.join(_runtime_value(runtime_config, "output_root"), "roundabout")
     if not os.path.isdir(scenario_root):
         return None
     candidates = []
     for run_name in os.listdir(scenario_root):
-        if not _run_name_matches_user_prefix(run_name):
+        if not _run_name_matches_user_prefix(run_name, runtime_config):
             continue
         run_dir = os.path.join(scenario_root, run_name)
         progress_path = os.path.join(run_dir, "results", "progress.json")
@@ -585,7 +580,9 @@ def _latest_unfinished_run_name():
                 progress = json.load(f)
         except (OSError, json.JSONDecodeError):
             continue
-        if _progress_is_formal_rl(progress) and _progress_is_unfinished(progress):
+        if _progress_is_formal_rl(progress) and _progress_is_unfinished(
+            progress, runtime_config
+        ):
             candidates.append((os.path.getmtime(checkpoint_path), run_name))
     if not candidates:
         return None
@@ -593,15 +590,15 @@ def _latest_unfinished_run_name():
     return candidates[0][1]
 
 
-def resolve_formal_run_defaults():
-    start_mode = _selected_training_start_mode()
+def resolve_formal_run_defaults(runtime_config):
+    start_mode = _selected_training_start_mode(runtime_config)
     if start_mode == "restart_from_collection":
-        return USER_RUN_NAME, "restart_from_collection", False
+        return _runtime_value(runtime_config, "run_name"), "restart_from_collection", False
     if start_mode == "resume_latest_unfinished":
-        run_name = _latest_unfinished_run_name()
+        run_name = _latest_unfinished_run_name(runtime_config)
         if run_name is not None:
             return run_name, "resume_latest", True
-        return USER_RUN_NAME, "restart_from_collection", False
+        return _runtime_value(runtime_config, "run_name"), "restart_from_collection", False
     raise ValueError(f"未知正式 RL 训练启动模式：{start_mode}")
 
 
