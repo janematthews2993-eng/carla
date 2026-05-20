@@ -521,6 +521,10 @@ def _make_training_context(args, env_params, config, scenario, log_dir):
                 "tm_disable_auto_lane_change": bool(
                     env_params["tm_disable_auto_lane_change"]
                 ),
+                "tm_random_seed": int(env_params.get("tm_random_seed", 0)),
+                "tm_randomize_seed_per_reset": bool(
+                    env_params.get("tm_randomize_seed_per_reset", False)
+                ),
                 "npc_spawn_exclusion_radius": float(
                     env_params["npc_spawn_exclusion_radius"]
                 ),
@@ -579,6 +583,12 @@ def _make_training_context(args, env_params, config, scenario, log_dir):
                 ),
                 "emergency_blocked_stuck_grace_steps": int(
                     env_params.get("emergency_blocked_stuck_grace_steps", 0)
+                ),
+                "stuck_speed_threshold": float(
+                    env_params.get("stuck_speed_threshold", 0.35)
+                ),
+                "stuck_progress_epsilon": float(
+                    env_params.get("stuck_progress_epsilon", 0.03)
                 ),
                 "terminate_on_route_deviation": bool(
                     env_params.get("terminate_on_route_deviation", False)

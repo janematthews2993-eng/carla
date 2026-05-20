@@ -59,6 +59,9 @@ USER_NPC_SPAWN_EXCLUSION_RADIUS = 8.0
 # 是否每个 episode 随机 Traffic Manager 种子：False 更可复现。
 USER_NPC_RANDOMIZE_EACH_EPISODE = False
 
+# Traffic Manager 固定随机种子：USER_NPC_RANDOMIZE_EACH_EPISODE=False 时生效。
+USER_TM_RANDOM_SEED = 0
+
 # NPC 跟车距离：Traffic Manager 设置的前车安全距离，单位米。
 USER_TM_DISTANCE = 3.0
 
@@ -107,6 +110,12 @@ USER_FORMAL_RL_DISABLE_ANTI_STALL = True
 # 是否启用转向安全夹紧：False 表示不替 actor 做转向安全接管。
 USER_FORMAL_STEER_SAFETY_CLAMP = False
 
+# 转向安全横向偏差阈值：启用转向安全夹紧时使用，单位米。
+USER_STEER_SAFETY_LATERAL_THRESHOLD = 0.45
+
+# 转向安全航向误差阈值：启用转向安全夹紧时使用，单位弧度。
+USER_STEER_SAFETY_YAW_THRESHOLD = 0.22
+
 # 是否启用自适应控制包络：False 表示不按路况动态收紧 actor 控制。
 USER_ADAPTIVE_CONTROL_ENABLED = False
 
@@ -121,6 +130,9 @@ USER_FORMAL_NPC_WARMUP_VEHICLES = USER_NPC_VEHICLES
 
 # 正式 RL 课程 warmup 步数：启用课程时控制过渡长度。
 USER_FORMAL_CURRICULUM_WARMUP_STEPS = 30000
+
+# NPC 数量课程 warmup 步数：启用 NPC 课程时控制车辆数过渡长度。
+USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS = USER_FORMAL_CURRICULUM_WARMUP_STEPS
 
 # 课程初期终止宽限倍率：启用课程时放大终止宽限。
 USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER = 1.0
@@ -195,6 +207,12 @@ USER_ROUTE_DEVIATION_GRACE_STEPS = 16
 
 # 怠速卡住终止宽限步数：连续低速/无进展达到该步数后终止。
 USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 40
+
+# 卡住速度阈值：低于该速度并且路线进展不足时计入卡住，单位 m/s。
+USER_STUCK_SPEED_THRESHOLD_MPS = 0.35
+
+# 卡住进展阈值：单步路线进展不超过该值时视为无明显进展，单位米。
+USER_STUCK_PROGRESS_EPSILON_M = 0.03
 
 # 前方堵塞卡住终止宽限步数：紧急堵塞连续达到该步数后终止。
 USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS = 12
@@ -295,6 +313,7 @@ def _base_environment_params(runtime_config):
             "npc_spawn_mode": USER_NPC_SPAWN_MODE,
             "npc_base1_spawn_radius_m": USER_NPC_BASE1_SPAWN_RADIUS_M,
             "npc_spawn_exclusion_radius": USER_NPC_SPAWN_EXCLUSION_RADIUS,
+            "tm_random_seed": USER_TM_RANDOM_SEED,
             "tm_randomize_seed_per_reset": USER_NPC_RANDOMIZE_EACH_EPISODE,
             "tm_distance": USER_TM_DISTANCE,
             "tm_hybrid_physics": USER_TM_HYBRID_PHYSICS,
@@ -326,6 +345,10 @@ def _base_environment_params(runtime_config):
             "formal_pid_forbidden": True,
             "anti_stall_pid_free": True,
             "steer_safety_clamp": USER_FORMAL_STEER_SAFETY_CLAMP,
+            "steer_safety_lateral_threshold": (
+                USER_STEER_SAFETY_LATERAL_THRESHOLD
+            ),
+            "steer_safety_yaw_threshold": USER_STEER_SAFETY_YAW_THRESHOLD,
             "adaptive_control_enabled": USER_ADAPTIVE_CONTROL_ENABLED,
             "adaptive_reference_npc_vehicles": USER_NPC_VEHICLES,
             "formal_terminate_on_solid_or_offroad": (
@@ -342,6 +365,8 @@ def _base_environment_params(runtime_config):
             ),
             "route_deviation_grace_steps": USER_ROUTE_DEVIATION_GRACE_STEPS,
             "stuck_terminal_grace_steps": USER_FORMAL_IDLE_STUCK_GRACE_STEPS,
+            "stuck_speed_threshold": USER_STUCK_SPEED_THRESHOLD_MPS,
+            "stuck_progress_epsilon": USER_STUCK_PROGRESS_EPSILON_M,
             "emergency_blocked_stuck_grace_steps": (
                 USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS
             ),
@@ -352,7 +377,9 @@ def _base_environment_params(runtime_config):
             ),
             "formal_npc_curriculum_enabled": USER_FORMAL_NPC_CURRICULUM_ENABLED,
             "formal_npc_warmup_vehicles": USER_FORMAL_NPC_WARMUP_VEHICLES,
-            "formal_npc_curriculum_warmup_steps": USER_FORMAL_CURRICULUM_WARMUP_STEPS,
+            "formal_npc_curriculum_warmup_steps": (
+                USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS
+            ),
             "formal_curriculum_initial_throttle_cap": (
                 USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP
             ),
