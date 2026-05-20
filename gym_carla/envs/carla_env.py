@@ -116,6 +116,10 @@ class CarlaEnv(gym.Env):
         self.tm_hybrid_physics = params.get('tm_hybrid_physics', True)
         self.tm_hybrid_radius = params.get('tm_hybrid_radius', 70.0)
         self.tm_speed_difference = params.get('tm_speed_difference', -10.0)
+        tm_target_speed_mps = params.get('tm_target_speed_mps', None)
+        self.tm_target_speed_mps = (
+            0.0 if tm_target_speed_mps is None else max(0.0, float(tm_target_speed_mps))
+        )
         self.tm_disable_auto_lane_change = params.get('tm_disable_auto_lane_change', True)
         self.tm_random_seed = int(params.get('tm_random_seed', 0))
         self.tm_randomize_seed_per_reset = bool(params.get('tm_randomize_seed_per_reset', False))
@@ -863,13 +867,28 @@ class CarlaEnv(gym.Env):
         if self.tm_randomize_seed_per_reset:
             tm_random_seed = random.randrange(0, 2 ** 31)
         self.traffic_manager.set_random_device_seed(tm_random_seed)
-        self.traffic_manager.global_percentage_speed_difference(float(self.tm_speed_difference))
+        if self.tm_target_speed_mps > 0.0:
+            self.traffic_manager.global_percentage_speed_difference(0.0)
+        else:
+            self.traffic_manager.global_percentage_speed_difference(float(self.tm_speed_difference))
         self.traffic_manager.set_hybrid_physics_mode(bool(self.tm_hybrid_physics))
         if self.tm_hybrid_physics:
             if hasattr(self.traffic_manager, 'set_hybrid_physics_radius'):
                 self.traffic_manager.set_hybrid_physics_radius(float(self.tm_hybrid_radius))
             elif hasattr(self.traffic_manager, 'set_hybrid_mode_radius'):
                 self.traffic_manager.set_hybrid_mode_radius(float(self.tm_hybrid_radius))
+
+    def _apply_npc_speed_control(self, vehicle):
+        if self.tm_target_speed_mps > 0.0:
+            target_speed_kmh = float(self.tm_target_speed_mps) * 3.6
+            if hasattr(self.traffic_manager, 'set_desired_speed'):
+                self.traffic_manager.set_desired_speed(vehicle, target_speed_kmh)
+                return
+            speed_limit_kmh = max(0.1, float(vehicle.get_speed_limit()))
+            speed_difference = 100.0 * (1.0 - target_speed_kmh / speed_limit_kmh)
+            self.traffic_manager.vehicle_percentage_speed_difference(vehicle, speed_difference)
+            return
+        self.traffic_manager.vehicle_percentage_speed_difference(vehicle, float(self.tm_speed_difference))
 
     def _create_vehicle_bluepprint(self,
                                    actor_filter,
@@ -2614,7 +2633,7 @@ class CarlaEnv(gym.Env):
                 self.traffic_manager.distance_to_leading_vehicle(vehicle, float(self.tm_distance))
             if self.tm_disable_auto_lane_change:
                 self.traffic_manager.auto_lane_change(vehicle, False)
-            self.traffic_manager.vehicle_percentage_speed_difference(vehicle, float(self.tm_speed_difference))
+            self._apply_npc_speed_control(vehicle)
             self.vehicle_list.append(vehicle)
             return True
         return False

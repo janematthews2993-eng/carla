@@ -71,8 +71,11 @@ USER_TM_HYBRID_PHYSICS = False
 # 混合物理半径：启用混合物理时，ego 周围该半径内保留完整物理，单位米。
 USER_TM_HYBRID_RADIUS = 70.0
 
-# NPC 速度差百分比：CARLA TM 中负值通常表示比默认限速更快。
+# NPC 速度差百分比：当未配置绝对目标速度时使用；CARLA TM 中负值通常表示比默认限速更快。
 USER_TM_SPEED_DIFFERENCE = -40.0
+
+# NPC 绝对目标速度：单位 m/s；20 km/h = 20.0 / 3.6 m/s。
+USER_NPC_TARGET_SPEED_MPS = 20.0 / 3.6
 
 # 是否禁止 NPC 自动变道：True 会调用 auto_lane_change(vehicle, False)。
 USER_TM_DISABLE_AUTO_LANE_CHANGE = True
@@ -328,6 +331,7 @@ def _base_environment_params(runtime_config):
             "tm_hybrid_physics": USER_TM_HYBRID_PHYSICS,
             "tm_hybrid_radius": USER_TM_HYBRID_RADIUS,
             "tm_speed_difference": USER_TM_SPEED_DIFFERENCE,
+            "tm_target_speed_mps": USER_NPC_TARGET_SPEED_MPS,
             "tm_disable_auto_lane_change": USER_TM_DISABLE_AUTO_LANE_CHANGE,
             "desired_speed": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,
             "pid_target_speed_mps": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,
@@ -928,6 +932,7 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "tm_hybrid_physics",
         "tm_hybrid_radius",
         "tm_speed_difference",
+        "tm_target_speed_mps",
         "tm_disable_auto_lane_change",
         "tm_random_seed",
         "tm_randomize_seed_per_reset",

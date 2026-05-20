@@ -564,6 +564,11 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "tm_hybrid_physics": bool(env_params["tm_hybrid_physics"]),
                 "tm_hybrid_radius": float(env_params["tm_hybrid_radius"]),
                 "tm_speed_difference": float(env_params["tm_speed_difference"]),
+                "tm_target_speed_mps": (
+                    None
+                    if env_params.get("tm_target_speed_mps") is None
+                    else float(env_params["tm_target_speed_mps"])
+                ),
                 "tm_disable_auto_lane_change": bool(
                     env_params["tm_disable_auto_lane_change"]
                 ),
