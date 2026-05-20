@@ -8,7 +8,7 @@ import envparameter as envcfg
 from train_safe_common import cli
 
 # ========================= 正式 RL 训练用户配置区 =========================
-# 训练输出根目录：正式 RL 的模型、日志和 TensorBoard 都写到这里。
+# 训练输出根目录：正式 RL 的模型、日志、checkpoint 和 TensorBoard 都写到这里。
 USER_OUTPUT_ROOT = os.path.join(envcfg.PROJECT_ROOT, "training_runs")
 
 # 本次正式 RL 运行名：最终目录位于 training_runs/roundabout/ 下。
@@ -56,7 +56,7 @@ USER_EVAL_INTERVAL = 25 * 10**3
 # 日志记录间隔步数：控制 TensorBoard/控制台记录频率。
 USER_RECORD_INTERVAL = 10**3
 
-# 每次评估的回合数。
+# 每次评估的回合数：控制一次评估跑多少个 episode。
 USER_NUM_EVAL_EPISODES = 10
 
 # 自动保存间隔；0 表示按总步数自动推导。
@@ -77,30 +77,40 @@ USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
 # 随机种子。
 USER_SEED = 0
 
-# SLAC 序列长度。
+# SLAC 序列长度：从 envmodel replay 中读取连续序列的长度。
 USER_NUM_SEQUENCES = 10
 
 # cost 折扣因子：正式 RL 启动后必须等于 envmodel 契约。
 USER_GAMMA_C = 0.995
 
-# replay buffer 容量。
+# replay buffer 容量：正式 RL 训练期间保存交互数据的最大容量。
 USER_BUFFER_SIZE = 2 * 10**5
 
-# latent/SAC 网络维度。
+# SLAC 特征维度：必须与 envmodel 网络结构兼容。
 USER_FEATURE_DIM = 256
+
+# latent 第一层随机变量维度：必须与 envmodel 网络结构兼容。
 USER_Z1_DIM = 32
+
+# latent 第二层随机变量维度：必须与 envmodel 网络结构兼容。
 USER_Z2_DIM = 256
+
+# actor/critic/latent MLP 隐藏层宽度：必须与加载权重结构兼容。
 USER_HIDDEN_UNITS = (256, 256)
 
-# latent 和 SAC 的 batch size。
+# latent batch size：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_BATCH_SIZE_LATENT = 32
+
+# SAC batch size：正式 RL 更新 actor/critic/safety critic 使用。
 USER_BATCH_SIZE_SAC = 128
 
-# SAC 和 latent 学习率。
+# SAC 学习率：正式 RL actor/critic/safety critic 优化器使用。
 USER_LR_SAC = 1e-4
+
+# latent 学习率：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_LR_LATENT = 1e-4
 
-# 初始熵系数。
+# 初始熵系数：控制 SAC 探索熵项初值。
 USER_START_ALPHA = 4e-3
 
 # 正式 RL 阶段安全拉格朗日乘子初值。
@@ -109,28 +119,31 @@ USER_START_LAGRANGE = 0.1
 # episode 级 cost 预算：正式 RL 启动后必须等于 envmodel 契约。
 USER_BUDGET = 75.0
 
-# 梯度裁剪阈值。
+# 梯度裁剪阈值：防止正式 RL 网络更新时梯度过大。
 USER_GRAD_CLIP_NORM = 40.0
 
-# 目标网络软更新系数。
+# 目标网络软更新系数：控制 critic 目标网络更新速度。
 USER_TAU = 5e-3
 
-# 每轮训练的梯度更新步数。
+# 每轮训练的梯度更新步数：控制每个训练循环内的网络更新次数。
 USER_TRAIN_STEPS_PER_ITER = 100
 
-# 每轮训练对应的环境步跨度。
+# 每轮训练对应的环境步跨度：控制环境交互和训练更新的节奏关系。
 USER_ENV_STEPS_PER_TRAIN_STEP = 100
 
 # 正式 RL 启动按钮：1 基于已完成 envmodel 新开正式 RL；2 自动续训最近未完成正式 RL。
 USER_RL_TRAINING_START_BUTTON = 1
 USER_RL_TRAINING_START_BUTTON_OPTIONS = {
+    # 选项 1：从已完成 envmodel 新建一个正式 RL 运行。
     1: "restart_formal_rl",
+    # 选项 2：自动查找最近未完成的正式 RL checkpoint 并续训。
     2: "resume_latest_unfinished",
 }
 
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False
 
+# 运行配置汇总：由上方 USER_* 参数自动组装，通常不要直接修改该字典。
 USER_RUNTIME_CONFIG = {
     "output_root": USER_OUTPUT_ROOT,
     "run_name": USER_RUN_NAME,
@@ -203,18 +216,28 @@ LOCKED_FORMAL_CLI_OPTIONS = {
 }
 LOCKED_FORMAL_CLI_PREFIXES = ("--tm-", "--no-tm-")
 
+# envmodel 读取目录只读别名：真实路径在 envparameter.py 中统一配置。
 USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
+
+# NPC 车辆数只读别名：具体数值必须在 envparameter.py 中统一修改。
 USER_NPC_VEHICLES = envcfg.USER_NPC_VEHICLES
 
+# 算法配置派生值：由 USER_RUNTIME_CONFIG 生成，正式 RL 会再用 envmodel 契约校验。
 USER_ALGORITHM_CONFIG = envcfg.make_algorithm_config(
     FORMAL_RL_TRAINING_PHASE, USER_RUNTIME_CONFIG
 )
+
+# 环境参数派生值：由 envparameter.py 环境契约和本入口运行配置生成。
 USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(
     FORMAL_RL_TRAINING_PHASE, USER_RUNTIME_CONFIG
 )
+
+# CLI 默认值派生值：保证 train_ego_rl.py 固定以 formal_rl 阶段启动。
 USER_CLI_DEFAULTS = envcfg.make_cli_defaults(
     FORMAL_RL_TRAINING_PHASE, USER_RUNTIME_CONFIG
 )
+
+# 场景路线覆盖：来自 envparameter.py 的 roundabout 路线配置。
 USER_SCENARIO_OVERRIDES = envcfg.USER_SCENARIO_OVERRIDES
 
 

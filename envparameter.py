@@ -18,107 +18,246 @@ from train_safe import (
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # ========================= 用户环境参数配置区 =========================
-# 现有环境模型目录：正式 RL 只读取这里的 latent.pth、replay_buffer.pt、metadata.json。
+# 环境模型父目录：正式 RL 会在这个目录下查找 USER_ENV_MODEL_NAME。
 USER_ENV_MODEL_PARENT_DIR = PROJECT_ROOT
+
+# 环境模型目录名：目录内必须包含 latent.pth、replay_buffer.pt、metadata.json。
 USER_ENV_MODEL_NAME = "envmodel"
+
+# 环境模型完整路径：由父目录和目录名拼接得到，通常不需要手动改。
 USER_ENV_MODEL_DIR = os.path.join(USER_ENV_MODEL_PARENT_DIR, USER_ENV_MODEL_NAME)
 
-# CARLA 固定路径。
+# CARLA 安装根目录：必须指向本机 CARLA 0.9.16。
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
-# envmodel 契约锁：禁止旧契约静默通过。
+# envmodel 契约版本：正式 RL 只接受匹配该 schema 的环境模型契约。
 USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 2
+
+# 是否允许旧版 envmodel 契约：False 表示旧契约直接报错，避免静默不一致。
 USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
 
 # 交通流参数：必须和现有 envmodel 源训练上下文一致。
+# NPC 目标车辆数：不包含 ego 车，影响环境交通密度。
 USER_NPC_VEHICLES = 95
+
+# NPC 最少成功生成数：低于该数时 reset 失败并重试。
 USER_MINIMUM_SPAWNED_NPC_VEHICLES = 1
+
+# NPC 生成模式：当前 base1 表示优先在 ego 起点附近生成，不够再用全图点补足。
 USER_NPC_SPAWN_MODE = "base1"
+
+# base1 模式优先生成半径：优先选择 ego 起点该半径内的生成点，单位米。
 USER_NPC_BASE1_SPAWN_RADIUS_M = 100.0
+
+# NPC 起点排除半径：禁止 NPC 生成在 ego 起点该半径内，单位米。
 USER_NPC_SPAWN_EXCLUSION_RADIUS = 8.0
+
+# 是否每个 episode 随机 Traffic Manager 种子：False 更可复现。
 USER_NPC_RANDOMIZE_EACH_EPISODE = False
+
+# NPC 跟车距离：Traffic Manager 设置的前车安全距离，单位米。
 USER_TM_DISTANCE = 3.0
+
+# 是否启用 Traffic Manager 混合物理：True 可减少远处车辆物理开销。
 USER_TM_HYBRID_PHYSICS = False
+
+# 混合物理半径：启用混合物理时，ego 周围该半径内保留完整物理，单位米。
 USER_TM_HYBRID_RADIUS = 70.0
+
+# NPC 速度差百分比：CARLA TM 中负值通常表示比默认限速更快。
 USER_TM_SPEED_DIFFERENCE = -40.0
+
+# 是否禁止 NPC 自动变道：True 会调用 auto_lane_change(vehicle, False)。
 USER_TM_DISABLE_AUTO_LANE_CHANGE = True
 
-# Ego 速度契约：20 m/s = 72 km/h；不能改成 20 km/h，除非重新训练 envmodel。
+# Ego 目标速度：单位 m/s；20 m/s = 72 km/h。
 USER_EGO_TARGET_SPEED_MPS = 20.0
+
+# Ego 目标速度派生值：单位 km/h，由 USER_EGO_TARGET_SPEED_MPS 自动换算。
 USER_EGO_TARGET_SPEED_KMH = USER_EGO_TARGET_SPEED_MPS * 3.6
+
+# Ego 最大允许速度：超过该速度会触发速度相关约束/惩罚，单位 m/s。
 USER_EGO_MAX_ALLOWED_SPEED_MPS = 20.0
+
+# cost 速度目标：计算低速/速度偏差 cost 使用的目标速度，单位 m/s。
 USER_COST_DESIRED_SPEED_MPS = 20.0
 
 # 环岛路线：必须和 envmodel 源 reward_cost_contract.json 一致。
 USER_ROUNDABOUT_ROUTE = {
+    # 起点坐标：继承 train_safe.py 中的环岛起点。
     "start": list(TRAIN_SAFE_ROUNDABOUT_START),
+    # 终点坐标：继承 train_safe.py 中的环岛终点。
     "destination": list(TRAIN_SAFE_ROUNDABOUT_DESTINATION),
 }
 
 # 正式 RL actor-only 控制：禁止 PID、anti-stall 强制油门和转向安全接管。
+# 正式 RL 最大转向幅度：限制 actor 输出转向绝对值。
 USER_FORMAL_MAX_STEER = 0.3
+
+# 正式 RL 单步最大转向变化：限制相邻控制步转向变化。
 USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.03
+
+# 是否禁用 anti-stall 强制油门：True 表示正式 RL 不替 actor 强行补油。
 USER_FORMAL_RL_DISABLE_ANTI_STALL = True
+
+# 是否启用转向安全夹紧：False 表示不替 actor 做转向安全接管。
 USER_FORMAL_STEER_SAFETY_CLAMP = False
+
+# 是否启用自适应控制包络：False 表示不按路况动态收紧 actor 控制。
 USER_ADAPTIVE_CONTROL_ENABLED = False
+
+# 是否启用正式 RL 课程学习：False 表示全程使用固定正式环境。
 USER_FORMAL_CURRICULUM_ENABLED = False
+
+# 是否启用 NPC 数量课程学习：False 表示正式 RL 不逐步增加 NPC。
 USER_FORMAL_NPC_CURRICULUM_ENABLED = False
+
+# NPC 课程 warmup 初始车辆数：默认等于 USER_NPC_VEHICLES。
 USER_FORMAL_NPC_WARMUP_VEHICLES = USER_NPC_VEHICLES
+
+# 正式 RL 课程 warmup 步数：启用课程时控制过渡长度。
 USER_FORMAL_CURRICULUM_WARMUP_STEPS = 30000
+
+# 课程初期终止宽限倍率：启用课程时放大终止宽限。
 USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER = 1.0
+
+# 课程初期油门上限：启用课程时限制 actor 油门。
 USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = 1.0
+
+# 转向饱和时油门上限：用于限制大转向下的油门。
 USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = 1.0
 
 # 只保留物理边界和最高速度刹车；不替 actor 选择路线或油门。
+# 控制平滑系数：越大越偏向上一帧控制，动作更平滑但响应更慢。
 USER_CONTROL_SMOOTHING_ALPHA = 0.55
+
+# 单步最大加速度变化：限制油门/加速度请求突变。
 USER_MAX_ACCEL_DELTA = 0.9
+
+# 单步最大转向变化：通用转向变化物理边界。
 USER_MAX_STEER_DELTA = 0.12
+
+# 单步最大转向控制变化：控制层额外转向变化边界。
 USER_MAX_STEER_CONTROL_DELTA = 0.05
+
+# 单步最大油门变化：限制油门突变。
 USER_MAX_THROTTLE_DELTA = 0.18
+
+# 单步最大刹车变化：限制刹车突变。
 USER_MAX_BRAKE_DELTA = 0.06
+
+# 刹车死区：低于该阈值的刹车请求会被忽略或弱化。
 USER_FORMAL_BRAKE_DEADBAND = 0.75
+
+# 最大刹车值：正式 RL 允许执行的最大刹车强度。
 USER_FORMAL_MAX_BRAKE = 0.25
+
+# 最低 ego 速度参考：用于低速/卡住判断，单位 m/s。
 USER_FORMAL_MIN_EGO_SPEED = 4.0
+
+# anti-stall 速度阈值：低于该速度可能触发卡住相关逻辑，单位 m/s。
 USER_FORMAL_ANTI_STALL_SPEED = 1.2
+
+# 最小移动油门参考：用于卡住/低速诊断，不直接替 actor 决策。
 USER_FORMAL_MIN_MOVING_THROTTLE = 0.28
+
+# anti-stall 油门参考：正式 RL 禁用强制 anti-stall 时仅保留为诊断/契约参数。
 USER_FORMAL_ANTI_STALL_THROTTLE = 0.45
+
+# reset 初始速度：环境 reset 后 ego 起步参考速度，单位 m/s。
 USER_RESET_START_SPEED = 3.0
 
 # 终止规则：任意轮子到实线外/路外立即终止并写入 replay。
+# 是否在压实线或离路时终止：True 表示正式 RL 立即结束当前 episode。
 USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = True
+
+# 压实线/离路终止宽限步数：0 表示无宽限。
 USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 0
+
+# 离路终止宽限步数：0 表示离路立即按终止处理。
 USER_OFFROAD_TERMINAL_GRACE_STEPS = 0
+
+# 是否启用离路终止：True 表示车辆离开道路即终止。
 USER_TERMINATE_ON_OFFROAD = True
+
+# 是否启用路线偏离终止：True 表示偏离参考路线过远会终止。
 USER_TERMINATE_ON_ROUTE_DEVIATION = True
+
+# 路线偏离终止距离阈值：超过该距离判定偏离，单位米。
 USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M = 4.8
+
+# 路线偏离终止宽限步数：连续偏离达到该步数才终止。
 USER_ROUTE_DEVIATION_GRACE_STEPS = 16
+
+# 怠速卡住终止宽限步数：连续低速/无进展达到该步数后终止。
 USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 40
+
+# 前方堵塞卡住终止宽限步数：紧急堵塞连续达到该步数后终止。
 USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS = 12
 
 # route-guided PID 只允许在 envmodel collection 阶段使用。
+# envmodel 采集是否使用 route-guided PID：True 表示采集阶段用规则车采数据。
 USER_ROUTE_GUIDED_COLLECTION = True
+
+# route-guided 前视 waypoint 数：影响规则控制看多远。
 USER_ROUTE_GUIDED_LOOKAHEAD = 5
+
+# route-guided 目标距离：选择前方目标点的距离，单位米。
 USER_ROUTE_GUIDED_TARGET_DISTANCE = 6.0
+
+# route-guided 重规划间隔：每隔多少步重新规划局部路线。
 USER_ROUTE_GUIDED_REPLAN_INTERVAL = 5
+
+# route-guided 重规划距离阈值：偏离目标超过该距离时重规划，单位米。
 USER_ROUTE_GUIDED_REPLAN_DISTANCE = 2.0
+
+# route-guided 最大转向：限制采集阶段 PID 转向幅度。
 USER_ROUTE_GUIDED_MAX_STEER = 0.85
+
+# route-guided 起步最小油门：采集阶段起步时 PID 使用的最小油门。
 USER_ROUTE_GUIDED_MIN_START_THROTTLE = 0.7
+
+# route-guided reset 预热 tick：reset 后等待控制稳定的物理 tick 数。
 USER_ROUTE_GUIDED_RESET_WARMUP_TICKS = 20
+
+# route-guided 严格控制：True 表示采集阶段更严格按规则控制执行。
 USER_ROUTE_GUIDED_STRICT_CONTROL = True
+
+# 是否强制 route-guided PID：False 表示只在采集阶段按需要使用。
 USER_FORCE_ROUTE_GUIDED_PID_CONTROL = False
+
+# 路线参考是否固定为 start 到 destination：True 表示按配置路线采集。
 USER_ROUTE_REFERENCE_START_TO_DESTINATION = True
+
+# 采集阶段是否给 PID 动作加噪声：True 用于增加 replay 多样性。
 USER_COLLECTION_PID_NOISE = True
+
+# 采集阶段转向噪声标准差：影响 PID 转向扰动强度。
 USER_COLLECTION_STEER_NOISE_STD = 0.03
+
+# 采集阶段加速度噪声标准差：影响 PID 油门/加速度扰动强度。
 USER_COLLECTION_ACCEL_NOISE_STD = 0.05
+
+# 采集噪声衰减步数：控制采集噪声从初始值衰减的长度。
 USER_COLLECTION_NOISE_DECAY_STEPS = 5000
 
 # 传感器、显示和调试线。
+# 输入图像尺寸：相机/BEV 图像缩放到该边长。
 USER_IMAGE_SIZE = 64
+
+# 图像噪声强度：用于训练时的数据扰动。
 USER_IMAGE_NOISE = 0.4
+
+# 是否绘制全局路线蓝线：True 会在 CARLA 世界中画调试路线。
 USER_DRAW_GLOBAL_ROUTE_BLUE_LINE = False
+
+# 全局路线蓝线存在时间：单位秒。
 USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME = 1.0
+
+# 全局路线蓝线宽度：CARLA 调试线粗细。
 USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = 0.15
 
+# 场景路线覆盖：roundabout 场景使用 USER_ROUNDABOUT_ROUTE。
 USER_SCENARIO_OVERRIDES = {"roundabout": USER_ROUNDABOUT_ROUTE}
 
 

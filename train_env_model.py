@@ -8,17 +8,17 @@ import envparameter as envcfg
 from train_safe_common import cli
 
 # ========================= envmodel 采集和训练用户配置区 =========================
-# 训练输出根目录：采集数据、模型、日志和 TensorBoard 都写到这里。
+# 训练输出根目录：envmodel 采集数据、模型、日志和 TensorBoard 都写到这里。
 USER_OUTPUT_ROOT = os.path.join(envcfg.PROJECT_ROOT, "training_runs")
 
 # 本次 envmodel 训练运行名：最终目录位于 training_runs/roundabout/ 下。
 USER_RUN_NAME = "envmodel"
 
 # 初始环境采集步数：只采集真实 CARLA 交互数据，不更新策略。
-USER_INITIAL_COLLECTION_STEPS = 10000
+USER_INITIAL_COLLECTION_STEPS = 40000
 
 # 初始 latent/envmodel 学习步数：使用已采集 replay 预训练环境模型。
-USER_INITIAL_LEARNING_STEPS = 20000
+USER_INITIAL_LEARNING_STEPS = 80000
 
 # 每个高层动作在 CARLA 中重复的次数：必须和后续正式 RL 契约一致。
 USER_ACTION_REPEAT = 4
@@ -39,18 +39,18 @@ USER_AUTO_START_CARLA = True
 USER_SHOW_CARLA_UE4_WINDOW = False
 
 # 是否打开 pygame 传感器窗口；训练时建议 False，调试可改 True。
-USER_SHOW_PYGAME_WINDOW = False
+USER_SHOW_PYGAME_WINDOW = True
 
 # 是否启用 CARLA no_rendering_mode；True 会导致相机图像为空，训练通常必须 False。
 USER_CARLA_NO_RENDERING_MODE = False
 
-# 评估间隔步数：每隔多少环境步跑一次评估。
+# 评估间隔步数：envmodel 阶段通常不进入正式评估，仅保留共享框架配置。
 USER_EVAL_INTERVAL = 25 * 10**3
 
 # 日志记录间隔步数：控制 TensorBoard/控制台记录频率。
 USER_RECORD_INTERVAL = 10**3
 
-# 每次评估的回合数。
+# 每次评估的回合数：envmodel 阶段通常不触发正式 RL 评估。
 USER_NUM_EVAL_EPISODES = 10
 
 # 自动保存间隔；0 表示按总步数自动推导。
@@ -71,30 +71,40 @@ USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
 # 随机种子。
 USER_SEED = 0
 
-# SLAC 序列长度。
+# SLAC 序列长度：latent/envmodel 从 replay 中取连续序列的长度。
 USER_NUM_SEQUENCES = 10
 
-# cost 折扣因子。
+# cost 折扣因子：写入 envmodel 契约，正式 RL 必须保持一致。
 USER_GAMMA_C = 0.995
 
-# replay buffer 容量。
+# replay buffer 容量：控制环境采集数据最多保存多少 transition。
 USER_BUFFER_SIZE = 2 * 10**5
 
-# latent/SAC 网络维度。
+# SLAC 特征维度：编码器输出特征大小。
 USER_FEATURE_DIM = 256
+
+# latent 第一层随机变量维度。
 USER_Z1_DIM = 32
+
+# latent 第二层随机变量维度。
 USER_Z2_DIM = 256
+
+# actor/critic/latent MLP 隐藏层宽度。
 USER_HIDDEN_UNITS = (256, 256)
 
-# latent 和 SAC 的 batch size。
+# latent/envmodel 训练 batch size。
 USER_BATCH_SIZE_LATENT = 32
+
+# SAC 网络 batch size：envmodel 阶段保留为共享算法构造参数。
 USER_BATCH_SIZE_SAC = 128
 
-# SAC 和 latent 学习率。
+# SAC 学习率：envmodel 阶段不进行正式 RL，仅保留为共享算法构造参数。
 USER_LR_SAC = 1e-4
+
+# latent/envmodel 学习率。
 USER_LR_LATENT = 1e-4
 
-# 初始熵系数。
+# 初始熵系数：envmodel 阶段不更新 actor，仅保留为共享算法构造参数。
 USER_START_ALPHA = 4e-3
 
 # envmodel 阶段安全拉格朗日乘子初值。
@@ -103,16 +113,16 @@ USER_START_LAGRANGE = 0.02
 # episode 级 cost 预算：必须和论文/envmodel 契约一致。
 USER_BUDGET = 75.0
 
-# 梯度裁剪阈值。
+# 梯度裁剪阈值：防止 latent/envmodel 更新时梯度过大。
 USER_GRAD_CLIP_NORM = 40.0
 
-# 目标网络软更新系数。
+# 目标网络软更新系数：共享算法构造参数。
 USER_TAU = 5e-3
 
-# 每轮训练的梯度更新步数。
+# 每轮训练的梯度更新步数：控制训练器每次循环执行多少次网络更新。
 USER_TRAIN_STEPS_PER_ITER = 100
 
-# 每轮训练对应的环境步跨度。
+# 每轮训练对应的环境步跨度：控制环境步和训练更新的节奏关系。
 USER_ENV_STEPS_PER_TRAIN_STEP = 100
 
 # 控制台是否只输出正式 RL 简洁进度；envmodel 阶段固定 False。
@@ -124,6 +134,7 @@ ENV_MODEL_INTERNAL_PROGRESS_STEPS = (
     USER_INITIAL_COLLECTION_STEPS + USER_INITIAL_LEARNING_STEPS
 )
 
+# 运行配置汇总：由上方 USER_* 参数自动组装，通常不要直接修改该字典。
 USER_RUNTIME_CONFIG = {
     "output_root": USER_OUTPUT_ROOT,
     "run_name": USER_RUN_NAME,
@@ -181,11 +192,24 @@ LOCKED_ENV_MODEL_CLI_OPTIONS = {
 }
 LOCKED_ENV_MODEL_CLI_PREFIXES = ("--tm-", "--no-tm-")
 
+# NPC 车辆数只读别名：具体数值必须在 envparameter.py 中统一修改。
 USER_NPC_VEHICLES = envcfg.USER_NPC_VEHICLES
+
+# envmodel 输出目录别名：真实路径在 envparameter.py 中统一配置。
 USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
+
+# 算法配置派生值：由 USER_RUNTIME_CONFIG 生成，传给共享训练器。
 USER_ALGORITHM_CONFIG = envcfg.make_algorithm_config("env_model", USER_RUNTIME_CONFIG)
-USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params("env_model", USER_RUNTIME_CONFIG)
+
+# 环境参数派生值：由 envparameter.py 环境契约和本入口运行配置生成。
+USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(
+    "env_model", USER_RUNTIME_CONFIG
+)
+
+# CLI 默认值派生值：保证 train_env_model.py 固定以 env_model 阶段启动。
 USER_CLI_DEFAULTS = envcfg.make_cli_defaults("env_model", USER_RUNTIME_CONFIG)
+
+# 场景路线覆盖：来自 envparameter.py 的 roundabout 路线配置。
 USER_SCENARIO_OVERRIDES = envcfg.USER_SCENARIO_OVERRIDES
 
 
