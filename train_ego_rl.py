@@ -201,7 +201,6 @@ from contextlib import contextmanager
 from copy import deepcopy
 
 import train_env_model as env_model_config
-from gym_carla.envs.carla_env import CarlaEnv
 from train_safe_common import cli
 
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
