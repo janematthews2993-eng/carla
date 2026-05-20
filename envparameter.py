@@ -9,13 +9,13 @@
 import json
 import os
 
-from train_safe import (
+from train_safe_common import (
     ROUNDABOUT_DESTINATION as TRAIN_SAFE_ROUNDABOUT_DESTINATION,
 )
-from train_safe import (
+from train_safe_common import (
     ROUNDABOUT_START as TRAIN_SAFE_ROUNDABOUT_START,
 )
-from train_safe import (
+from train_safe_common import (
     params as TRAIN_SAFE_ENVIRONMENT_PARAMS,
 )
 
@@ -850,6 +850,7 @@ def apply_environment_model_contract(env_params, contract):
     )
     env_params["desired_speed"] = env_params["target_speed_mps"]
     env_params["pid_target_speed_mps"] = env_params["target_speed_mps"]
+    env_params.pop("pid_target_speed_kmh", None)
     env_params["max_time_episode"] = int(env_contract["terminal"]["max_time_episode"])
 
 
