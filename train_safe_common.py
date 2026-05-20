@@ -709,6 +709,43 @@ def _apply_training_start_mode(args):
         raise ValueError(f"Unknown training start mode: {args.training_start_mode}")
 
 
+def _validate_split_training_entrypoint_args(args):
+    phase = getattr(args, "training_phase", "full")
+    if phase not in ("env_model", "formal_rl"):
+        return
+    if args.play:
+        raise ValueError("Split training entrypoints do not support --play.")
+    if args.scenario != "roundabout":
+        raise ValueError("Split training entrypoints are fixed to --scenario roundabout.")
+    if phase == "env_model":
+        if args.training_start_mode != "restart_from_collection" or args.resume_training:
+            raise ValueError("train_env_model.py must always start envmodel training fresh.")
+        return
+    if int(args.initial_collection_steps) != 0 or int(args.initial_learning_steps) != 0:
+        raise ValueError(
+            "train_ego_rl.py forbids environment collection and envmodel pretraining."
+        )
+
+
+def _validate_split_training_entrypoint_config(args, config):
+    phase = getattr(args, "training_phase", "full")
+    if phase == "env_model":
+        if int(config.get("formal_offline_warmup_updates", 0)) != 0:
+            raise ValueError("train_env_model.py forbids formal RL warmup config.")
+        if bool(config.get("freeze_latent_during_formal_rl", False)):
+            raise ValueError("train_env_model.py must not carry formal RL freeze config.")
+        return
+    if phase == "formal_rl":
+        if int(config["initial_collection_steps"]) != 0:
+            raise ValueError("train_ego_rl.py forbids environment collection.")
+        if int(config["initial_learning_steps"]) != 0:
+            raise ValueError("train_ego_rl.py forbids envmodel pretraining.")
+        if bool(config.get("collect_with_policy", False)):
+            raise ValueError("train_ego_rl.py forbids envmodel data collection policy.")
+        if not bool(config.get("freeze_latent_during_formal_rl", False)):
+            raise ValueError("train_ego_rl.py must freeze latent/envmodel parameters.")
+
+
 def _training_run_name(args):
     run_name = args.run_name.strip() or USER_TRAINING_RUN_NAME
     return run_name
@@ -804,6 +841,7 @@ def _export_tensorboard_images_after_training(args, log_dir):
 def _run_scenario(args, scenario, device):
     env_params = _make_env_params(args, scenario)
     config = _make_config(args)
+    _validate_split_training_entrypoint_config(args, config)
     env_params["max_time_episode"] = int(config["max_episode_steps"])
     log_dir, resume_training = _resolve_training_log_dir(args, scenario)
 
@@ -924,12 +962,8 @@ def _run_scenario(args, scenario, device):
 
 def main(args):
     _apply_visualization_defaults(args)
-    if getattr(args, "training_phase", "full") in ("env_model", "formal_rl"):
-        if args.play:
-            raise ValueError("Split training entrypoints do not support --play.")
-        if args.scenario != "roundabout":
-            raise ValueError("Split training entrypoints are fixed to --scenario roundabout.")
     _apply_training_start_mode(args)
+    _validate_split_training_entrypoint_args(args)
     scenarios = _scenario_names(args)
     _configure_training_performance(args)
     device = _require_gpu_device(args)

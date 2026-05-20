@@ -20,9 +20,6 @@ USER_INITIAL_COLLECTION_STEPS = 10000
 # 初始 latent/envmodel 学习步数：使用已采集 replay 预训练环境模型。
 USER_INITIAL_LEARNING_STEPS = 20000
 
-# envmodel 阶段总训练步数：控制 train_env_model.py 的完整训练长度。
-USER_NUM_STEPS = 300000
-
 # 每个高层动作在 CARLA 中重复的次数：必须和后续正式 RL 契约一致。
 USER_ACTION_REPEAT = 4
 
@@ -121,12 +118,18 @@ USER_ENV_STEPS_PER_TRAIN_STEP = 100
 # 控制台是否只输出正式 RL 简洁进度；envmodel 阶段固定 False。
 USER_CONSOLE_PROGRESS_ONLY = False
 
+# envmodel 入口不配置正式 RL 总步数；共享训练框架仍需要 num_steps
+# 作为日志/checkpoint 进度基准，不会触发正式 RL。
+ENV_MODEL_INTERNAL_PROGRESS_STEPS = (
+    USER_INITIAL_COLLECTION_STEPS + USER_INITIAL_LEARNING_STEPS
+)
+
 USER_RUNTIME_CONFIG = {
     "output_root": USER_OUTPUT_ROOT,
     "run_name": USER_RUN_NAME,
     "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
     "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
-    "num_steps": USER_NUM_STEPS,
+    "num_steps": ENV_MODEL_INTERNAL_PROGRESS_STEPS,
     "action_repeat": USER_ACTION_REPEAT,
     "max_episode_steps": USER_MAX_EPISODE_STEPS,
     "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
@@ -166,6 +169,11 @@ USER_RUNTIME_CONFIG = {
 }
 
 LOCKED_ENV_MODEL_CLI_OPTIONS = {
+    "--num_steps",
+    "--num-steps",
+    "--training-start-mode",
+    "--resume-training",
+    "--no-resume-training",
     "--num-vehicles",
     "--npc-spawn-exclusion-radius",
     "--desired-speed",
@@ -189,7 +197,7 @@ def _reject_env_model_locked_overrides(argv):
             LOCKED_ENV_MODEL_CLI_PREFIXES
         ):
             raise RuntimeError(
-                "环境参数只能在 envparameter.py 中统一配置，请删除命令行覆盖："
+                "train_env_model.py 只允许环境采集和环境模型训练配置，请删除命令行覆盖："
                 f"{option}"
             )
 

@@ -266,6 +266,22 @@ class Trainer:
             "route_target_index",
             "terminal",
         )
+        self._validate_training_phase_boundaries()
+
+    def _validate_training_phase_boundaries(self):
+        if self.training_phase == "env_model":
+            if self.formal_offline_warmup_updates != 0:
+                raise RuntimeError("env_model 入口禁止配置正式 RL offline warmup。")
+            return
+        if self.training_phase == "formal_rl":
+            if self.initial_collection_steps != 0:
+                raise RuntimeError("formal_rl 入口禁止环境数据采集。")
+            if self.initial_learning_steps != 0:
+                raise RuntimeError("formal_rl 入口禁止环境模型预训练。")
+            if self.collect_with_policy:
+                raise RuntimeError("formal_rl 入口禁止环境采集策略。")
+            if not self.freeze_latent_during_formal_rl:
+                raise RuntimeError("formal_rl 入口必须冻结 latent/envmodel。")
 
     def _set_collection_mode(self, enabled):
         if hasattr(self.env, "set_collection_mode"):
@@ -1328,6 +1344,8 @@ class Trainer:
         train_step,
         t,
     ):
+        if self.training_phase == "formal_rl":
+            raise RuntimeError("formal_rl 入口禁止进入环境模型训练阶段。")
         self._set_collection_mode(False)
         replay_samples = self._current_replay_samples()
         if self.initial_learning_steps > 0 and replay_samples <= 0:
@@ -1865,6 +1883,8 @@ class Trainer:
         final_train_step,
         t,
     ):
+        if self.training_phase == "env_model":
+            raise RuntimeError("env_model 入口禁止进入正式 RL 阶段。")
         if train_step >= final_train_step:
             return train_step, t
         self._set_collection_mode(False)

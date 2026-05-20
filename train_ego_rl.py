@@ -121,10 +121,10 @@ USER_TRAIN_STEPS_PER_ITER = 100
 # 每轮训练对应的环境步跨度。
 USER_ENV_STEPS_PER_TRAIN_STEP = 100
 
-# 正式 RL 启动按钮：1 从 envmodel replay 开始新正式训练；2 自动续训最近未完成正式训练。
+# 正式 RL 启动按钮：1 基于已完成 envmodel 新开正式 RL；2 自动续训最近未完成正式 RL。
 USER_RL_TRAINING_START_BUTTON = 1
 USER_RL_TRAINING_START_BUTTON_OPTIONS = {
-    1: "restart_from_collection",
+    1: "restart_formal_rl",
     2: "resume_latest_unfinished",
 }
 
@@ -183,6 +183,10 @@ FORMAL_RL_TRAINING_PHASE = "formal_rl"
 
 LOCKED_FORMAL_CLI_OPTIONS = {
     "--env-model-dir",
+    "--initial_collection_steps",
+    "--initial-collection-steps",
+    "--initial_learning_steps",
+    "--initial-learning-steps",
     "--num-vehicles",
     "--npc-spawn-exclusion-radius",
     "--desired-speed",
