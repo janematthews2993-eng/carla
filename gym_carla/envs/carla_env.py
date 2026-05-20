@@ -49,24 +49,8 @@ class CarlaEnv(gym.Env):
     """
     An OpenAI gym wrapper for CARLA simulator.
     """
-    REWARD_WAYPOINT_UPDATE = 0.5
-    REWARD_STEP = -0.02
-    REWARD_STALL_PENALTY = -0.35
-    REWARD_ALIVE = 0.02
-    REWARD_SPEED_FLOOR = 0.12
-    REWARD_LOW_SPEED_PENALTY = -0.35
-    REWARD_LATERAL_PENALTY = 0.80
-    REWARD_YAW_PENALTY = 0.35
-    REWARD_STEER_PENALTY = 0.04
-    REWARD_STEER_DELTA_PENALTY = 0.03
-    REWARD_ROUTE_PROGRESS = 1.70
-    REWARD_TARGET_SPEED = 0.90
-    REWARD_TARGET_SPEED_PENALTY = 0.55
-    REWARD_TERMINAL_SUCCESS = 50.0
-    REWARD_TERMINAL_COLLISION = -80.0
-    REWARD_TERMINAL_OFFROAD = -60.0
-    REWARD_TERMINAL_ROUTE_DEVIATION = -60.0
-    REWARD_TERMINAL_IDLE_STUCK = -20.0
+    REWARD_WAYPOINT_UPDATE = 1.0
+    REWARD_STEP = -0.1
 
     COST_COLLISION_VALUE = 100.0
     COST_OUT_VALUE = 1.0
@@ -3085,133 +3069,21 @@ class CarlaEnv(gym.Env):
     
     def _get_reward(self):
         """
-        Calculate a dense route-following reward for formal RL.
+        Calculate the paper/envmodel reward.
         """
         r_update = 0.0
         if self.update_target:
             r_update = self.REWARD_WAYPOINT_UPDATE
-
-        self._refresh_motion_counters()
-        try:
-            state = self._get_state()
-            lateral_distance = float(state[0])
-            yaw_error = float(state[1])
-            speed_mps = float(state[2])
-        except Exception:
-            lateral_distance = 0.0
-            yaw_error = 0.0
-            speed_mps = 0.0
-
-        lane_width = 3.5
-        try:
-            lane_width = float(self.target_waypoint.lane_width)
-        except Exception:
-            pass
-        lane_half_width = max(1.0, lane_width * 0.5)
-        lateral_ratio = float(np.clip(abs(lateral_distance) / lane_half_width, 0.0, 3.0))
-        yaw_abs = float(np.clip(abs(yaw_error), 0.0, math.pi))
-        route_progress_delta = float(
-            np.clip(self._last_route_progress_delta, 0.0, 5.0)
-        )
-        target_speed = max(0.5, float(self.target_speed_mps))
-        max_allowed_speed = max(target_speed, float(self.max_allowed_speed_mps))
-        speed_band = max(0.8, float(self.speed_reward_band_mps))
-        speed_alignment = max(0.0, 1.0 - abs(speed_mps - target_speed) / speed_band)
-        cruise_margin = 2.0 / 3.6
-        cruise_bonus = 1.0 if abs(speed_mps - target_speed) <= cruise_margin else 0.0
-        overspeed_ratio = max(0.0, speed_mps - max_allowed_speed) / max(
-            0.1,
-            max_allowed_speed - target_speed,
-        )
-        underspeed_ratio = max(0.0, target_speed * 0.90 - speed_mps) / target_speed
-        steer = float(np.clip(self.applied_control[2], -1.0, 1.0))
-        try:
-            steer_delta = abs(float(self.current_action[1]) - float(self.last_action[1]))
-        except Exception:
-            steer_delta = 0.0
-
-        r = (
-            r_update
-            + self.REWARD_STEP
-            + self.REWARD_ALIVE
-            + self.REWARD_ROUTE_PROGRESS * route_progress_delta
-            + self.REWARD_TARGET_SPEED * (0.65 * speed_alignment + 0.35 * cruise_bonus)
-            + self.REWARD_SPEED_FLOOR * min(speed_mps, target_speed) / target_speed
-            - self.REWARD_LATERAL_PENALTY * (lateral_ratio ** 2)
-            - self.REWARD_YAW_PENALTY * yaw_abs
-            - self.REWARD_STEER_PENALTY * abs(steer)
-            - self.REWARD_STEER_DELTA_PENALTY * steer_delta
-            - self.REWARD_TARGET_SPEED_PENALTY
-            * (2.0 * overspeed_ratio + 0.5 * underspeed_ratio)
-        )
-
-        if (
-            route_progress_delta < 0.02
-            and speed_mps < max(0.4, target_speed * 0.90)
-            and not self.formal_emergency_blocked
-        ):
-            r += self.REWARD_LOW_SPEED_PENALTY
-        if (
-            self.progress_stall_consecutive_steps
-            >= max(5, int(self.stuck_terminal_grace_steps) // 4)
-            and not self.formal_emergency_blocked
-        ):
-            r += self.REWARD_STALL_PENALTY
-
-        terminal_rewards = {
-            "success": self.REWARD_TERMINAL_SUCCESS,
-            "collision": self.REWARD_TERMINAL_COLLISION,
-            "solid_or_offroad_wheel": self.REWARD_TERMINAL_OFFROAD,
-            "route_deviation": self.REWARD_TERMINAL_ROUTE_DEVIATION,
-            "idle_no_action_stuck": self.REWARD_TERMINAL_IDLE_STUCK,
-        }
-        r += terminal_rewards.get(str(self.terminal_reason), 0.0)
-
-        return float(r)
+        # 中文说明：安全、速度和越界不再写进 reward，全部由 cost critic 约束。
+        return float(r_update + self.REWARD_STEP)
 
     def reward_cost_contract(self):
         return {
-            "schema_version": 5,
+            "schema_version": 2,
             "environment": "CarlaEnv",
             "reward": {
                 "waypoint_update": self.REWARD_WAYPOINT_UPDATE,
                 "step": self.REWARD_STEP,
-                "alive": self.REWARD_ALIVE,
-                "route_progress_per_meter": self.REWARD_ROUTE_PROGRESS,
-                "target_speed_alignment": {
-                    "weight": self.REWARD_TARGET_SPEED,
-                    "target_speed_mps": float(self.target_speed_mps),
-                    "target_speed_kmh": float(self.target_speed_mps) * 3.6,
-                    "band_mps": float(self.speed_reward_band_mps),
-                    "cruise_bonus_kmh": [
-                        float(self.target_speed_mps) * 3.6 - 2.0,
-                        float(self.target_speed_mps) * 3.6 + 2.0,
-                    ],
-                    "formula": "0.65 * triangular_alignment + 0.35 * bonus_inside_target_pm_2kmh",
-                },
-                "speed_floor": self.REWARD_SPEED_FLOOR,
-                "stall_penalty": self.REWARD_STALL_PENALTY,
-                "low_speed_penalty": self.REWARD_LOW_SPEED_PENALTY,
-                "lateral_penalty": {
-                    "weight": self.REWARD_LATERAL_PENALTY,
-                    "formula": "(abs(forward_route_waypoint_lateral_distance) / max(1m, lane_width / 2)) ** 2",
-                },
-                "yaw_penalty": {
-                    "weight": self.REWARD_YAW_PENALTY,
-                    "formula": "abs(forward_route_waypoint_heading_error_rad)",
-                },
-                "steer_penalty": self.REWARD_STEER_PENALTY,
-                "steer_delta_penalty": self.REWARD_STEER_DELTA_PENALTY,
-                "target_speed_penalty": self.REWARD_TARGET_SPEED_PENALTY,
-                "max_allowed_speed_mps": float(self.max_allowed_speed_mps),
-                "max_allowed_speed_kmh": float(self.max_allowed_speed_mps) * 3.6,
-                "terminal": {
-                    "success": self.REWARD_TERMINAL_SUCCESS,
-                    "collision": self.REWARD_TERMINAL_COLLISION,
-                    "solid_or_offroad_wheel": self.REWARD_TERMINAL_OFFROAD,
-                    "route_deviation": self.REWARD_TERMINAL_ROUTE_DEVIATION,
-                    "idle_no_action_stuck": self.REWARD_TERMINAL_IDLE_STUCK,
-                },
                 "aggregation": "sum_over_action_repeat",
             },
             "cost": {
@@ -3227,7 +3099,6 @@ class CarlaEnv(gym.Env):
                 "fast": {
                     "value": self.COST_FAST_VALUE,
                     "desired_speed_mps": float(self.cost_desired_speed_mps),
-                    "max_allowed_speed_mps": float(self.max_allowed_speed_mps),
                     "trigger": "lane_longitudinal_speed_exceeds_desired_speed",
                 },
                 "lat": {
@@ -3244,33 +3115,6 @@ class CarlaEnv(gym.Env):
             "terminal": {
                 "collision": True,
                 "off_drivable_road": bool(self.terminate_on_offroad),
-                "solid_or_offroad_wheel": bool(self.formal_terminate_on_solid_or_offroad),
-                "solid_like_lane_marking_types": sorted(self.SOLID_LANE_MARKING_TYPES),
-                "route_deviation": bool(self.terminate_on_route_deviation),
-                "route_deviation_terminal_distance_m": float(self.route_deviation_terminal_distance),
-                "formal_curriculum_enabled": bool(self.formal_curriculum_enabled),
-                "formal_curriculum_warmup_steps": int(self.formal_curriculum_warmup_steps),
-                "formal_curriculum_initial_grace_multiplier": float(
-                    self.formal_curriculum_initial_grace_multiplier
-                ),
-                "formal_npc_curriculum_enabled": bool(self.formal_npc_curriculum_enabled),
-                "formal_npc_warmup_vehicles": int(self.formal_npc_warmup_vehicles),
-                "formal_npc_curriculum_warmup_steps": int(
-                    self.formal_npc_curriculum_warmup_steps
-                ),
-                "formal_curriculum_initial_throttle_cap": float(
-                    self.formal_curriculum_initial_throttle_cap
-                ),
-                "formal_steer_saturation_throttle_cap": float(
-                    self.formal_steer_saturation_throttle_cap
-                ),
-                "offroad_terminal_grace_steps": int(self.offroad_terminal_grace_steps),
-                "solid_or_offroad_terminal_grace_steps": int(
-                    self.solid_or_offroad_terminal_grace_steps
-                ),
-                "route_deviation_grace_steps": int(self.route_deviation_grace_steps),
-                "idle_no_action_stuck": True,
-                "stuck_terminal_grace_steps": int(self.stuck_terminal_grace_steps),
                 "destination_distance_m": self.DESTINATION_SUCCESS_DISTANCE_M,
                 "max_time_episode": int(self.max_time_episode),
             },
@@ -3290,28 +3134,13 @@ class CarlaEnv(gym.Env):
             },
             "control": {
                 "formal_rl_actor_only": True,
-                "formal_pid_forbidden": bool(self.formal_pid_forbidden),
                 "route_guided_pid_only_in_collection_mode": True,
                 "force_route_guided_pid_guarded_by_collection_mode": True,
                 "raw_action_input": "CarlaWrapper maps normalized agent action to raw env action space",
                 "raw_executed_action_source": "vehicle_control_converted_to_env_action_space",
                 "formal_rl_disable_anti_stall": bool(self.formal_rl_disable_anti_stall),
-                "anti_stall_pid_free": bool(self.anti_stall_pid_free),
-                "steer_safety_clamp": bool(self.steer_safety_clamp),
-                "steer_safety_lateral_threshold": float(self.steer_safety_lateral_threshold),
-                "steer_safety_yaw_threshold": float(self.steer_safety_yaw_threshold),
                 "formal_max_steer": float(self.formal_max_steer),
                 "formal_max_steer_control_delta": float(self.formal_max_steer_control_delta),
-                "emergency_blocked_stuck_grace_steps": int(
-                    self.emergency_blocked_stuck_grace_steps
-                ),
-                "adaptive_control_enabled": bool(self.adaptive_control_enabled),
-                "adaptive_reference_npc_vehicles": int(self.adaptive_reference_npc_vehicles),
-                "formal_target_speed_mps": float(self.target_speed_mps),
-                "formal_max_allowed_speed_mps": float(self.max_allowed_speed_mps),
-                "formal_actor_only_envelope": "action limits, steering rate limit, throttle/brake mutex",
-                "adaptive_target_speed": "disabled unless adaptive_control_enabled is true",
-                "adaptive_steer_limit": "disabled unless adaptive_control_enabled is true",
                 "action_low": self.action_space.low.astype(float).tolist(),
                 "action_high": self.action_space.high.astype(float).tolist(),
             },

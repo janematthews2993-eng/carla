@@ -550,6 +550,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "formal_offline_warmup_updates": int(
                     config.get("formal_offline_warmup_updates", 0)
                 ),
+                "freeze_latent_during_formal_rl": bool(
+                    config.get("freeze_latent_during_formal_rl", False)
+                ),
                 "raw_max_time_episode": int(env_params["max_time_episode"]),
                 "seed": int(config["seed"]),
             },
@@ -883,6 +886,9 @@ def _run_scenario(args, scenario, device):
             console_progress_only=bool(getattr(args, "console_progress_only", False)),
             formal_offline_warmup_updates=int(
                 config.get("formal_offline_warmup_updates", 0)
+            ),
+            freeze_latent_during_formal_rl=bool(
+                config.get("freeze_latent_during_formal_rl", False)
             ),
         ),
     )
@@ -1450,7 +1456,7 @@ def build_parser(default_overrides=None):
         "--show-formal-reward-window",
         action=argparse.BooleanOptionalAction,
         default=False,
-        help="Show the formal RL per-episode reward curve window",
+        help="Show the formal RL per-episode reward/cost curve window",
     )
     parser.add_argument(
         "--carla-root",

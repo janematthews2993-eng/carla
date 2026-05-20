@@ -100,6 +100,7 @@ class TrainerSettings:
     training_context: object = None
     console_progress_only: bool = False
     formal_offline_warmup_updates: int = 0
+    freeze_latent_during_formal_rl: bool = False
 
 
 class Trainer:
@@ -158,6 +159,9 @@ class Trainer:
             0,
             int(settings.formal_offline_warmup_updates),
         )
+        self.freeze_latent_during_formal_rl = bool(
+            settings.freeze_latent_during_formal_rl
+        )
         self.checkpoint_dir = os.path.join(log_dir, "checkpoints")
         self.checkpoint_archive_dir = os.path.join(self.checkpoint_dir, "archive")
         self.replay_buffer_dir = os.path.join(log_dir, "replay_buffer")
@@ -214,7 +218,7 @@ class Trainer:
             print("Disable formal reward window because no display server is available.")
             self.show_formal_reward_window = False
         self._formal_reward_history = []
-        self._formal_reward_window_name = "Formal RL Episode Reward"
+        self._formal_reward_window_name = "Formal RL Reward Cost"
         self._formal_reward_window_ready = False
         self.resume_training = settings.resume_training
         self.checkpoint_interval = settings.checkpoint_interval
@@ -1605,66 +1609,64 @@ class Trainer:
         if reward_return is not None:
             self.writer.add_scalar("episode/reward_return_train", reward_return, step_env)
             self.writer.add_scalar("episode/reward_return", reward_return, step_env)
-            self._update_formal_reward_window(step_env, reward_return)
         if cost_return is not None:
             self.writer.add_scalar("episode/cost_return_train", cost_return, step_env)
             self.writer.add_scalar("episode/cost_return", cost_return, step_env)
+        if reward_return is not None or cost_return is not None:
+            self._update_formal_reward_window(step_env, reward_return, cost_return)
 
-    def _update_formal_reward_window(self, step_env, reward_return):
+    def _update_formal_reward_window(self, step_env, reward_return, cost_return=None):
         if not self.show_formal_reward_window:
             return
         try:
-            reward_return = float(reward_return)
+            reward_value = float(reward_return)
+            cost_value = float(0.0 if cost_return is None else cost_return)
         except (TypeError, ValueError):
             return
-        if not np.isfinite(reward_return):
+        if not (np.isfinite(reward_value) and np.isfinite(cost_value)):
             return
-        self._formal_reward_history.append((int(step_env), reward_return))
+        self._formal_reward_history.append((int(step_env), reward_value, cost_value))
         history = self._formal_reward_history[-500:]
-        rewards = np.array([reward for _, reward in history], dtype=np.float32)
+        rewards = np.array([reward for _, reward, _ in history], dtype=np.float32)
+        costs = np.array([cost for _, _, cost in history], dtype=np.float32)
 
-        width, height = 820, 420
-        left, top, right, bottom = 70, 45, width - 30, height - 65
+        width, height = 920, 560
+        left, right = 78, width - 34
         canvas = np.full((height, width, 3), 255, dtype=np.uint8)
-        cv2.rectangle(canvas, (left, top), (right, bottom), (210, 210, 210), 1)
-
-        y_min = float(np.min(rewards))
-        y_max = float(np.max(rewards))
-        if abs(y_max - y_min) < 1e-6:
-            pad = max(1.0, abs(y_max) * 0.1)
-            y_min -= pad
-            y_max += pad
-        points = []
-        denom = max(1, len(rewards) - 1)
-        for index, reward in enumerate(rewards):
-            x = int(left + (right - left) * index / denom)
-            y_ratio = (float(reward) - y_min) / (y_max - y_min)
-            y = int(bottom - (bottom - top) * y_ratio)
-            points.append((x, y))
-        if len(points) == 1:
-            cv2.circle(canvas, points[0], 4, (30, 110, 220), -1)
-        else:
-            cv2.polylines(canvas, [np.array(points, dtype=np.int32)], False, (30, 110, 220), 2)
 
         cv2.putText(
             canvas,
-            f"Formal RL episode reward | episodes={len(self._formal_reward_history)} step={int(step_env)}",
-            (left, 25),
+            "Formal RL Episode Reward / Cost",
+            (left, 28),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.55,
+            0.70,
             (20, 20, 20),
-            1,
+            2,
             cv2.LINE_AA,
         )
-        cv2.putText(
+
+        # 中文说明：每个子图单独按当前历史值自适应 y 轴，避免 reward 和 cost 量纲互相压扁。
+        self._draw_episode_curve(
             canvas,
-            f"last={reward_return:.3f} min={y_min:.3f} max={y_max:.3f}",
-            (left, height - 25),
-            cv2.FONT_HERSHEY_SIMPLEX,
-            0.55,
-            (20, 20, 20),
-            1,
-            cv2.LINE_AA,
+            values=rewards,
+            left=left,
+            right=right,
+            top=58,
+            bottom=258,
+            color=(30, 110, 220),
+            label="Reward return",
+            last_value=reward_value,
+        )
+        self._draw_episode_curve(
+            canvas,
+            values=costs,
+            left=left,
+            right=right,
+            top=318,
+            bottom=518,
+            color=(40, 145, 70),
+            label="Cost return",
+            last_value=cost_value,
         )
 
         try:
@@ -1676,6 +1678,131 @@ class Trainer:
         except cv2.error as exc:
             print(f"Disable formal reward window because OpenCV failed: {exc}")
             self.show_formal_reward_window = False
+
+    @staticmethod
+    def _moving_average(values, window=20):
+        values = np.asarray(values, dtype=np.float32)
+        if len(values) < 2:
+            return values
+        window = max(1, min(int(window), len(values)))
+        kernel = np.ones(window, dtype=np.float32) / float(window)
+        return np.convolve(values, kernel, mode="valid")
+
+    def _draw_episode_curve(
+        self,
+        canvas,
+        values,
+        left,
+        right,
+        top,
+        bottom,
+        color,
+        label,
+        last_value,
+    ):
+        values = np.asarray(values, dtype=np.float32)
+        cv2.rectangle(canvas, (left, top), (right, bottom), (210, 210, 210), 1)
+        y_min = float(np.min(values))
+        y_max = float(np.max(values))
+        if abs(y_max - y_min) < 1e-6:
+            pad = max(1.0, abs(y_max) * 0.1)
+            y_min -= pad
+            y_max += pad
+        else:
+            pad = max(1e-6, (y_max - y_min) * 0.08)
+            y_min -= pad
+            y_max += pad
+
+        denom = max(1, len(values) - 1)
+        points = []
+        for index, value in enumerate(values):
+            x = int(left + (right - left) * index / denom)
+            y_ratio = (float(value) - y_min) / (y_max - y_min)
+            y = int(bottom - (bottom - top) * y_ratio)
+            points.append((x, y))
+        if len(points) == 1:
+            cv2.circle(canvas, points[0], 4, color, -1)
+        else:
+            cv2.polylines(canvas, [np.array(points, dtype=np.int32)], False, color, 2)
+
+        mean_values = self._moving_average(values)
+        if len(mean_values) >= 2:
+            mean_points = []
+            mean_offset = len(values) - len(mean_values)
+            for index, value in enumerate(mean_values):
+                x_index = index + mean_offset
+                x = int(left + (right - left) * x_index / denom)
+                y_ratio = (float(value) - y_min) / (y_max - y_min)
+                y = int(bottom - (bottom - top) * y_ratio)
+                mean_points.append((x, y))
+            cv2.polylines(
+                canvas,
+                [np.array(mean_points, dtype=np.int32)],
+                False,
+                (30, 30, 30),
+                1,
+            )
+
+        cv2.putText(
+            canvas,
+            label,
+            (left, top - 10),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.55,
+            color,
+            2,
+            cv2.LINE_AA,
+        )
+        cv2.putText(
+            canvas,
+            "Episode",
+            (int((left + right) / 2) - 34, bottom + 30),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.50,
+            (60, 60, 60),
+            1,
+            cv2.LINE_AA,
+        )
+        cv2.putText(
+            canvas,
+            "Return",
+            (8, int((top + bottom) / 2)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.50,
+            (60, 60, 60),
+            1,
+            cv2.LINE_AA,
+        )
+        cv2.putText(
+            canvas,
+            f"last={last_value:.3f} min={y_min:.3f} max={y_max:.3f}",
+            (left + 160, top - 10),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.50,
+            (60, 60, 60),
+            1,
+            cv2.LINE_AA,
+        )
+        cv2.putText(
+            canvas,
+            f"{y_max:.2f}",
+            (8, top + 12),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45,
+            (80, 80, 80),
+            1,
+            cv2.LINE_AA,
+        )
+        cv2.putText(
+            canvas,
+            f"{y_min:.2f}",
+            (8, bottom),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45,
+            (80, 80, 80),
+            1,
+            cv2.LINE_AA,
+        )
 
     def close_visualization_windows(self):
         if not (self.show_opencv_display or self._formal_reward_window_ready):
@@ -1742,7 +1869,10 @@ class Trainer:
             return train_step, t
         self._set_collection_mode(False)
         if not self.console_progress_only:
-            print("# Updating latent, actor, critic, safe critic, model.")
+            if self.freeze_latent_during_formal_rl:
+                print("# Updating actor, critic, safe critic; latent model is frozen.")
+            else:
+                print("# Updating latent, actor, critic, safe critic, model.")
         train_total = max(1, final_train_step * self.action_repeat)
         formal_start_time = time()
         if self.console_progress_only:
@@ -1771,7 +1901,8 @@ class Trainer:
             self._set_formal_curriculum_step((step - 1) * self.action_repeat)
             t = self.algo.step(self.env, self.ob, t, False, self.writer)
             self.algo.update_lag(t, self.writer)
-            self.algo.update_latent(self.writer)
+            if not self.freeze_latent_during_formal_rl:
+                self.algo.update_latent(self.writer)
             self.algo.update_sac(self.writer)
 
             train_step = step

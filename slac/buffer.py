@@ -65,6 +65,26 @@ class SequenceBuffer:
         self.state_['lidar'].append(next_state['lidar'])
         self.state_['birdeye'].append(next_state['birdeye'])
 
+    def pad_to_full_terminal(self, done):
+        if not self._reset_episode or self.is_empty() or self.is_full():
+            return False
+        # 中文说明：终止回合太短时复制最后一帧补齐序列，保证越界终止也进入 replay。
+        last_action = np.asarray(self.action_[-1], dtype=np.float32).copy()
+        last_reward = float(self.reward_[-1][0])
+        last_state = {
+            "camera": self.state_["camera"][-1],
+            "lidar": self.state_["lidar"][-1],
+            "birdeye": self.state_["birdeye"][-1],
+        }
+        while not self.is_full():
+            self.action_.append(last_action.copy())
+            self.reward_.append([last_reward])
+            self.done_.append([done])
+            self.state_["camera"].append(last_state["camera"])
+            self.state_["lidar"].append(last_state["lidar"])
+            self.state_["birdeye"].append(last_state["birdeye"])
+        return True
+
     def get(self):
         state_ = {}
         state_['camera'] = LazyFrames(self.state_['camera'])
@@ -136,6 +156,11 @@ class ReplayBuffer:
         self.buff.append(action, reward, done, next_state)
 
         if self.buff.is_full():
+            state_, action_, reward_, done_ = self.buff.get()
+            self._append(state_, action_, reward_, done_)
+
+        if episode_done and not self.buff.is_full() and not self.buff.is_empty():
+            self.buff.pad_to_full_terminal(done)
             state_, action_, reward_, done_ = self.buff.get()
             self._append(state_, action_, reward_, done_)
 
@@ -237,6 +262,28 @@ class CostSequenceBuffer:
         self.state_['lidar'].append(next_state['lidar'])
         self.state_['birdeye'].append(next_state['birdeye'])
 
+    def pad_to_full_terminal(self, done):
+        if not self._reset_episode or self.is_empty() or self.is_full():
+            return False
+        # 中文说明：短终止回合补齐后写入，安全 critic 才能学习轮子越界 cost。
+        last_action = np.asarray(self.action_[-1], dtype=np.float32).copy()
+        last_reward = float(self.reward_[-1][0])
+        last_cost = float(self.cost_[-1][0])
+        last_state = {
+            "camera": self.state_["camera"][-1],
+            "lidar": self.state_["lidar"][-1],
+            "birdeye": self.state_["birdeye"][-1],
+        }
+        while not self.is_full():
+            self.action_.append(last_action.copy())
+            self.reward_.append([last_reward])
+            self.done_.append([done])
+            self.cost_.append([last_cost])
+            self.state_["camera"].append(last_state["camera"])
+            self.state_["lidar"].append(last_state["lidar"])
+            self.state_["birdeye"].append(last_state["birdeye"])
+        return True
+
     def get(self):
         state_ = {}
         state_['camera'] = LazyFrames(self.state_['camera'])
@@ -310,6 +357,11 @@ class CostReplayBuffer:
         self.buff.append(action, reward, done, next_state, cost)
 
         if self.buff.is_full():
+            state_, action_, reward_, done_, cost_ = self.buff.get()
+            self._append(state_, action_, reward_, done_, cost_)
+
+        if episode_done and not self.buff.is_full() and not self.buff.is_empty():
+            self.buff.pad_to_full_terminal(done)
             state_, action_, reward_, done_, cost_ = self.buff.get()
             self._append(state_, action_, reward_, done_, cost_)
 
