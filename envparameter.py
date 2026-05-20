@@ -77,14 +77,17 @@ USER_TM_SPEED_DIFFERENCE = -40.0
 # 是否禁止 NPC 自动变道：True 会调用 auto_lane_change(vehicle, False)。
 USER_TM_DISABLE_AUTO_LANE_CHANGE = True
 
-# Ego 目标速度：单位 m/s。
-USER_EGO_TARGET_SPEED_MPS = 20.0
+# envmodel 采集阶段 Ego PID 目标速度：单位 m/s；20 km/h = 20.0 / 3.6 m/s。
+USER_ENV_MODEL_COLLECTION_EGO_SPEED_MPS = 20.0 / 3.6
 
-# Ego 最大允许速度：超过该速度会触发速度相关约束/惩罚，单位 m/s。
-USER_EGO_MAX_ALLOWED_SPEED_MPS = 20.0
+# 正式 RL 默认 Ego 目标速度：单位 m/s；正式运行时还会被 envmodel 契约锁定覆盖。
+USER_FORMAL_RL_EGO_TARGET_SPEED_MPS = 20.0
 
-# cost 速度目标：计算低速/速度偏差 cost 使用的目标速度，单位 m/s。
-USER_COST_DESIRED_SPEED_MPS = 20.0
+# 正式 RL 默认 Ego 最大允许速度：超过该速度会触发速度相关约束/惩罚，单位 m/s。
+USER_FORMAL_RL_EGO_MAX_ALLOWED_SPEED_MPS = 20.0
+
+# 正式 RL 默认 cost 速度目标：正式运行时还会被 envmodel 契约锁定覆盖，单位 m/s。
+USER_FORMAL_RL_COST_DESIRED_SPEED_MPS = 20.0
 
 # 环岛路线：必须和 envmodel 源 reward_cost_contract.json 一致。
 USER_ROUNDABOUT_ROUTE = {
@@ -248,13 +251,13 @@ USER_FORCE_ROUTE_GUIDED_PID_CONTROL = False
 # 路线参考是否固定为 start 到 destination：True 表示按配置路线采集。
 USER_ROUTE_REFERENCE_START_TO_DESTINATION = True
 
-# 采集阶段是否给 PID 动作加噪声：False 表示让 ego 车速更稳定贴近 20 m/s。
+# 采集阶段是否给 PID 动作加噪声：False 表示 ego 车速更稳定贴近 20 km/h。
 USER_COLLECTION_PID_NOISE = False
 
 # 采集阶段转向噪声标准差：影响 PID 转向扰动强度。
 USER_COLLECTION_STEER_NOISE_STD = 0.03
 
-# 采集阶段加速度噪声标准差：0.0 表示不额外扰动 20 m/s 速度控制。
+# 采集阶段加速度噪声标准差：0.0 表示不额外扰动 20 km/h 速度控制。
 USER_COLLECTION_ACCEL_NOISE_STD = 0.0
 
 # 采集噪声衰减步数：控制采集噪声从初始值衰减的长度。
@@ -296,6 +299,15 @@ def _runtime_value(runtime_config, key):
     return runtime_config[key]
 
 
+def _set_ego_speed_params(environment_params, speed_mps):
+    speed_mps = float(speed_mps)
+    environment_params["desired_speed"] = speed_mps
+    environment_params["pid_target_speed_mps"] = speed_mps
+    environment_params["target_speed_mps"] = speed_mps
+    environment_params["max_allowed_speed_mps"] = speed_mps
+    environment_params["cost_desired_speed_mps"] = speed_mps
+
+
 def _base_environment_params(runtime_config):
     environment_params = {
         key: clone_config_value(value)
@@ -317,11 +329,11 @@ def _base_environment_params(runtime_config):
             "tm_hybrid_radius": USER_TM_HYBRID_RADIUS,
             "tm_speed_difference": USER_TM_SPEED_DIFFERENCE,
             "tm_disable_auto_lane_change": USER_TM_DISABLE_AUTO_LANE_CHANGE,
-            "desired_speed": USER_EGO_TARGET_SPEED_MPS,
-            "pid_target_speed_mps": USER_EGO_TARGET_SPEED_MPS,
-            "target_speed_mps": USER_EGO_TARGET_SPEED_MPS,
-            "max_allowed_speed_mps": USER_EGO_MAX_ALLOWED_SPEED_MPS,
-            "cost_desired_speed_mps": USER_COST_DESIRED_SPEED_MPS,
+            "desired_speed": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,
+            "pid_target_speed_mps": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,
+            "target_speed_mps": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,
+            "max_allowed_speed_mps": USER_FORMAL_RL_EGO_MAX_ALLOWED_SPEED_MPS,
+            "cost_desired_speed_mps": USER_FORMAL_RL_COST_DESIRED_SPEED_MPS,
             "control_smoothing_alpha": USER_CONTROL_SMOOTHING_ALPHA,
             "max_accel_delta": USER_MAX_ACCEL_DELTA,
             "max_steer_delta": USER_MAX_STEER_DELTA,
@@ -423,6 +435,9 @@ def _base_environment_params(runtime_config):
 def make_environment_params(phase, runtime_config):
     environment_params = _base_environment_params(runtime_config)
     if phase == "env_model":
+        _set_ego_speed_params(
+            environment_params, USER_ENV_MODEL_COLLECTION_EGO_SPEED_MPS
+        )
         environment_params["enable_display"] = bool(
             _runtime_value(runtime_config, "show_pygame_window")
         )
