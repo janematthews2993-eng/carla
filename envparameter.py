@@ -7,7 +7,6 @@
 
 import json
 import os
-from copy import deepcopy
 
 from train_safe import (
     ROUNDABOUT_DESTINATION as TRAIN_SAFE_ROUNDABOUT_DESTINATION,
