@@ -104,8 +104,8 @@ class LocalRoutePlanner():
         
         # # Purge the queue of obsolete waypoints
         veh_location = self._vehicle.get_location()
-        vehicle_speed = get_speed(self._vehicle) / 3.6
-        self._min_distance = self._base_min_distance + 0.1 *vehicle_speed
+        vehicle_speed = get_speed(self._vehicle)
+        self._min_distance = self._base_min_distance + 0.36 * vehicle_speed
 
         while len(self._waypoints_queue) > 1:
             waypoint, _ = self._waypoints_queue[0]

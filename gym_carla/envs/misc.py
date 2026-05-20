@@ -71,18 +71,18 @@ def delta_angle_between(theta_1, theta_2):
 
 def get_speed(vehicle):
     """
-    Compute speed of a vehicle in Kmh
+    Compute speed of a vehicle in m/s.
     Args:
         vehicle: the vehicle for which speed is calculated
     Return: 
-        speed as a float in Kmh
+        speed as a float in m/s
     """
     vel = vehicle.get_velocity()
-    return 3.6 * math.sqrt(vel.x ** 2 + vel.y ** 2 + vel.z ** 2)
+    return math.sqrt(vel.x ** 2 + vel.y ** 2 + vel.z ** 2)
 
 def get_acceleration(vehicle):
     """
-    Compute acceleration of a vehicle in Kmh
+    Compute acceleration of a vehicle in m/s^2
     Args:
         vehicle: the vehicle for which speed is calculated
     Return: 
@@ -93,21 +93,21 @@ def get_acceleration(vehicle):
 
 def get_angular_velocity(vehicle):
     """
-    Compute speed of a vehicle in Kmh
+    Placeholder for angular velocity in rad/s.
     Args:
         vehicle: the vehicle for which speed is calculated
     Return: 
-        speed as a float in Kmh
+        angular velocity as a float in rad/s
     """
     pass
 
 def get_control(vehicle):
     """
-    Compute speed of a vehicle in Kmh
+    Placeholder for vehicle control values.
     Args:
         vehicle: the vehicle for which speed is calculated
     Return: 
-        speed as a float in Kmh
+        vehicle control values
     """
     pass
 
@@ -118,7 +118,7 @@ def get_pos(vehicle):
     Args:
         vehicle: the vehicle whose position is to get
     Return:
-        speed as a float in Kmh
+        position as x, y in meters
     """
     trans = vehicle.get_transform()
     x = trans.location.x

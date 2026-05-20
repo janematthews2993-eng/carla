@@ -87,12 +87,12 @@ class CarlaEnv(gym.Env):
         self.d_behind = params['d_behind']
         self.obs_size = params['obs_size']
         self.grid_size = params['grid_size']
-        self.pid_target_speed_kmh = float(params.get('pid_target_speed_kmh', params.get('desired_speed', 36.0)))
-        self.desired_speed = self.pid_target_speed_kmh
+        self.pid_target_speed_mps = float(params.get('pid_target_speed_mps', params.get('desired_speed', 10.0)))
+        self.desired_speed = self.pid_target_speed_mps
         self.cost_desired_speed_mps = float(params.get('cost_desired_speed_mps', 20.0))
         self.target_speed_mps = max(
             0.1,
-            float(params.get('target_speed_mps', self.pid_target_speed_kmh / 3.6)),
+            float(params.get('target_speed_mps', self.pid_target_speed_mps)),
         )
         self.max_allowed_speed_mps = max(
             self.target_speed_mps,
@@ -2016,7 +2016,7 @@ class CarlaEnv(gym.Env):
 
     def _adaptive_control_context(self, speed_mps=None):
         if speed_mps is None:
-            speed_mps = get_speed(self.ego) / 3.6 if self.ego is not None else 0.0
+            speed_mps = get_speed(self.ego) if self.ego is not None else 0.0
         base_target_speed = max(float(self.min_ego_speed), float(self.target_speed_mps))
         speed_limit = max(base_target_speed, float(self.max_allowed_speed_mps))
         lateral_distance, yaw_error, route_error_active, route_error_severity = (
@@ -2218,7 +2218,7 @@ class CarlaEnv(gym.Env):
             throttle = 0.0
             brake = 0.0
 
-        speed = get_speed(self.ego) / 3.6
+        speed = get_speed(self.ego)
         adaptive_context = None
         emergency_blocked = False
         if formal_mode and not self.adaptive_control_enabled:
@@ -2485,11 +2485,11 @@ class CarlaEnv(gym.Env):
         target_waypoint = self._route_guided_target_waypoint()
         if not self._route_guided_pid_enabled() or self.controller is None or target_waypoint is None:
             return None
-        control = self.controller.run_step(self.pid_target_speed_kmh, target_waypoint)
+        control = self.controller.run_step(self.pid_target_speed_mps, target_waypoint)
         control.reverse = False
         control.hand_brake = False
         control.manual_gear_shift = False
-        speed_mps = get_speed(self.ego) / 3.6
+        speed_mps = get_speed(self.ego)
         ignored_front_vehicle = self._ignore_start_front_vehicle_for_route_guided(speed_mps)
         if getattr(self, 'front_vehicle', False) and not ignored_front_vehicle:
             control.throttle = 0.0
@@ -2800,7 +2800,7 @@ class CarlaEnv(gym.Env):
         lat_dis, w = get_preview_lane_dis(target_waypoint, ego_x, ego_y)
         delta_yaw = np.arcsin(np.cross(w, 
             np.array(np.array([np.cos(ego_yaw), np.sin(ego_yaw)]))))
-        speed = get_speed(self.ego) / 3.6
+        speed = get_speed(self.ego)
         state = np.array([lat_dis, -delta_yaw , speed , self.front_vehicle],dtype=np.float32)
 
         return state
@@ -3221,11 +3221,8 @@ class CarlaEnv(gym.Env):
             "anti_stall_pid_free": bool(self.anti_stall_pid_free),
             "formal_max_steer": float(self.formal_max_steer),
             "speed_mps": speed_mps,
-            "speed_kmh": speed_mps * 3.6,
             "target_speed_mps": float(self.target_speed_mps),
-            "target_speed_kmh": float(self.target_speed_mps) * 3.6,
             "max_allowed_speed_mps": float(self.max_allowed_speed_mps),
-            "max_allowed_speed_kmh": float(self.max_allowed_speed_mps) * 3.6,
             "max_speed_violation": bool(speed_mps > float(self.max_allowed_speed_mps)),
             "max_speed_violation_mps": max(
                 0.0,

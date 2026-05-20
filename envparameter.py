@@ -11,7 +11,11 @@ import os
 
 from train_safe import (
     ROUNDABOUT_DESTINATION as TRAIN_SAFE_ROUNDABOUT_DESTINATION,
+)
+from train_safe import (
     ROUNDABOUT_START as TRAIN_SAFE_ROUNDABOUT_START,
+)
+from train_safe import (
     params as TRAIN_SAFE_ENVIRONMENT_PARAMS,
 )
 
@@ -38,7 +42,7 @@ USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
 
 # 交通流参数：必须和现有 envmodel 源训练上下文一致。
 # NPC 目标车辆数：不包含 ego 车，影响环境交通密度。
-USER_NPC_VEHICLES = 95
+USER_NPC_VEHICLES = 30
 
 # NPC 最少成功生成数：低于该数时 reset 失败并重试。
 USER_MINIMUM_SPAWNED_NPC_VEHICLES = 1
@@ -70,17 +74,17 @@ USER_TM_SPEED_DIFFERENCE = -40.0
 # 是否禁止 NPC 自动变道：True 会调用 auto_lane_change(vehicle, False)。
 USER_TM_DISABLE_AUTO_LANE_CHANGE = True
 
-# Ego 目标速度：单位 m/s；20 m/s = 72 km/h。
+# Ego 目标速度：单位 m/s。
 USER_EGO_TARGET_SPEED_MPS = 20.0
-
-# Ego 目标速度派生值：单位 km/h，由 USER_EGO_TARGET_SPEED_MPS 自动换算。
-USER_EGO_TARGET_SPEED_KMH = USER_EGO_TARGET_SPEED_MPS * 3.6
 
 # Ego 最大允许速度：超过该速度会触发速度相关约束/惩罚，单位 m/s。
 USER_EGO_MAX_ALLOWED_SPEED_MPS = 20.0
 
 # cost 速度目标：计算低速/速度偏差 cost 使用的目标速度，单位 m/s。
 USER_COST_DESIRED_SPEED_MPS = 20.0
+
+# 速度奖励容忍带：单位 m/s；越大表示接近目标速度的奖励区间越宽。
+USER_SPEED_REWARD_BAND_MPS = 1.1111111111111112
 
 # 环岛路线：必须和 envmodel 源 reward_cost_contract.json 一致。
 USER_ROUNDABOUT_ROUTE = {
@@ -297,12 +301,12 @@ def _base_environment_params(runtime_config):
             "tm_hybrid_radius": USER_TM_HYBRID_RADIUS,
             "tm_speed_difference": USER_TM_SPEED_DIFFERENCE,
             "tm_disable_auto_lane_change": USER_TM_DISABLE_AUTO_LANE_CHANGE,
-            "desired_speed": USER_EGO_TARGET_SPEED_KMH,
-            "pid_target_speed_kmh": USER_EGO_TARGET_SPEED_KMH,
+            "desired_speed": USER_EGO_TARGET_SPEED_MPS,
+            "pid_target_speed_mps": USER_EGO_TARGET_SPEED_MPS,
             "target_speed_mps": USER_EGO_TARGET_SPEED_MPS,
             "max_allowed_speed_mps": USER_EGO_MAX_ALLOWED_SPEED_MPS,
             "cost_desired_speed_mps": USER_COST_DESIRED_SPEED_MPS,
-            "speed_reward_band_mps": 4.0 / 3.6,
+            "speed_reward_band_mps": USER_SPEED_REWARD_BAND_MPS,
             "control_smoothing_alpha": USER_CONTROL_SMOOTHING_ALPHA,
             "max_accel_delta": USER_MAX_ACCEL_DELTA,
             "max_steer_delta": USER_MAX_STEER_DELTA,
@@ -382,12 +386,8 @@ def _base_environment_params(runtime_config):
             "collection_accel_noise_std": USER_COLLECTION_ACCEL_NOISE_STD,
             "collection_noise_decay_steps": USER_COLLECTION_NOISE_DECAY_STEPS,
             "draw_global_route_blue_line": USER_DRAW_GLOBAL_ROUTE_BLUE_LINE,
-            "global_route_blue_line_life_time": (
-                USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME
-            ),
-            "global_route_blue_line_thickness": (
-                USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS
-            ),
+            "global_route_blue_line_life_time": (USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME),
+            "global_route_blue_line_thickness": (USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS),
             "max_time_episode": _runtime_value(runtime_config, "max_episode_steps"),
             "start": USER_ROUNDABOUT_ROUTE["start"].copy(),
             "destination": USER_ROUNDABOUT_ROUTE["destination"].copy(),
@@ -443,9 +443,7 @@ def make_algorithm_config(phase, runtime_config):
         "num_eval_episodes": _runtime_value(runtime_config, "num_eval_episodes"),
         "grad_clip_norm": _runtime_value(runtime_config, "grad_clip_norm"),
         "tau": _runtime_value(runtime_config, "tau"),
-        "train_steps_per_iter": _runtime_value(
-            runtime_config, "train_steps_per_iter"
-        ),
+        "train_steps_per_iter": _runtime_value(runtime_config, "train_steps_per_iter"),
         "env_steps_per_train_step": _runtime_value(
             runtime_config, "env_steps_per_train_step"
         ),
@@ -535,9 +533,7 @@ def _common_cli_defaults(phase, env_params, runtime_config):
         "max_brake_delta": env_params["max_brake_delta"],
         "max_steer_control_delta": env_params["max_steer_control_delta"],
         "formal_max_steer": env_params["formal_max_steer"],
-        "formal_max_steer_control_delta": env_params[
-            "formal_max_steer_control_delta"
-        ],
+        "formal_max_steer_control_delta": env_params["formal_max_steer_control_delta"],
         "min_ego_speed": env_params["min_ego_speed"],
         "anti_stall_speed": env_params["anti_stall_speed"],
         "min_moving_throttle": env_params["min_moving_throttle"],
@@ -560,9 +556,7 @@ def _common_cli_defaults(phase, env_params, runtime_config):
             "route_guided_reset_warmup_ticks"
         ],
         "route_guided_strict_control": env_params["route_guided_strict_control"],
-        "force_route_guided_pid_control": env_params[
-            "force_route_guided_pid_control"
-        ],
+        "force_route_guided_pid_control": env_params["force_route_guided_pid_control"],
         "collection_pid_noise": env_params["collection_pid_noise"],
         "collection_steer_noise_std": env_params["collection_steer_noise_std"],
         "collection_accel_noise_std": env_params["collection_accel_noise_std"],
@@ -580,9 +574,7 @@ def _common_cli_defaults(phase, env_params, runtime_config):
             "route_deviation_terminal_distance"
         ],
         "formal_curriculum_enabled": env_params["formal_curriculum_enabled"],
-        "formal_curriculum_warmup_steps": env_params[
-            "formal_curriculum_warmup_steps"
-        ],
+        "formal_curriculum_warmup_steps": env_params["formal_curriculum_warmup_steps"],
         "offroad_terminal_grace_steps": env_params["offroad_terminal_grace_steps"],
         "route_deviation_grace_steps": env_params["route_deviation_grace_steps"],
         "show_all_visualization_pages": False,
@@ -702,7 +694,9 @@ def _run_name_matches_user_prefix(run_name, runtime_config):
 
 
 def _latest_unfinished_run_name(runtime_config):
-    scenario_root = os.path.join(_runtime_value(runtime_config, "output_root"), "roundabout")
+    scenario_root = os.path.join(
+        _runtime_value(runtime_config, "output_root"), "roundabout"
+    )
     if not os.path.isdir(scenario_root):
         return None
     candidates = []
@@ -732,12 +726,20 @@ def _latest_unfinished_run_name(runtime_config):
 def resolve_formal_run_defaults(runtime_config):
     start_mode = _selected_training_start_mode(runtime_config)
     if start_mode in ("restart_formal_rl", "restart_from_collection"):
-        return _runtime_value(runtime_config, "run_name"), "restart_from_collection", False
+        return (
+            _runtime_value(runtime_config, "run_name"),
+            "restart_from_collection",
+            False,
+        )
     if start_mode == "resume_latest_unfinished":
         run_name = _latest_unfinished_run_name(runtime_config)
         if run_name is not None:
             return run_name, "resume_latest", True
-        return _runtime_value(runtime_config, "run_name"), "restart_from_collection", False
+        return (
+            _runtime_value(runtime_config, "run_name"),
+            "restart_from_collection",
+            False,
+        )
     raise ValueError(f"未知正式 RL 训练启动模式：{start_mode}")
 
 
@@ -768,7 +770,9 @@ def environment_model_source_dir(metadata):
 
 
 def load_environment_model_contract(metadata):
-    path = os.path.join(environment_model_source_dir(metadata), "reward_cost_contract.json")
+    path = os.path.join(
+        environment_model_source_dir(metadata), "reward_cost_contract.json"
+    )
     if not os.path.exists(path):
         raise RuntimeError(f"环境模型训练契约不存在：{path}")
     with open(path, encoding="utf-8") as f:
@@ -821,8 +825,8 @@ def apply_environment_model_contract(env_params, contract):
     env_params["target_speed_mps"] = float(
         env_contract["cost"]["fast"]["desired_speed_mps"]
     )
-    env_params["desired_speed"] = env_params["target_speed_mps"] * 3.6
-    env_params["pid_target_speed_kmh"] = env_params["desired_speed"]
+    env_params["desired_speed"] = env_params["target_speed_mps"]
+    env_params["pid_target_speed_mps"] = env_params["target_speed_mps"]
     env_params["max_time_episode"] = int(env_contract["terminal"]["max_time_episode"])
 
 
@@ -847,12 +851,19 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
     conditions = context.get("external_training_conditions", {})
     mismatches = []
 
-    _compare_key(mismatches, "action_repeat", algo_config["action_repeat"], safety["action_repeat"])
+    _compare_key(
+        mismatches,
+        "action_repeat",
+        algo_config["action_repeat"],
+        safety["action_repeat"],
+    )
     _compare_key(mismatches, "budget", algo_config["budget"], safety["budget"])
     _compare_key(mismatches, "gamma_c", algo_config["gamma_c"], safety["gamma_c"])
     _compare_key(mismatches, "town", env_params["town"], scenario["town"])
     _compare_key(mismatches, "start", env_params["start"], scenario["start"])
-    _compare_key(mismatches, "destination", env_params["destination"], scenario["destination"])
+    _compare_key(
+        mismatches, "destination", env_params["destination"], scenario["destination"]
+    )
     _compare_key(
         mismatches,
         "cost_desired_speed_mps",

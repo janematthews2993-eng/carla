@@ -32,9 +32,8 @@ PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 # 适当增加可提高交通密度，但过大将明显拖慢 CARLA。
 USER_NPC_VEHICLES = 20
 
-# ego 路线引导 PID 目标速度：单位 km/h，仅用于 initial collection。
-# 当前控制器 VehiclePIDController 按 km/h 解释该值。
-USER_EGO_TARGET_SPEED_KMH = 36.0
+# ego 路线引导 PID 目标速度：单位 m/s，仅用于 initial collection。
+USER_EGO_TARGET_SPEED_MPS = 10.0
 
 # 安全 cost 的超速阈值：单位 m/s。
 USER_COST_DESIRED_SPEED_MPS = 20.0
@@ -176,8 +175,8 @@ params = {
     "env_mode": "train",  # mode of env (collect/train/evaluate)
     "max_time_episode": USER_MAX_TIME_EPISODE,
     "max_past_step": 1,
-    "desired_speed": USER_EGO_TARGET_SPEED_KMH,  # backward-compatible PID target speed (km/h)
-    "pid_target_speed_kmh": USER_EGO_TARGET_SPEED_KMH,
+    "desired_speed": USER_EGO_TARGET_SPEED_MPS,
+    "pid_target_speed_mps": USER_EGO_TARGET_SPEED_MPS,
     "cost_desired_speed_mps": USER_COST_DESIRED_SPEED_MPS,
     "max_ego_spawn_times": 10,  # maximum times to spawn ego vehicle
     "spectator": True,  # spectator
@@ -393,7 +392,7 @@ def _make_env_params(args, scenario):
         )
     )
     env_params["desired_speed"] = args.desired_speed
-    env_params["pid_target_speed_kmh"] = args.desired_speed
+    env_params["pid_target_speed_mps"] = args.desired_speed
     env_params["cost_desired_speed_mps"] = args.cost_desired_speed_mps
     env_params["control_smoothing_alpha"] = args.control_smoothing_alpha
     env_params["max_accel_delta"] = args.max_accel_delta
@@ -1204,7 +1203,7 @@ def build_parser(default_overrides=None):
         "--desired-speed",
         type=float,
         default=params["desired_speed"],
-        help="Ego route-guided PID target speed in km/h",
+        help="Ego route-guided PID target speed in m/s",
     )
     parser.add_argument(
         "--cost-desired-speed-mps",

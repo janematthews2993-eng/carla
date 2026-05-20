@@ -290,11 +290,7 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"ENV_MODEL_SOURCE={metadata.get('source_log_dir')}")
     print(f"NUM_STEPS={USER_NUM_STEPS}")
     print(f"NPC_VEHICLES={USER_ENVIRONMENT_PARAMS['number_of_vehicles']}")
-    print(
-        "EGO_SPEED="
-        f"{USER_ENVIRONMENT_PARAMS['target_speed_mps']:.1f}m/s "
-        f"({USER_ENVIRONMENT_PARAMS['desired_speed']:.1f}km/h)"
-    )
+    print(f"EGO_SPEED={USER_ENVIRONMENT_PARAMS['target_speed_mps']:.1f}m/s")
     print(f"BUDGET={USER_ALGORITHM_CONFIG['budget']}")
     print("FORMAL_RL_CONTROL=actor_only_no_pid_no_anti_stall_no_steer_clamp")
     print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")

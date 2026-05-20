@@ -237,11 +237,8 @@ class Trainer:
             "lateral_distance",
             "yaw_error",
             "speed_mps",
-            "speed_kmh",
             "target_speed_mps",
-            "target_speed_kmh",
             "max_allowed_speed_mps",
-            "max_allowed_speed_kmh",
             "max_speed_violation",
             "max_speed_violation_mps",
             "raw_requested_action_accel",
@@ -1539,9 +1536,7 @@ class Trainer:
             "action/brake_mean": info.get("control_brake"),
             "control/min_moving_forced_train": float(info.get("min_moving_forced", False)),
             "env/speed_mps_train": info.get("speed_mps"),
-            "env/speed_kmh_train": info.get("speed_kmh"),
             "env/target_speed_mps_train": info.get("target_speed_mps"),
-            "env/target_speed_kmh_train": info.get("target_speed_kmh"),
             "env/max_allowed_speed_mps_train": info.get("max_allowed_speed_mps"),
             "env/max_speed_violation_train": float(
                 info.get("max_speed_violation", False)

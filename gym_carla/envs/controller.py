@@ -30,14 +30,14 @@ args_lat_city_dict = {
     'K_I': 0.5,
     'dt': 1.0 / FPS}
 args_long_hw_dict = {
-    'K_P': 0.37,
-    'K_D': 0.024,
-    'K_I': 0.032,
+    'K_P': 1.332,
+    'K_D': 0.0864,
+    'K_I': 0.1152,
     'dt': 1.0 / FPS}
 args_long_city_dict = {
-    'K_P': 0.15,
-    'K_D': 0.05,
-    'K_I': 0.07,
+    'K_P': 0.54,
+    'K_D': 0.18,
+    'K_I': 0.252,
     'dt': 1.0 / FPS}
 
 class VehiclePIDController:
@@ -84,7 +84,7 @@ class VehiclePIDController:
         PID controllers to reach a target waypoint
         at a given target_speed.
 
-            :param target_speed: desired vehicle speed
+            :param target_speed: desired vehicle speed in m/s
             :param waypoint: target location encoded as a waypoint
             :return: distance (in meters) to the waypoint
         """
@@ -145,14 +145,14 @@ class PIDLongitudinalController:
         """
         Execute one step of longitudinal control to reach a given target speed.
 
-            :param target_speed: target speed in Km/h
+            :param target_speed: target speed in m/s
             :param debug: boolean for debugging
             :return: throttle control
         """
         current_speed = get_speed(self._vehicle) 
 
         if debug:
-            print('Current speed = {}'.format(current_speed))
+            print('Current speed = {} m/s'.format(current_speed))
 
         return self._pid_control(target_speed, current_speed)
 
@@ -160,8 +160,8 @@ class PIDLongitudinalController:
         """
         Estimate the throttle/brake of the vehicle based on the PID equations
 
-            :param target_speed:  target speed in Km/h
-            :param current_speed: current speed of the vehicle in Km/h
+            :param target_speed:  target speed in m/s
+            :param current_speed: current speed of the vehicle in m/s
             :return: throttle/brake control
         """
 
