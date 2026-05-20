@@ -106,6 +106,18 @@ class CarlaEnv(gym.Env):
         self.pid_target_speed_kmh = float(params.get('pid_target_speed_kmh', params.get('desired_speed', 36.0)))
         self.desired_speed = self.pid_target_speed_kmh
         self.cost_desired_speed_mps = float(params.get('cost_desired_speed_mps', 20.0))
+        self.target_speed_mps = max(
+            0.1,
+            float(params.get('target_speed_mps', self.pid_target_speed_kmh / 3.6)),
+        )
+        self.max_allowed_speed_mps = max(
+            self.target_speed_mps,
+            float(params.get('max_allowed_speed_mps', self.cost_desired_speed_mps)),
+        )
+        self.speed_reward_band_mps = max(
+            0.8,
+            float(params.get('speed_reward_band_mps', 1.0)),
+        )
         self.max_ego_spawn_times = params['max_ego_spawn_times']
         self.ego_bp_filter = params['ego_vehicle_filter']
         self.number_of_walkers = params['number_of_walkers']
@@ -156,7 +168,7 @@ class CarlaEnv(gym.Env):
         self.spawned_npc_vehicles = 0
         self._last_adaptive_target_speed = max(
             float(self.min_ego_speed),
-            float(self.pid_target_speed_kmh) / 3.6,
+            float(self.target_speed_mps),
         )
         self._last_nearby_npc_count = 0
         self._last_front_vehicle_distance = float("inf")
@@ -572,7 +584,7 @@ class CarlaEnv(gym.Env):
                 self.spawned_npc_vehicles = 0
                 self._last_adaptive_target_speed = max(
                     float(self.min_ego_speed),
-                    float(self.pid_target_speed_kmh) / 3.6,
+                    float(self.target_speed_mps),
                 )
                 self._last_nearby_npc_count = 0
                 self._last_front_vehicle_distance = float("inf")
@@ -1506,9 +1518,10 @@ class CarlaEnv(gym.Env):
             self.ego.get_location(),
             reference_progress=self._last_route_progress,
         )
-        progress_delta = max(0.0, progress - self._last_route_progress)
-        self._last_route_progress_delta = progress_delta
-        self._last_route_progress = max(self._last_route_progress, progress)
+        if self._motion_counters_refreshed_step != self.time_step:
+            progress_delta = max(0.0, progress - self._last_route_progress)
+            self._last_route_progress_delta = progress_delta
+            self._last_route_progress = max(self._last_route_progress, progress)
         self._last_route_deviation = deviation
         return deviation > self.route_deviation_terminal_distance
 
@@ -2067,7 +2080,8 @@ class CarlaEnv(gym.Env):
     def _adaptive_control_context(self, speed_mps=None):
         if speed_mps is None:
             speed_mps = get_speed(self.ego) / 3.6 if self.ego is not None else 0.0
-        base_target_speed = max(float(self.min_ego_speed), float(self.pid_target_speed_kmh) / 3.6)
+        base_target_speed = max(float(self.min_ego_speed), float(self.target_speed_mps))
+        speed_limit = max(base_target_speed, float(self.max_allowed_speed_mps))
         lateral_distance, yaw_error, route_error_active, route_error_severity = (
             self._formal_route_error_state()
         )
@@ -2096,7 +2110,7 @@ class CarlaEnv(gym.Env):
             and curvature < 0.15
             and not route_error_active
         ):
-            target_speed += 1.0
+            target_speed += 0.4
         front_distance = traffic["front_vehicle_distance"]
         safety_distance = traffic["safety_distance"]
         if math.isfinite(front_distance):
@@ -2104,12 +2118,24 @@ class CarlaEnv(gym.Env):
                 target_speed = min(target_speed, max(0.0, (front_distance - 3.0) * 0.55))
             elif front_distance < safety_distance * 1.5:
                 target_speed *= max(0.55, front_distance / max(safety_distance * 1.5, 1.0))
-        minimum_target = 0.0 if traffic["front_vehicle_blocked"] else min(1.2, base_target_speed)
-        target_speed = float(np.clip(target_speed, minimum_target, base_target_speed * 1.12))
-        if route_error_active:
+        if traffic["front_vehicle_blocked"]:
+            minimum_target = 0.0
+        else:
+            minimum_target = min(
+                base_target_speed,
+                max(float(self.min_ego_speed), float(self.target_speed_mps) * 0.90),
+            )
+        target_speed = float(
+            np.clip(target_speed, minimum_target, min(speed_limit, base_target_speed * 1.08))
+        )
+        if route_error_active and not traffic["front_vehicle_blocked"]:
+            route_error_cap = max(
+                minimum_target,
+                base_target_speed * (0.92 - 0.10 * severity_factor),
+            )
             target_speed = min(
                 target_speed,
-                max(1.0, base_target_speed * (0.35 + 0.25 * (1.0 - severity_factor))),
+                route_error_cap,
             )
 
         actor_limit = self._actor_max_steer()
@@ -2370,6 +2396,19 @@ class CarlaEnv(gym.Env):
                 force_drive = True
                 self.min_moving_forced = True
                 self.anti_stall_active = True
+        if formal_mode:
+            speed_limit = float(self.max_allowed_speed_mps)
+            if speed > speed_limit:
+                overspeed = speed - speed_limit
+                target_control[0] = 0.0
+                target_control[1] = max(
+                    target_control[1],
+                    min(self.max_brake, 0.08 + 0.08 * overspeed),
+                )
+                force_drive = False
+                self.steer_safety_speed_limited = True
+            elif speed > speed_limit - 0.20:
+                target_control[0] = min(target_control[0], 0.02)
         if formal_mode:
             self.formal_throttle_cap = self._formal_effective_throttle_cap(target_control[2])
             target_control[0] = min(target_control[0], self.formal_throttle_cap)
@@ -3122,9 +3161,15 @@ class CarlaEnv(gym.Env):
         route_progress_delta = float(
             np.clip(self._last_route_progress_delta, 0.0, 5.0)
         )
-        target_speed = max(0.5, float(getattr(self, "_last_adaptive_target_speed", 0.0)))
-        speed_alignment = max(0.0, 1.0 - abs(speed_mps - target_speed) / target_speed)
-        overspeed_ratio = max(0.0, speed_mps - target_speed * 1.15) / target_speed
+        target_speed = max(0.5, float(self.target_speed_mps))
+        max_allowed_speed = max(target_speed, float(self.max_allowed_speed_mps))
+        speed_band = max(0.8, float(self.speed_reward_band_mps))
+        speed_alignment = max(0.0, 1.0 - abs(speed_mps - target_speed) / speed_band)
+        overspeed_ratio = max(0.0, speed_mps - max_allowed_speed) / max(
+            0.1,
+            max_allowed_speed - target_speed,
+        )
+        underspeed_ratio = max(0.0, target_speed * 0.75 - speed_mps) / target_speed
         steer = float(np.clip(self.applied_control[2], -1.0, 1.0))
         try:
             steer_delta = abs(float(self.current_action[1]) - float(self.last_action[1]))
@@ -3142,12 +3187,13 @@ class CarlaEnv(gym.Env):
             - self.REWARD_YAW_PENALTY * yaw_abs
             - self.REWARD_STEER_PENALTY * abs(steer)
             - self.REWARD_STEER_DELTA_PENALTY * steer_delta
-            - self.REWARD_TARGET_SPEED_PENALTY * overspeed_ratio
+            - self.REWARD_TARGET_SPEED_PENALTY
+            * (2.0 * overspeed_ratio + 0.5 * underspeed_ratio)
         )
 
         if (
             route_progress_delta < 0.02
-            and speed_mps < max(0.4, self.anti_stall_speed)
+            and speed_mps < max(0.4, target_speed * 0.70)
             and not self.formal_emergency_blocked
         ):
             r += self.REWARD_LOW_SPEED_PENALTY
@@ -3178,7 +3224,13 @@ class CarlaEnv(gym.Env):
                 "step": self.REWARD_STEP,
                 "alive": self.REWARD_ALIVE,
                 "route_progress_per_meter": self.REWARD_ROUTE_PROGRESS,
-                "target_speed_alignment": self.REWARD_TARGET_SPEED,
+                "target_speed_alignment": {
+                    "weight": self.REWARD_TARGET_SPEED,
+                    "target_speed_mps": float(self.target_speed_mps),
+                    "target_speed_kmh": float(self.target_speed_mps) * 3.6,
+                    "band_mps": float(self.speed_reward_band_mps),
+                    "formula": "max(0, 1 - abs(speed_mps - target_speed_mps) / band_mps)",
+                },
                 "speed_floor": self.REWARD_SPEED_FLOOR,
                 "stall_penalty": self.REWARD_STALL_PENALTY,
                 "low_speed_penalty": self.REWARD_LOW_SPEED_PENALTY,
@@ -3193,6 +3245,8 @@ class CarlaEnv(gym.Env):
                 "steer_penalty": self.REWARD_STEER_PENALTY,
                 "steer_delta_penalty": self.REWARD_STEER_DELTA_PENALTY,
                 "target_speed_penalty": self.REWARD_TARGET_SPEED_PENALTY,
+                "max_allowed_speed_mps": float(self.max_allowed_speed_mps),
+                "max_allowed_speed_kmh": float(self.max_allowed_speed_mps) * 3.6,
                 "terminal": {
                     "success": self.REWARD_TERMINAL_SUCCESS,
                     "collision": self.REWARD_TERMINAL_COLLISION,
@@ -3215,6 +3269,7 @@ class CarlaEnv(gym.Env):
                 "fast": {
                     "value": self.COST_FAST_VALUE,
                     "desired_speed_mps": float(self.cost_desired_speed_mps),
+                    "max_allowed_speed_mps": float(self.max_allowed_speed_mps),
                     "trigger": "lane_longitudinal_speed_exceeds_desired_speed",
                 },
                 "lat": {
@@ -3294,6 +3349,8 @@ class CarlaEnv(gym.Env):
                 ),
                 "adaptive_control_enabled": bool(self.adaptive_control_enabled),
                 "adaptive_reference_npc_vehicles": int(self.adaptive_reference_npc_vehicles),
+                "formal_target_speed_mps": float(self.target_speed_mps),
+                "formal_max_allowed_speed_mps": float(self.max_allowed_speed_mps),
                 "formal_actor_only_envelope": "action limits, steering rate limit, throttle/brake mutex",
                 "adaptive_target_speed": "disabled unless adaptive_control_enabled is true",
                 "adaptive_steer_limit": "disabled unless adaptive_control_enabled is true",
@@ -3377,7 +3434,16 @@ class CarlaEnv(gym.Env):
             "anti_stall_pid_free": bool(self.anti_stall_pid_free),
             "formal_max_steer": float(self.formal_max_steer),
             "speed_mps": speed_mps,
-            "target_speed_mps": float(adaptive_context["adaptive_target_speed"]),
+            "speed_kmh": speed_mps * 3.6,
+            "target_speed_mps": float(self.target_speed_mps),
+            "target_speed_kmh": float(self.target_speed_mps) * 3.6,
+            "max_allowed_speed_mps": float(self.max_allowed_speed_mps),
+            "max_allowed_speed_kmh": float(self.max_allowed_speed_mps) * 3.6,
+            "max_speed_violation": bool(speed_mps > float(self.max_allowed_speed_mps)),
+            "max_speed_violation_mps": max(
+                0.0,
+                speed_mps - float(self.max_allowed_speed_mps),
+            ),
             "adaptive_target_speed": float(adaptive_context["adaptive_target_speed"]),
             "nearby_npc_count": int(adaptive_context["nearby_npc_count"]),
             "front_vehicle_distance": front_vehicle_distance,
@@ -3488,7 +3554,11 @@ class CarlaEnv(gym.Env):
         lspeed_lon = np.dot(lspeed, w)
 
         cost["cost_fast"] = 0.0
-        if lspeed_lon > self.cost_desired_speed_mps:
+        speed_cost_limit = min(
+            float(self.cost_desired_speed_mps),
+            float(self.max_allowed_speed_mps),
+        )
+        if lspeed_lon > speed_cost_limit:
             cost["cost_fast"] = self.COST_FAST_VALUE
         
         # cost for lateral acceleration

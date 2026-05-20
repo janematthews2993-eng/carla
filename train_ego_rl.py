@@ -42,9 +42,9 @@ USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = True
 # CARLA 根目录：固定使用 CARLA 0.9.16。
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
-# Ego 训练目标速度：单位 km/h；20 m/s 只作为超速 cost 阈值。
-USER_EGO_TARGET_SPEED_KMH = 36.0
-USER_COST_DESIRED_SPEED_MPS = 20.0
+# Ego 训练目标速度：目标 20 km/h，硬约束最高 25 km/h。
+USER_EGO_TARGET_SPEED_KMH = 20.0
+USER_COST_DESIRED_SPEED_MPS = 25.0 / 3.6
 
 # 训练输出根目录：正式 RL 的全部日志、模型权重、快照和断点都会写入这里。
 USER_OUTPUT_ROOT = "/home/li/桌面/safe-e2e-driving-main/training_runs"
@@ -73,9 +73,9 @@ USER_FORMAL_MAX_STEER = 0.42
 USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.05
 USER_FORMAL_BRAKE_DEADBAND = 0.25
 USER_FORMAL_MAX_BRAKE = 0.35
-USER_FORMAL_MIN_EGO_SPEED = 4.0
-USER_FORMAL_ANTI_STALL_SPEED = 1.2
-USER_FORMAL_MIN_MOVING_THROTTLE = 0.34
+USER_FORMAL_MIN_EGO_SPEED = 5.0
+USER_FORMAL_ANTI_STALL_SPEED = 1.8
+USER_FORMAL_MIN_MOVING_THROTTLE = 0.52
 USER_FORMAL_ANTI_STALL_THROTTLE = 0.52
 USER_FORMAL_STEER_SAFETY_CLAMP = True
 USER_FORMAL_STEER_SAFETY_LATERAL_M = 0.60
@@ -90,10 +90,10 @@ USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = 0.72
 USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = 0.50
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
 USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = True
-USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 4
+USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 12
 USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 40
-USER_OFFROAD_TERMINAL_GRACE_STEPS = 4
-USER_ROUTE_DEVIATION_GRACE_STEPS = 8
+USER_OFFROAD_TERMINAL_GRACE_STEPS = 12
+USER_ROUTE_DEVIATION_GRACE_STEPS = 16
 USER_MAX_EPISODE_STEPS = 500
 
 # formal 阶段启用固定全局路线早停，避免 actor 长时间偏离路线后继续采样坏轨迹。
@@ -421,6 +421,8 @@ def _make_user_environment_params():
     params["enable_display"] = USER_SHOW_PYGAME_WINDOW
     params["desired_speed"] = USER_EGO_TARGET_SPEED_KMH
     params["pid_target_speed_kmh"] = USER_EGO_TARGET_SPEED_KMH
+    params["target_speed_mps"] = USER_EGO_TARGET_SPEED_KMH / 3.6
+    params["max_allowed_speed_mps"] = USER_COST_DESIRED_SPEED_MPS
     params["cost_desired_speed_mps"] = USER_COST_DESIRED_SPEED_MPS
     params["formal_rl_disable_anti_stall"] = False
     params["formal_pid_forbidden"] = True
@@ -649,6 +651,8 @@ def _make_user_cli_defaults():
             "tensorboard_image_format": USER_TENSORBOARD_IMAGE_FORMAT,
             "tensorboard_image_dir_name": USER_TENSORBOARD_IMAGE_DIR_NAME,
             "desired_speed": USER_EGO_TARGET_SPEED_KMH,
+            "target_speed_mps": USER_EGO_TARGET_SPEED_KMH / 3.6,
+            "max_allowed_speed_mps": USER_COST_DESIRED_SPEED_MPS,
             "cost_desired_speed_mps": USER_COST_DESIRED_SPEED_MPS,
             "formal_max_steer": USER_FORMAL_MAX_STEER,
             "formal_max_steer_control_delta": USER_FORMAL_MAX_STEER_CONTROL_DELTA,
@@ -855,6 +859,11 @@ def _validate_locked_formal_rl_environment():
 
     expected_controls = {
         "formal_pid_forbidden": True,
+        "desired_speed": USER_EGO_TARGET_SPEED_KMH,
+        "pid_target_speed_kmh": USER_EGO_TARGET_SPEED_KMH,
+        "target_speed_mps": USER_EGO_TARGET_SPEED_KMH / 3.6,
+        "max_allowed_speed_mps": USER_COST_DESIRED_SPEED_MPS,
+        "cost_desired_speed_mps": USER_COST_DESIRED_SPEED_MPS,
         "formal_rl_disable_anti_stall": False,
         "steer_safety_clamp": USER_FORMAL_STEER_SAFETY_CLAMP,
         "adaptive_control_enabled": USER_ADAPTIVE_CONTROL_ENABLED,
