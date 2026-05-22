@@ -12,6 +12,17 @@ from train_safe_common import cli
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
+# 顶部界面显示按钮
+# ------------------------------------------------------------------------------
+USER_SHOW_CARLA_UE4_WINDOW = (
+    envcfg.USER_SHOW_CARLA_UE4_WINDOW
+)  # 只读显示：是否打开 CARLA UE4 主界面，实际修改位置在 envparameter.py。
+USER_SHOW_PYGAME_WINDOW = (
+    envcfg.USER_SHOW_PYGAME_WINDOW
+)  # 只读显示：是否打开 pygame 传感器界面，实际修改位置在 envparameter.py。
+USER_SHOW_FORMAL_REWARD_COST_IMAGE_WINDOW = True  # True：正式 RL 训练时打开每回合 reward/cost 实时曲线图像窗口。
+
+# ------------------------------------------------------------------------------
 # 输出目录与运行身份
 # ------------------------------------------------------------------------------
 # 训练输出根目录：正式 RL 的模型、日志、checkpoint 和 TensorBoard 都写到这里。
@@ -35,9 +46,6 @@ USER_FREEZE_LATENT_DURING_FORMAL_RL = True
 # ------------------------------------------------------------------------------
 # 评估、日志与保存
 # ------------------------------------------------------------------------------
-# 是否显示每回合 reward/cost 实时曲线窗口。
-USER_SHOW_REWARD_COST_WINDOW = True
-
 # 评估间隔步数：每隔多少环境步跑一次评估。
 USER_EVAL_INTERVAL = 25 * 10**3
 
@@ -154,7 +162,7 @@ USER_RUNTIME_CONFIG = {
     "max_episode_steps": USER_MAX_EPISODE_STEPS,
     "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
     "freeze_latent_during_formal_rl": USER_FREEZE_LATENT_DURING_FORMAL_RL,
-    "show_reward_cost_window": USER_SHOW_REWARD_COST_WINDOW,
+    "show_reward_cost_window": USER_SHOW_FORMAL_REWARD_COST_IMAGE_WINDOW,
     "eval_interval": USER_EVAL_INTERVAL,
     "record_interval": USER_RECORD_INTERVAL,
     "num_eval_episodes": USER_NUM_EVAL_EPISODES,
@@ -209,6 +217,8 @@ LOCKED_FORMAL_CLI_OPTIONS = {
     "--min-moving-throttle",
     "--anti-stall-throttle",
     "--max-brake",
+    "--show-formal-reward-window",
+    "--no-show-formal-reward-window",
 }
 LOCKED_FORMAL_CLI_PREFIXES = ("--tm-", "--no-tm-")
 
@@ -283,7 +293,7 @@ def _print_formal_rl_startup_banner(metadata):
     print("FORMAL_RL_CONTROL=actor_only_no_pid_no_anti_stall_no_steer_clamp")
     print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")
     print(f"FREEZE_LATENT_DURING_FORMAL_RL={USER_FREEZE_LATENT_DURING_FORMAL_RL}")
-    print(f"REWARD_COST_WINDOW={USER_SHOW_REWARD_COST_WINDOW}")
+    print(f"REWARD_COST_WINDOW={USER_SHOW_FORMAL_REWARD_COST_IMAGE_WINDOW}")
     print("=" * 72)
 
 

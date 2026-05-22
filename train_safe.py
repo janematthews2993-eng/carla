@@ -31,6 +31,16 @@ from slac.trainer import Trainer, TrainerSettings
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
+# 顶部界面显示按钮
+# ------------------------------------------------------------------------------
+USER_SHOW_CARLA_UE4_WINDOW = (
+    envcfg.USER_SHOW_CARLA_UE4_WINDOW
+)  # 只读显示：是否打开 CARLA UE4 主界面，实际修改位置在 envparameter.py。
+USER_SHOW_PYGAME_WINDOW = (
+    envcfg.USER_SHOW_PYGAME_WINDOW
+)  # 只读显示：是否打开 pygame 传感器界面，实际修改位置在 envparameter.py。
+
+# ------------------------------------------------------------------------------
 # envmodel 采集与 latent 训练步数
 # ------------------------------------------------------------------------------
 # 环境信息采集阶段总步数：训练正式开始前采集经验并写入 replay buffer。
@@ -150,9 +160,15 @@ def _configure_training_performance(args):
 def _apply_visualization_defaults(args):
     args.show_all_visualization_pages = envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
     args.carla_no_rendering_mode = envcfg.USER_CARLA_NO_RENDERING_MODE
-    args.enable_display = envcfg.USER_ENABLE_DISPLAY
-    args.show_opencv_display = envcfg.USER_SHOW_OPENCV_DISPLAY
-    args.carla_render_offscreen = not envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+    args.enable_display = (
+        USER_SHOW_PYGAME_WINDOW or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+    )
+    args.show_opencv_display = (
+        envcfg.USER_SHOW_OPENCV_DISPLAY or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+    )
+    args.carla_render_offscreen = not (
+        USER_SHOW_CARLA_UE4_WINDOW or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+    )
 
 
 def _scenario_names(args):
@@ -630,7 +646,9 @@ def main(args):
     scenarios = _scenario_names(args)
     _configure_training_performance(args)
     device = _require_gpu_device(args)
-    render_offscreen = not envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+    render_offscreen = not (
+        USER_SHOW_CARLA_UE4_WINDOW or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+    )
 
     with managed_carla_server(
         carla_root=envcfg.USER_CARLA_ROOT,
@@ -641,7 +659,9 @@ def main(args):
         quality_level=envcfg.USER_CARLA_QUALITY_LEVEL,
         town=params["town"],
         render_offscreen=render_offscreen,
-        no_sound=not envcfg.USER_SHOW_CARLA_UE4_WINDOW,
+        no_sound=not (
+            USER_SHOW_CARLA_UE4_WINDOW or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+        ),
         res_x=envcfg.USER_CARLA_RES_X,
         res_y=envcfg.USER_CARLA_RES_Y,
     ):

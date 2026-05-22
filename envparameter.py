@@ -15,6 +15,38 @@ PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
+# 顶部界面显示按钮
+# ------------------------------------------------------------------------------
+USER_SHOW_CARLA_UE4_WINDOW = False  # True：打开 CARLA UE4 主界面；False：使用离屏渲染。
+USER_SHOW_PYGAME_WINDOW = False  # True：打开 pygame 传感器界面；False：关闭该界面。
+USER_SHOW_OPENCV_DISPLAY = False  # True：打开 OpenCV 回放图像窗口；False：关闭该窗口。
+USER_SHOW_FORMAL_REWARD_WINDOW = False  # True：默认打开正式 RL 每回合 reward/cost 曲线窗口。
+
+# 兼容旧总开关：由上面三个界面按钮自动派生，避免总开关覆盖单独按钮。
+USER_SHOW_ALL_VISUALIZATION_PAGES = (
+    USER_SHOW_CARLA_UE4_WINDOW
+    or USER_SHOW_PYGAME_WINDOW
+    or USER_SHOW_OPENCV_DISPLAY
+)
+
+# pygame 显示内部兼容名：CARLA 环境实际读取 enable_display，不单独手动修改。
+USER_ENABLE_DISPLAY = USER_SHOW_PYGAME_WINDOW
+
+# ------------------------------------------------------------------------------
+# CARLA 服务参数
+# ------------------------------------------------------------------------------
+USER_CARLA_PORT = 2000  # CARLA RPC 端口。
+USER_CARLA_START_TIMEOUT = 180  # 等待 CARLA 服务启动的最长秒数。
+USER_CARLA_RES_X = 1024  # CARLA 窗口横向分辨率。
+USER_CARLA_RES_Y = 576  # CARLA 窗口纵向分辨率。
+USER_CARLA_QUALITY_LEVEL = "Low"  # CARLA 图形质量等级。
+USER_AUTO_START_CARLA = True  # 是否由训练脚本自动启动 CARLA。
+USER_CONSOLE_PROGRESS_ONLY = False  # 是否只输出控制台简洁进度。
+USER_CARLA_NO_RENDERING_MODE = False  # 是否启用 CARLA no_rendering_mode。
+USER_PHYSICS_TICKS_PER_STEP = 1  # 每个环境 step 内推进的物理 tick 数。
+USER_SENSOR_WAIT_TIMEOUT = 0.5  # 等待当前帧传感器数据的超时时间，单位秒。
+
+# ------------------------------------------------------------------------------
 # 基础任务与观测参数
 # ------------------------------------------------------------------------------
 USER_DOMAIN_NAME = "Carla"  # 训练域名称，保持 CARLA 环境标识。
@@ -23,26 +55,6 @@ USER_ACTION_REPEAT = 4  # 每个高层动作重复执行的 CARLA 控制步数�
 USER_MAX_EPISODE_STEPS = 500  # 每回合高层决策步数上限，不包含 action repeat 展开。
 USER_IMAGE_SIZE = 64  # 输入图像边长，所有训练入口统一读取该尺寸。
 USER_IMAGE_NOISE = 0.4  # 图像扰动强度，供算法配置统一读取。
-
-# ------------------------------------------------------------------------------
-# CARLA 服务与渲染参数
-# ------------------------------------------------------------------------------
-USER_CARLA_PORT = 2000  # CARLA RPC 端口。
-USER_CARLA_START_TIMEOUT = 180  # 等待 CARLA 服务启动的最长秒数。
-USER_CARLA_RES_X = 1024  # CARLA 窗口横向分辨率。
-USER_CARLA_RES_Y = 576  # CARLA 窗口纵向分辨率。
-USER_CARLA_QUALITY_LEVEL = "Low"  # CARLA 图形质量等级。
-USER_AUTO_START_CARLA = True  # 是否由训练脚本自动启动 CARLA。
-USER_SHOW_CARLA_UE4_WINDOW = False  # 是否显示 CARLA UE4 主窗口。
-USER_SHOW_PYGAME_WINDOW = False  # 是否显示 pygame 传感器窗口。
-USER_SHOW_OPENCV_DISPLAY = False  # 是否显示 OpenCV 回放窗口。
-USER_SHOW_ALL_VISUALIZATION_PAGES = False  # 是否同时显示全部可视化窗口。
-USER_SHOW_FORMAL_REWARD_WINDOW = False  # 是否显示正式 RL reward/cost 曲线窗口。
-USER_CONSOLE_PROGRESS_ONLY = False  # 是否只输出控制台简洁进度。
-USER_CARLA_NO_RENDERING_MODE = False  # 是否启用 CARLA no_rendering_mode。
-USER_PHYSICS_TICKS_PER_STEP = 1  # 每个环境 step 内推进的物理 tick 数。
-USER_SENSOR_WAIT_TIMEOUT = 0.5  # 等待当前帧传感器数据的超时时间，单位秒。
-USER_ENABLE_DISPLAY = True  # 是否启用额外传感器显示。
 
 # ------------------------------------------------------------------------------
 # 环境模型目录与契约参数
@@ -733,7 +745,9 @@ def _common_cli_defaults(phase, env_params, runtime_config):
         "keep_carla_alive": False,
         "carla_start_timeout": USER_CARLA_START_TIMEOUT,
         "carla_quality_level": USER_CARLA_QUALITY_LEVEL,
-        "carla_render_offscreen": not USER_SHOW_ALL_VISUALIZATION_PAGES,
+        "carla_render_offscreen": not (
+            USER_SHOW_CARLA_UE4_WINDOW or USER_SHOW_ALL_VISUALIZATION_PAGES
+        ),
         "carla_sound": False,
         "carla_res_x": USER_CARLA_RES_X,
         "carla_res_y": USER_CARLA_RES_Y,

@@ -180,9 +180,15 @@ def _configure_training_performance(args):
 def _apply_visualization_defaults(args):
     args.show_all_visualization_pages = envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
     args.carla_no_rendering_mode = envcfg.USER_CARLA_NO_RENDERING_MODE
-    args.enable_display = envcfg.USER_ENABLE_DISPLAY
-    args.show_opencv_display = envcfg.USER_SHOW_OPENCV_DISPLAY
-    args.carla_render_offscreen = not envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+    args.enable_display = (
+        envcfg.USER_SHOW_PYGAME_WINDOW or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+    )
+    args.show_opencv_display = (
+        envcfg.USER_SHOW_OPENCV_DISPLAY or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+    )
+    args.carla_render_offscreen = not (
+        envcfg.USER_SHOW_CARLA_UE4_WINDOW or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+    )
 
 
 def _scenario_names(args):
@@ -462,8 +468,12 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "sensor_wait_timeout": float(env_params["sensor_wait_timeout"]),
                 "carla_no_rendering_mode": bool(env_params["carla_no_rendering_mode"]),
                 "enable_display": bool(env_params["enable_display"]),
-                "show_opencv_display": bool(envcfg.USER_SHOW_OPENCV_DISPLAY),
-                "show_formal_reward_window": bool(envcfg.USER_SHOW_FORMAL_REWARD_WINDOW),
+                "show_opencv_display": bool(
+                    getattr(args, "show_opencv_display", False)
+                ),
+                "show_formal_reward_window": bool(
+                    getattr(args, "show_formal_reward_window", False)
+                ),
                 "allow_legacy_env_model_contract": bool(
                     env_params.get("allow_legacy_env_model_contract", False)
                 ),
@@ -695,8 +705,10 @@ def _run_scenario(args, scenario, device):
             action_repeat=config["action_repeat"],
             train_steps_per_iter=config["train_steps_per_iter"],
             env_steps_per_train_step=config["env_steps_per_train_step"],
-            show_opencv_display=envcfg.USER_SHOW_OPENCV_DISPLAY,
-            show_formal_reward_window=envcfg.USER_SHOW_FORMAL_REWARD_WINDOW,
+            show_opencv_display=bool(getattr(args, "show_opencv_display", False)),
+            show_formal_reward_window=bool(
+                getattr(args, "show_formal_reward_window", False)
+            ),
             resume_training=resume_training and not args.play,
             checkpoint_interval=args.checkpoint_interval,
             checkpoint_keep=args.checkpoint_keep,
@@ -750,7 +762,9 @@ def main(args):
     scenarios = _scenario_names(args)
     _configure_training_performance(args)
     device = _require_gpu_device(args)
-    render_offscreen = not envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+    render_offscreen = not (
+        envcfg.USER_SHOW_CARLA_UE4_WINDOW or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+    )
     carla_quality_level = envcfg.USER_CARLA_QUALITY_LEVEL
 
     with managed_carla_server(
@@ -762,7 +776,10 @@ def main(args):
         quality_level=carla_quality_level,
         town=params["town"],
         render_offscreen=render_offscreen,
-        no_sound=not envcfg.USER_SHOW_CARLA_UE4_WINDOW,
+        no_sound=not (
+            envcfg.USER_SHOW_CARLA_UE4_WINDOW
+            or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+        ),
         res_x=envcfg.USER_CARLA_RES_X,
         res_y=envcfg.USER_CARLA_RES_Y,
     ):
