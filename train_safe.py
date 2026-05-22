@@ -26,70 +26,38 @@ from slac.algo import LatentPolicySafetyCriticSlac
 from slac.env import make_carla
 from slac.trainer import Trainer, TrainerSettings
 
-# ========================= 用户可直接修改的核心训练配置 =========================
-# 车辆、速度、路线、终止和渲染等 CARLA 参数全部从 envparameter.py 统一读取。
-USER_NPC_VEHICLES = envcfg.USER_NPC_VEHICLES
-USER_EGO_TARGET_SPEED_MPS = envcfg.USER_FORMAL_RL_EGO_TARGET_SPEED_MPS
-USER_COST_DESIRED_SPEED_MPS = envcfg.USER_FORMAL_RL_COST_DESIRED_SPEED_MPS
-USER_TRAFFIC_MANAGER_SPEED_DIFFERENCE = envcfg.USER_TM_SPEED_DIFFERENCE
-USER_FORCE_ROUTE_GUIDED_PID_CONTROL = envcfg.USER_FORCE_ROUTE_GUIDED_PID_CONTROL
-USER_SHOW_ALL_VISUALIZATION_PAGES = envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
-USER_CARLA_NO_RENDERING_MODE = envcfg.USER_CARLA_NO_RENDERING_MODE
-USER_DRAW_GLOBAL_ROUTE_BLUE_LINE = envcfg.USER_DRAW_GLOBAL_ROUTE_BLUE_LINE
-USER_PHYSICS_TICKS_PER_STEP = envcfg.USER_PHYSICS_TICKS_PER_STEP
-USER_SENSOR_WAIT_TIMEOUT = envcfg.USER_SENSOR_WAIT_TIMEOUT
-USER_ROUTE_GUIDED_STRICT_CONTROL = envcfg.USER_ROUTE_GUIDED_STRICT_CONTROL
-USER_ROUTE_GUIDED_TARGET_DISTANCE = envcfg.USER_ROUTE_GUIDED_TARGET_DISTANCE
-USER_ROUTE_GUIDED_MAX_STEER = envcfg.USER_ROUTE_GUIDED_MAX_STEER
-USER_ROUTE_GUIDED_MIN_START_THROTTLE = envcfg.USER_ROUTE_GUIDED_MIN_START_THROTTLE
-USER_ROUTE_GUIDED_RESET_WARMUP_TICKS = envcfg.USER_ROUTE_GUIDED_RESET_WARMUP_TICKS
-USER_NPC_SPAWN_EXCLUSION_RADIUS = envcfg.USER_NPC_SPAWN_EXCLUSION_RADIUS
-USER_ROUTE_REFERENCE_START_TO_DESTINATION = (
-    envcfg.USER_ROUTE_REFERENCE_START_TO_DESTINATION
-)
-USER_COLLECTION_PID_NOISE = envcfg.USER_COLLECTION_PID_NOISE
-USER_COLLECTION_STEER_NOISE_STD = envcfg.USER_COLLECTION_STEER_NOISE_STD
-USER_COLLECTION_ACCEL_NOISE_STD = envcfg.USER_COLLECTION_ACCEL_NOISE_STD
-USER_COLLECTION_NOISE_DECAY_STEPS = envcfg.USER_COLLECTION_NOISE_DECAY_STEPS
-USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME = envcfg.USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME
-USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = envcfg.USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS
-USER_FORMAL_MAX_STEER = envcfg.USER_FORMAL_MAX_STEER
-USER_FORMAL_MAX_STEER_CONTROL_DELTA = envcfg.USER_FORMAL_MAX_STEER_CONTROL_DELTA
-USER_FORMAL_CURRICULUM_ENABLED = envcfg.USER_FORMAL_CURRICULUM_ENABLED
-USER_FORMAL_CURRICULUM_WARMUP_STEPS = envcfg.USER_FORMAL_CURRICULUM_WARMUP_STEPS
-USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER = (
-    envcfg.USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER
-)
-USER_FORMAL_NPC_CURRICULUM_ENABLED = envcfg.USER_FORMAL_NPC_CURRICULUM_ENABLED
-USER_FORMAL_NPC_WARMUP_VEHICLES = envcfg.USER_FORMAL_NPC_WARMUP_VEHICLES
-USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS = envcfg.USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS
-USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = (
-    envcfg.USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP
-)
-USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = (
-    envcfg.USER_FORMAL_STEER_SATURATION_THROTTLE_CAP
-)
-USER_OFFROAD_TERMINAL_GRACE_STEPS = envcfg.USER_OFFROAD_TERMINAL_GRACE_STEPS
-USER_ROUTE_DEVIATION_GRACE_STEPS = envcfg.USER_ROUTE_DEVIATION_GRACE_STEPS
-USER_MAX_TIME_EPISODE = envcfg.USER_MAX_EPISODE_STEPS
+# ==============================================================================
+# 用户训练配置区：CARLA 环境参数只允许在 envparameter.py 修改。
+# ==============================================================================
 
-# 环境信息采集阶段总步数：
-# 训练正式开始前，使用路线引导策略采集经验并写入 replay buffer；论文复现默认 5000。
+# ------------------------------------------------------------------------------
+# envmodel 采集与 latent 训练步数
+# ------------------------------------------------------------------------------
+# 环境信息采集阶段总步数：训练正式开始前采集经验并写入 replay buffer。
 USER_INITIAL_COLLECTION_STEPS = 10000
 
 # 潜变量模型预训练阶段更新步数：不继续运行 CARLA，只用已采集数据训练 SLAC latent model。
 USER_INITIAL_LEARNING_STEPS = 20000
 
+# ------------------------------------------------------------------------------
+# 正式 RL 训练步数
+# ------------------------------------------------------------------------------
 # 正式强化学习训练阶段总环境步数：
 # actor、critic、safety critic、lagrange、latent model 一起更新。
 USER_NUM_STEPS = 300000
 
+# ------------------------------------------------------------------------------
+# 输出目录与运行身份
+# ------------------------------------------------------------------------------
 USER_TRAINING_OUTPUT_ROOT = "training_runs"  # 训练结果、模型和断点的保存根目录。
 USER_ENV_MODEL_DIR = "envmodel"  # 环境 latent model 训练完成后的固定保存目录。
 
 # 训练运行名称：默认 active 会固定写入 training_runs/<场景>/active，便于下次自动续训。
 USER_TRAINING_RUN_NAME = "active"
 
+# ------------------------------------------------------------------------------
+# 启动与续训模式
+# ------------------------------------------------------------------------------
 # 训练启动模式：
 # "resume_latest"：默认，读取当前 run 最新 checkpoint，并只继续剩余训练步数。
 # "restart_from_collection"：新建一个 restart run，从 initial collection 重新跑完整流程。
@@ -99,6 +67,9 @@ USER_TRAINING_START_MODE = "restart_from_collection"
 # 旧开关保留给 CLI/兼容代码；实际默认值由 USER_TRAINING_START_MODE 决定。
 USER_RESUME_TRAINING = USER_TRAINING_START_MODE == "resume_latest"
 
+# ------------------------------------------------------------------------------
+# checkpoint 与 TensorBoard 导出
+# ------------------------------------------------------------------------------
 # 断点保存间隔：0 表示按当前阶段总步数自动切分；需要更密集保存可改成具体步数。
 USER_CHECKPOINT_INTERVAL = 0
 
@@ -108,8 +79,16 @@ USER_CHECKPOINT_KEEP = 5
 # 是否在训练正常结束后，把 TensorBoard 事件文件中的图像、曲线和直方图导出为 PNG/JPG。
 # 该后处理不参与环境交互、ego 控制、replay buffer 或网络参数更新。
 USER_EXPORT_TENSORBOARD_IMAGES = True
-USER_TENSORBOARD_IMAGE_FORMAT = "png"
-USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
+USER_TENSORBOARD_IMAGE_FORMAT = "png"  # TensorBoard 图片导出格式。
+USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"  # TensorBoard 图片导出目录名。
+
+# ------------------------------------------------------------------------------
+# 自动派生环境默认值：只读使用，避免 train_safe.py 覆盖 envparameter.py。
+# ------------------------------------------------------------------------------
+USER_MAX_EPISODE_STEPS = envcfg.USER_MAX_EPISODE_STEPS  # 每回合高层步数上限。
+USER_SHOW_ALL_VISUALIZATION_PAGES = (
+    envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+)  # 可视化窗口总开关。
 
 ROUNDABOUT_START = envcfg.USER_ROUNDABOUT_START
 ROUNDABOUT_DESTINATION = envcfg.USER_ROUNDABOUT_DESTINATION

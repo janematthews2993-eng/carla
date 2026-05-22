@@ -7,19 +7,31 @@ import sys
 import envparameter as envcfg
 from train_safe_common import cli
 
-# ========================= envmodel 采集和训练用户配置区 =========================
+# ==============================================================================
+# envmodel 采集和训练用户配置区：只配置采集/训练流程；环境参数只能在 envparameter.py 修改。
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 输出目录与运行身份
+# ------------------------------------------------------------------------------
 # 训练输出根目录：envmodel 采集数据、模型、日志和 TensorBoard 都写到这里。
 USER_OUTPUT_ROOT = os.path.join(envcfg.PROJECT_ROOT, "training_runs")
 
 # 本次 envmodel 训练运行名：最终目录位于 training_runs/roundabout/ 下。
 USER_RUN_NAME = "envmodel"
 
+# ------------------------------------------------------------------------------
+# envmodel 采集与 latent 训练步数
+# ------------------------------------------------------------------------------
 # 初始环境采集步数：只采集真实 CARLA 交互数据，不更新策略。
 USER_INITIAL_COLLECTION_STEPS = 40000
 
 # 初始 latent/envmodel 学习步数：使用已采集 replay 预训练环境模型。
 USER_INITIAL_LEARNING_STEPS = 80000
 
+# ------------------------------------------------------------------------------
+# 评估、日志与保存
+# ------------------------------------------------------------------------------
 # 评估间隔步数：envmodel 阶段通常不进入正式评估，仅保留共享框架配置。
 USER_EVAL_INTERVAL = 25 * 10**3
 
@@ -44,6 +56,9 @@ USER_TENSORBOARD_IMAGE_FORMAT = "png"
 # TensorBoard 图片导出目录名。
 USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
 
+# ------------------------------------------------------------------------------
+# 随机种子、replay 与网络结构
+# ------------------------------------------------------------------------------
 # 随机种子。
 USER_SEED = 0
 
@@ -74,6 +89,9 @@ USER_BATCH_SIZE_LATENT = 32
 # SAC 网络 batch size：envmodel 阶段保留为共享算法构造参数。
 USER_BATCH_SIZE_SAC = 128
 
+# ------------------------------------------------------------------------------
+# 优化器与安全约束
+# ------------------------------------------------------------------------------
 # SAC 学习率：envmodel 阶段不进行正式 RL，仅保留为共享算法构造参数。
 USER_LR_SAC = 1e-4
 
@@ -104,6 +122,12 @@ USER_ENV_STEPS_PER_TRAIN_STEP = 100
 # 控制台是否只输出正式 RL 简洁进度；envmodel 阶段固定 False。
 USER_CONSOLE_PROGRESS_ONLY = False
 
+# ------------------------------------------------------------------------------
+# 自动派生参数：来自 envparameter.py，只读使用，禁止在本文件改环境值。
+# ------------------------------------------------------------------------------
+# 每回合高层步数上限：从唯一环境配置入口读取，避免入口脚本覆盖环境。
+USER_MAX_EPISODE_STEPS = envcfg.USER_MAX_EPISODE_STEPS
+
 # envmodel 入口不配置正式 RL 总步数；共享训练框架仍需要 num_steps
 # 作为日志/checkpoint 进度基准，不会触发正式 RL。
 ENV_MODEL_INTERNAL_PROGRESS_STEPS = (
@@ -117,6 +141,7 @@ USER_RUNTIME_CONFIG = {
     "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
     "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
     "num_steps": ENV_MODEL_INTERNAL_PROGRESS_STEPS,
+    "max_episode_steps": USER_MAX_EPISODE_STEPS,
     "eval_interval": USER_EVAL_INTERVAL,
     "record_interval": USER_RECORD_INTERVAL,
     "num_eval_episodes": USER_NUM_EVAL_EPISODES,

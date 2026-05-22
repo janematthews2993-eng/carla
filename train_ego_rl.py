@@ -7,13 +7,22 @@ import sys
 import envparameter as envcfg
 from train_safe_common import cli
 
-# ========================= 正式 RL 训练用户配置区 =========================
+# ==============================================================================
+# 正式 RL 训练用户配置区：只配置训练流程；CARLA 环境参数只能在 envparameter.py 修改。
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 输出目录与运行身份
+# ------------------------------------------------------------------------------
 # 训练输出根目录：正式 RL 的模型、日志、checkpoint 和 TensorBoard 都写到这里。
 USER_OUTPUT_ROOT = os.path.join(envcfg.PROJECT_ROOT, "training_runs")
 
 # 本次正式 RL 运行名：最终目录位于 training_runs/roundabout/ 下。
 USER_RUN_NAME = "active"
 
+# ------------------------------------------------------------------------------
+# 正式 RL 步数与阶段开关
+# ------------------------------------------------------------------------------
 # 正式 RL 总环境步数：只控制 train_ego_rl.py 的 actor/critic 正式训练长度。
 USER_NUM_STEPS = 300000
 
@@ -23,6 +32,9 @@ USER_FORMAL_OFFLINE_WARMUP_UPDATES = 1000
 # 正式 RL 是否冻结 latent/envmodel；用户要求不重新训练 envmodel，默认 True。
 USER_FREEZE_LATENT_DURING_FORMAL_RL = True
 
+# ------------------------------------------------------------------------------
+# 评估、日志与保存
+# ------------------------------------------------------------------------------
 # 是否显示每回合 reward/cost 实时曲线窗口。
 USER_SHOW_REWARD_COST_WINDOW = True
 
@@ -50,6 +62,9 @@ USER_TENSORBOARD_IMAGE_FORMAT = "png"
 # TensorBoard 图片导出目录名。
 USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
 
+# ------------------------------------------------------------------------------
+# 随机种子、replay 与网络结构
+# ------------------------------------------------------------------------------
 # 随机种子。
 USER_SEED = 0
 
@@ -80,6 +95,9 @@ USER_BATCH_SIZE_LATENT = 32
 # SAC batch size：正式 RL 更新 actor/critic/safety critic 使用。
 USER_BATCH_SIZE_SAC = 128
 
+# ------------------------------------------------------------------------------
+# 优化器与安全约束
+# ------------------------------------------------------------------------------
 # SAC 学习率：正式 RL actor/critic/safety critic 优化器使用。
 USER_LR_SAC = 1e-4
 
@@ -107,6 +125,9 @@ USER_TRAIN_STEPS_PER_ITER = 100
 # 每轮训练对应的环境步跨度：控制环境交互和训练更新的节奏关系。
 USER_ENV_STEPS_PER_TRAIN_STEP = 100
 
+# ------------------------------------------------------------------------------
+# 启动模式
+# ------------------------------------------------------------------------------
 # 正式 RL 启动按钮：1 基于已完成 envmodel 新开正式 RL；2 自动续训最近未完成正式 RL。
 USER_RL_TRAINING_START_BUTTON = 1
 USER_RL_TRAINING_START_BUTTON_OPTIONS = {
@@ -119,11 +140,18 @@ USER_RL_TRAINING_START_BUTTON_OPTIONS = {
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False
 
+# ------------------------------------------------------------------------------
+# 自动派生参数：来自 envparameter.py，只读使用，禁止在本文件改环境值。
+# ------------------------------------------------------------------------------
+# 每回合高层步数上限：从唯一环境配置入口读取，避免入口脚本覆盖环境。
+USER_MAX_EPISODE_STEPS = envcfg.USER_MAX_EPISODE_STEPS
+
 # 运行配置汇总：由上方 USER_* 参数自动组装，通常不要直接修改该字典。
 USER_RUNTIME_CONFIG = {
     "output_root": USER_OUTPUT_ROOT,
     "run_name": USER_RUN_NAME,
     "num_steps": USER_NUM_STEPS,
+    "max_episode_steps": USER_MAX_EPISODE_STEPS,
     "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
     "freeze_latent_during_formal_rl": USER_FREEZE_LATENT_DURING_FORMAL_RL,
     "show_reward_cost_window": USER_SHOW_REWARD_COST_WINDOW,

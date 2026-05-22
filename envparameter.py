@@ -5,37 +5,48 @@
 训练步数、启动模式、保存节奏等训练配置可以留在入口脚本；其余环境值都应从这里读取。
 """
 
-import copy
 import json
 import os
 
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
-USER_DOMAIN_NAME = "Carla"
-USER_TASK_NAME = "Sensors"
-USER_ACTION_REPEAT = 4
-USER_IMAGE_SIZE = 64
-USER_IMAGE_NOISE = 0.4
-USER_CARLA_PORT = 2000
-USER_CARLA_START_TIMEOUT = 180
-USER_CARLA_RES_X = 1024
-USER_CARLA_RES_Y = 576
-USER_CARLA_QUALITY_LEVEL = "Low"
+# ==============================================================================
+# 用户环境参数配置区：CARLA 环境、车辆、速度、路线、终止和显示参数只允许在本文件修改。
+# ==============================================================================
 
-# CARLA 运行开关：这些值必须由本文件统一管理，入口脚本不能再手写。
-USER_AUTO_START_CARLA = True
-USER_SHOW_CARLA_UE4_WINDOW = False
-USER_SHOW_PYGAME_WINDOW = False
-USER_SHOW_OPENCV_DISPLAY = False
-USER_SHOW_ALL_VISUALIZATION_PAGES = False
-USER_SHOW_FORMAL_REWARD_WINDOW = False
-USER_CONSOLE_PROGRESS_ONLY = False
-USER_CARLA_NO_RENDERING_MODE = False
-USER_PHYSICS_TICKS_PER_STEP = 1
-USER_SENSOR_WAIT_TIMEOUT = 0.5
-USER_ENABLE_DISPLAY = True
+# ------------------------------------------------------------------------------
+# 基础任务与观测参数
+# ------------------------------------------------------------------------------
+USER_DOMAIN_NAME = "Carla"  # 训练域名称，保持 CARLA 环境标识。
+USER_TASK_NAME = "Sensors"  # 任务名称，保持传感器观测任务标识。
+USER_ACTION_REPEAT = 4  # 每个高层动作重复执行的 CARLA 控制步数。
+USER_MAX_EPISODE_STEPS = 500  # 每回合高层决策步数上限，不包含 action repeat 展开。
+USER_IMAGE_SIZE = 64  # 输入图像边长，所有训练入口统一读取该尺寸。
+USER_IMAGE_NOISE = 0.4  # 图像扰动强度，供算法配置统一读取。
 
-# ========================= 用户环境参数配置区 =========================
+# ------------------------------------------------------------------------------
+# CARLA 服务与渲染参数
+# ------------------------------------------------------------------------------
+USER_CARLA_PORT = 2000  # CARLA RPC 端口。
+USER_CARLA_START_TIMEOUT = 180  # 等待 CARLA 服务启动的最长秒数。
+USER_CARLA_RES_X = 1024  # CARLA 窗口横向分辨率。
+USER_CARLA_RES_Y = 576  # CARLA 窗口纵向分辨率。
+USER_CARLA_QUALITY_LEVEL = "Low"  # CARLA 图形质量等级。
+USER_AUTO_START_CARLA = True  # 是否由训练脚本自动启动 CARLA。
+USER_SHOW_CARLA_UE4_WINDOW = False  # 是否显示 CARLA UE4 主窗口。
+USER_SHOW_PYGAME_WINDOW = False  # 是否显示 pygame 传感器窗口。
+USER_SHOW_OPENCV_DISPLAY = False  # 是否显示 OpenCV 回放窗口。
+USER_SHOW_ALL_VISUALIZATION_PAGES = False  # 是否同时显示全部可视化窗口。
+USER_SHOW_FORMAL_REWARD_WINDOW = False  # 是否显示正式 RL reward/cost 曲线窗口。
+USER_CONSOLE_PROGRESS_ONLY = False  # 是否只输出控制台简洁进度。
+USER_CARLA_NO_RENDERING_MODE = False  # 是否启用 CARLA no_rendering_mode。
+USER_PHYSICS_TICKS_PER_STEP = 1  # 每个环境 step 内推进的物理 tick 数。
+USER_SENSOR_WAIT_TIMEOUT = 0.5  # 等待当前帧传感器数据的超时时间，单位秒。
+USER_ENABLE_DISPLAY = True  # 是否启用额外传感器显示。
+
+# ------------------------------------------------------------------------------
+# 环境模型目录与契约参数
+# ------------------------------------------------------------------------------
 # 环境模型父目录：正式 RL 会在这个目录下查找 USER_ENV_MODEL_NAME。
 USER_ENV_MODEL_PARENT_DIR = PROJECT_ROOT
 
@@ -54,6 +65,9 @@ USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 2
 # 是否允许旧版 envmodel 契约：False 表示旧契约直接报错，避免静默不一致。
 USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
 
+# ------------------------------------------------------------------------------
+# NPC 车辆与 Traffic Manager 参数
+# ------------------------------------------------------------------------------
 # 交通流参数：按下载目录基线对齐。
 # NPC 目标车辆数：不包含 ego 车，影响环境交通密度。
 USER_NPC_VEHICLES = 100
@@ -97,6 +111,9 @@ USER_FORMAL_RL_NPC_TARGET_SPEED_MPS = None
 # 是否禁止 NPC 自动变道：下载目录未显式禁用，保持默认变道行为。
 USER_TM_DISABLE_AUTO_LANE_CHANGE = False
 
+# ------------------------------------------------------------------------------
+# Ego 速度、正式 RL 控制与安全包络参数
+# ------------------------------------------------------------------------------
 # envmodel 采集阶段 Ego PID 目标速度：单位 m/s。
 USER_ENV_MODEL_COLLECTION_EGO_SPEED_MPS = 20.0
 
@@ -108,46 +125,6 @@ USER_FORMAL_RL_EGO_MAX_ALLOWED_SPEED_MPS = 20.0
 
 # 正式 RL 默认 cost 速度目标：正式运行时还会被 envmodel 契约锁定覆盖，单位 m/s。
 USER_FORMAL_RL_COST_DESIRED_SPEED_MPS = 20.0
-
-# 环岛路线：必须和下载目录的 roundabout 路径一致。
-USER_ROUNDABOUT_START = [
-    52.1,
-    -4.2,
-    0.6,
-    0.0,
-    0.0,
-    178.66,
-]
-USER_ROUNDABOUT_DESTINATION = [
-    4.46,
-    -61.46,
-    0.6,
-    0.0,
-    0.0,
-    0.0,
-]
-USER_ROUNDABOUT_ROUTE = {
-    # 起点坐标：下载目录 roundabout 起点。
-    "start": list(USER_ROUNDABOUT_START),
-    # 终点坐标：下载目录 roundabout 终点。
-    "destination": list(USER_ROUNDABOUT_DESTINATION),
-}
-
-# 变道/汇入场景路线：保留下载目录里 train_safe 的原始场景常量。
-USER_MERGE_START = [-102.6, 22.6, 0.6, 0.0, 0.0, 135.0]
-USER_MERGE_DESTINATION = [-153.0, 102.0, 0.6, 0.0, 0.0, 90.0]
-USER_MERGE_ROUTE = {
-    "start": list(USER_MERGE_START),
-    "destination": list(USER_MERGE_DESTINATION),
-}
-
-# 十字路口场景路线：保留下载目录里 train_safe 的原始场景常量。
-USER_INTERSECTION_START = [-35.0, -135.0, 0.6, 0.0, 0.0, 0.0]
-USER_INTERSECTION_DESTINATION = [10.7, -178.0, 0.6, 0.0, 0.0, -90.0]
-USER_INTERSECTION_ROUTE = {
-    "start": list(USER_INTERSECTION_START),
-    "destination": list(USER_INTERSECTION_DESTINATION),
-}
 
 # 正式 RL actor-only 控制：禁止 PID、anti-stall 强制油门和转向安全接管。
 # 正式 RL 最大转向幅度：对齐下载目录 PID 控制上限。
@@ -235,6 +212,59 @@ USER_FORMAL_ANTI_STALL_THROTTLE = 0.45
 # reset 初始速度：环境 reset 后 ego 起步参考速度，单位 m/s。
 USER_RESET_START_SPEED = 3.0
 
+# ------------------------------------------------------------------------------
+# 路线、场景与起终点参数
+# ------------------------------------------------------------------------------
+# 环岛路线：必须和下载目录的 roundabout 路径一致。
+USER_ROUNDABOUT_START = [
+    52.1,
+    -4.2,
+    0.6,
+    0.0,
+    0.0,
+    178.66,
+]
+USER_ROUNDABOUT_DESTINATION = [
+    4.46,
+    -61.46,
+    0.6,
+    0.0,
+    0.0,
+    0.0,
+]
+USER_ROUNDABOUT_ROUTE = {
+    # 起点坐标：下载目录 roundabout 起点。
+    "start": list(USER_ROUNDABOUT_START),
+    # 终点坐标：下载目录 roundabout 终点。
+    "destination": list(USER_ROUNDABOUT_DESTINATION),
+}
+
+# 变道/汇入场景路线：保留下载目录里 train_safe 的原始场景常量。
+USER_MERGE_START = [-102.6, 22.6, 0.6, 0.0, 0.0, 135.0]
+USER_MERGE_DESTINATION = [-153.0, 102.0, 0.6, 0.0, 0.0, 90.0]
+USER_MERGE_ROUTE = {
+    "start": list(USER_MERGE_START),
+    "destination": list(USER_MERGE_DESTINATION),
+}
+
+# 十字路口场景路线：保留下载目录里 train_safe 的原始场景常量。
+USER_INTERSECTION_START = [-35.0, -135.0, 0.6, 0.0, 0.0, 0.0]
+USER_INTERSECTION_DESTINATION = [10.7, -178.0, 0.6, 0.0, 0.0, -90.0]
+USER_INTERSECTION_ROUTE = {
+    "start": list(USER_INTERSECTION_START),
+    "destination": list(USER_INTERSECTION_DESTINATION),
+}
+
+# 场景路线覆盖：train_safe / comparison 使用这三组下载目录基线路线。
+USER_SCENARIO_OVERRIDES = {
+    "roundabout": USER_ROUNDABOUT_ROUTE,
+    "merge": USER_MERGE_ROUTE,
+    "intersection": USER_INTERSECTION_ROUTE,
+}
+
+# ------------------------------------------------------------------------------
+# 终止条件参数
+# ------------------------------------------------------------------------------
 # 终止规则：任意轮子到实线外/路外立即终止并写入 replay。
 # 是否在压实线或离路时终止：True 表示正式 RL 立即结束当前 episode。
 USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = True
@@ -269,6 +299,9 @@ USER_STUCK_PROGRESS_EPSILON_M = 0.03
 # 前方堵塞卡住终止宽限步数：紧急堵塞连续达到该步数后终止。
 USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS = 12
 
+# ------------------------------------------------------------------------------
+# envmodel 采集阶段 route-guided 探索参数
+# ------------------------------------------------------------------------------
 # route-guided PID 只允许在 envmodel collection 阶段使用。
 # envmodel 采集是否使用 route-guided PID：True 表示采集阶段用规则车采数据。
 USER_ROUTE_GUIDED_COLLECTION = True
@@ -315,13 +348,9 @@ USER_COLLECTION_ACCEL_NOISE_STD = 0.0
 # 采集噪声衰减步数：控制采集噪声从初始值衰减的长度。
 USER_COLLECTION_NOISE_DECAY_STEPS = 5000
 
-# 传感器、显示和调试线。
-# 输入图像尺寸：相机/BEV 图像缩放到该边长。
-USER_IMAGE_SIZE = 64
-
-# 图像噪声强度：用于训练时的数据扰动。
-USER_IMAGE_NOISE = 0.4
-
+# ------------------------------------------------------------------------------
+# 调试路线显示参数
+# ------------------------------------------------------------------------------
 # 是否绘制全局路线蓝线：True 会在 CARLA 世界中画调试路线。
 USER_DRAW_GLOBAL_ROUTE_BLUE_LINE = False
 
@@ -331,15 +360,9 @@ USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME = 1.0
 # 全局路线蓝线宽度：CARLA 调试线粗细。
 USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = 0.15
 
-# 场景路线覆盖：train_safe / comparison 使用这三组下载目录基线路线。
-USER_SCENARIO_OVERRIDES = {
-    "roundabout": USER_ROUNDABOUT_ROUTE,
-    "merge": USER_MERGE_ROUTE,
-    "intersection": USER_INTERSECTION_ROUTE,
-}
-
 
 def get_comparison_environment_params():
+    """comparison 专用派生配置；不作为训练入口的环境覆盖来源。"""
     comparison_params = get_base_environment_params()
     comparison_params["number_of_vehicles"] = 50
     comparison_params["max_ego_spawn_times"] = 12
@@ -348,28 +371,28 @@ def get_comparison_environment_params():
 
 
 params = {
-    "number_of_vehicles": USER_NPC_VEHICLES,
-    "number_of_walkers": 0,
-    "town": "Town03",
-    "dt": 0.1,
-    "continuous_accel_range": [-3.0, 3.0],
-    "continuous_steer_range": [-0.5, 0.5],
-    "ego_vehicle_filter": "vehicle.lincoln*",
-    "port": USER_CARLA_PORT,
-    "env_mode": "train",
-    "max_time_episode": 500,
-    "max_past_step": 1,
-    "desired_speed": 20.0,
-    "max_ego_spawn_times": 10,
-    "spectator": True,
-    "obs_size": 256,
-    "grid_size": [2, 3],
-    "obs_range": 40,
-    "d_behind": 8,
-    "distances_from_start": 20,
-    "start": USER_ROUNDABOUT_START.copy(),
-    "destination": USER_ROUNDABOUT_DESTINATION.copy(),
-    "enable_display": True,
+    "number_of_vehicles": USER_NPC_VEHICLES,  # NPC 车辆数量。
+    "number_of_walkers": 0,  # 行人数量，当前训练固定为 0。
+    "town": "Town03",  # CARLA 地图名称。
+    "dt": 0.1,  # 仿真时间步长，单位秒。
+    "continuous_accel_range": [-3.0, 3.0],  # 连续加速度动作范围。
+    "continuous_steer_range": [-0.5, 0.5],  # 连续转向动作范围。
+    "ego_vehicle_filter": "vehicle.lincoln*",  # ego 车辆蓝图库过滤器。
+    "port": USER_CARLA_PORT,  # CARLA RPC 端口。
+    "env_mode": "train",  # 默认环境模式。
+    "max_time_episode": USER_MAX_EPISODE_STEPS,  # 每回合最大高层步数。
+    "max_past_step": 1,  # 历史观测步数。
+    "desired_speed": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,  # ego 目标速度，单位 m/s。
+    "max_ego_spawn_times": 10,  # ego 生成最大重试次数。
+    "spectator": True,  # 是否启用 spectator 视角。
+    "obs_size": 256,  # BEV/观测原始尺寸。
+    "grid_size": [2, 3],  # BEV 网格尺寸。
+    "obs_range": 40,  # 观测范围，单位米。
+    "d_behind": 8,  # ego 后方观测距离，单位米。
+    "distances_from_start": 20,  # 起点前方参考距离，单位米。
+    "start": USER_ROUNDABOUT_START.copy(),  # 默认 roundabout 起点。
+    "destination": USER_ROUNDABOUT_DESTINATION.copy(),  # 默认 roundabout 终点。
+    "enable_display": USER_ENABLE_DISPLAY,  # 默认显示开关。
 }
 
 
@@ -708,12 +731,12 @@ def _common_cli_defaults(phase, env_params, runtime_config):
         "carla_root": USER_CARLA_ROOT,
         "auto_start_carla": USER_AUTO_START_CARLA,
         "keep_carla_alive": False,
-        "carla_start_timeout": 180,
-        "carla_quality_level": None,
+        "carla_start_timeout": USER_CARLA_START_TIMEOUT,
+        "carla_quality_level": USER_CARLA_QUALITY_LEVEL,
         "carla_render_offscreen": not USER_SHOW_ALL_VISUALIZATION_PAGES,
         "carla_sound": False,
-        "carla_res_x": 1024,
-        "carla_res_y": 576,
+        "carla_res_x": USER_CARLA_RES_X,
+        "carla_res_y": USER_CARLA_RES_Y,
         "console_progress_only": USER_CONSOLE_PROGRESS_ONLY,
         "entrypoint_training_phase": phase,
         "training_phase": phase,
