@@ -186,7 +186,11 @@ def _save_histogram_plot(
 ) -> bool:
     if not buckets or not limits:
         return False
-    pairs = [(limit, count) for limit, count in zip(limits, buckets) if math.isfinite(count)]
+    pairs = [
+        (limit, count)
+        for limit, count in zip(limits, buckets, strict=False)
+        if math.isfinite(count)
+    ]
     if not pairs:
         return False
 

@@ -14,7 +14,6 @@ import numpy as np
 
 import carla
 import math
-import pygame
 import weakref
 import hashlib
 import os
@@ -25,8 +24,8 @@ try:
     import pygame
     from pygame.locals import K_ESCAPE
     from pygame.locals import K_q
-except ImportError:
-    raise RuntimeError('cannot import pygame, make sure pygame package is installed')
+except ImportError as exc:
+    raise RuntimeError('cannot import pygame, make sure pygame package is installed') from exc
 
 # Colors
 COLOR_BUTTER_0 = pygame.Color(252, 233, 79)

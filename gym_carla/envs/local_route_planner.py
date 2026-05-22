@@ -124,7 +124,7 @@ class LocalRoutePlanner():
         self._target_waypoint, self._target_road_option = self._waypoint_buffer[0]
 
         waypoints = []
-        for i, (waypoint, _) in enumerate(self._waypoint_buffer):
+        for waypoint, _ in self._waypoint_buffer:
             waypoints.append(waypoint)
 
         if debug:

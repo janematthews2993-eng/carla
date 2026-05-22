@@ -43,8 +43,8 @@ try:
     import pygame
     from pygame.locals import K_ESCAPE
     from pygame.locals import K_q
-except ImportError:
-    raise RuntimeError('cannot import pygame, make sure pygame package is installed')
+except ImportError as exc:
+    raise RuntimeError('cannot import pygame, make sure pygame package is installed') from exc
 
 
 class CustomTimer:
@@ -132,7 +132,7 @@ class CameraManager(object):
         self, 
         sensor_type, 
         parent_actor,transform, 
-        display_man, display_pos, options= {},
+        display_man, display_pos, options=None,
         episode_token=None,
         episode_token_getter=None):
         self.surface = None
@@ -156,7 +156,10 @@ class CameraManager(object):
         self.display_man.add_sensor(self)
 
         self.sensor_item = sensor_type
-        self.sensor = self.init_sensor(sensor_type, transform, self._parent, options)
+        sensor_options = {} if options is None else options
+        self.sensor = self.init_sensor(
+            sensor_type, transform, self._parent, sensor_options
+        )
 
     def init_sensor(self,sensor_item, transform, attached, sensor_options):
 

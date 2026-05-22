@@ -204,7 +204,6 @@ def make_carla(env_name, params, action_repeat=4, image_size=64, seed =0):
             "replay_action_source",
             CarlaWrapper.REPLAY_ACTION_MEAN,
         ))
-    setattr(env, 'action_repeat', action_repeat)
-    setattr(env, 'seed', seed)
-    setattr(env, '_max_episode_steps', env._max_episode_steps)
+    env.action_repeat = action_repeat
+    env.seed = seed
     return env

@@ -19,6 +19,9 @@ import networkx as nx
 from gym_carla.envs.misc import vector
 import carla
 
+TURN_DECISION_THRESHOLD = math.radians(35)
+
+
 class RoadOption(Enum):
     """
     RoadOption represents the possible topological configurations
@@ -334,7 +337,7 @@ class GlobalRoutePlanner(object):
 
         return last_node, last_intersection_edge
 
-    def _turn_decision(self, index, route, threshold=math.radians(35)):
+    def _turn_decision(self, index, route, threshold=TURN_DECISION_THRESHOLD):
         """
         This method returns the turn decision (RoadOption) for pair of edges
         around current index of route list

@@ -1,3 +1,4 @@
+import copy
 import math
 
 import torch
@@ -58,7 +59,7 @@ def create_feature_actions(feature_, action_):
 
 
 def soft_update(target, source, tau):
-    for t, s in zip(target.parameters(), source.parameters()):
+    for t, s in zip(target.parameters(), source.parameters(), strict=True):
         t.data.mul_(1.0 - tau)
         t.data.add_(tau * s.data)
 
@@ -71,15 +72,17 @@ def grad_false(network):
 def build_mlp(
     input_dim,
     output_dim,
-    hidden_units=[64, 64],
-    hidden_activation=nn.Tanh(),
+    hidden_units=(64, 64),
+    hidden_activation=None,
     output_activation=None,
 ):
+    if hidden_activation is None:
+        hidden_activation = nn.Tanh()
     layers = []
     units = input_dim
     for next_units in hidden_units:
         layers.append(nn.Linear(units, next_units))
-        layers.append(hidden_activation)
+        layers.append(copy.deepcopy(hidden_activation))
         units = next_units
     model = nn.Sequential(*layers)
     model.add_module("last_linear", nn.Linear(units, output_dim))

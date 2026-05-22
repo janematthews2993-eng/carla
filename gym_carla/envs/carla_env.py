@@ -893,7 +893,7 @@ class CarlaEnv(gym.Env):
     def _create_vehicle_bluepprint(self,
                                    actor_filter,
                                    color=None,
-                                   number_of_wheels=[4]):
+                                   number_of_wheels=None):
         """
         Create the blueprint for a specific actor type.
         Args:
@@ -901,6 +901,8 @@ class CarlaEnv(gym.Env):
         Returns:
             bp: the blueprint object of carla.
         """
+        if number_of_wheels is None:
+            number_of_wheels = [4]
         blueprints = self.world.get_blueprint_library().filter(actor_filter)
         blueprint_library = []
         for nw in number_of_wheels:
@@ -1372,7 +1374,9 @@ class CarlaEnv(gym.Env):
     def _rebuild_route_segments(self):
         self._route_segments = []
         accumulated = 0.0
-        for index, (start, end) in enumerate(zip(self.path[:-1], self.path[1:])):
+        for index, (start, end) in enumerate(
+            zip(self.path[:-1], self.path[1:], strict=True)
+        ):
             start_xy = np.array([float(start.x), float(start.y)], dtype=np.float64)
             end_xy = np.array([float(end.x), float(end.y)], dtype=np.float64)
             segment = end_xy - start_xy
@@ -1393,7 +1397,7 @@ class CarlaEnv(gym.Env):
         life_time = self.global_route_blue_line_life_time
         thickness = self.global_route_blue_line_thickness
         route_points = self.path
-        for start, end in zip(route_points[:-1], route_points[1:]):
+        for start, end in zip(route_points[:-1], route_points[1:], strict=True):
             if start.distance(end) < 0.2:
                 continue
             begin = carla.Location(x=start.x, y=start.y, z=start.z + z_offset)
@@ -2613,7 +2617,7 @@ class CarlaEnv(gym.Env):
             return self._blank_sensor_image()
         return sensor_manager.data.astype(np.uint8, copy=True)
     
-    def _try_spawn_random_vehicle_at(self, transform, number_of_wheels=[4]):
+    def _try_spawn_random_vehicle_at(self, transform, number_of_wheels=None):
         """
         Try to spawn a surrounding vehicle at specific transform with random bluprint.
         Args:
@@ -2621,7 +2625,11 @@ class CarlaEnv(gym.Env):
         Returns:
         Bool indicating whether the spawn is successful.
         """
-        blueprint = self._create_vehicle_bluepprint('vehicle.*', number_of_wheels=number_of_wheels)
+        if number_of_wheels is None:
+            number_of_wheels = [4]
+        blueprint = self._create_vehicle_bluepprint(
+            'vehicle.*', number_of_wheels=number_of_wheels
+        )
         blueprint.set_attribute('role_name', 'autopilot')
         vehicle = self.world.try_spawn_actor(blueprint, transform)
         if vehicle is not None:
