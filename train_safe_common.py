@@ -206,7 +206,7 @@ def _scenario_names(args):
 
 
 def _make_env_params(args, scenario):
-    env_params = dict(params)
+    env_params = envcfg.clone_config_value(params)
     scenario_config = dict(SCENARIOS[scenario])
     env_params.update(
         {
@@ -239,7 +239,7 @@ def _make_config(args):
     config["num_eval_episodes"] = args.num_eval_episodes
     config["seed"] = args.seed
     config["buffer_size"] = args.buffer_size
-    config["max_episode_steps"] = args.max_episode_steps
+    config["max_episode_steps"] = envcfg.USER_MAX_EPISODE_STEPS
     return config
 
 
@@ -319,6 +319,12 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "port": int(env_params["port"]),
                 "town": env_params["town"],
             },
+            "carla_environment_signature_sha256": (
+                envcfg.carla_environment_signature_hash(env_params)
+            ),
+            "carla_environment_signature": envcfg.carla_environment_signature(
+                env_params
+            ),
             "training_schedule": {
                 "initial_collection_steps": int(config["initial_collection_steps"]),
                 "initial_learning_steps": int(config["initial_learning_steps"]),
@@ -327,7 +333,7 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "record_interval": int(config["record_interval"]),
                 "num_eval_episodes": int(config["num_eval_episodes"]),
                 "buffer_size": int(config["buffer_size"]),
-                "max_episode_steps": int(config.get("max_episode_steps", 500)),
+                "max_episode_steps": int(config["max_episode_steps"]),
                 "formal_offline_warmup_updates": int(
                     config.get("formal_offline_warmup_updates", 0)
                 ),
@@ -647,7 +653,11 @@ def _run_scenario(args, scenario, device):
     env_params = _make_env_params(args, scenario)
     config = _make_config(args)
     _validate_split_training_entrypoint_config(args, config)
-    env_params["max_time_episode"] = int(config["max_episode_steps"])
+    if int(env_params["max_time_episode"]) != int(config["max_episode_steps"]):
+        raise RuntimeError(
+            "环境回合步数只能在 envparameter.py 配置，禁止入口参数覆盖："
+            f"env={env_params['max_time_episode']} config={config['max_episode_steps']}"
+        )
     log_dir, resume_training = _resolve_training_log_dir(args, scenario)
 
     env = make_carla(

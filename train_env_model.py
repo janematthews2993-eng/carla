@@ -15,8 +15,10 @@ from train_safe_common import cli
 # 顶部界面显示按钮
 # ------------------------------------------------------------------------------
 USER_SHOW_CARLA_UE4_WINDOW = False  # True：打开 CARLA UE4 主界面；False：使用离屏渲染。
-USER_SHOW_PYGAME_WINDOW = False  # True：打开 pygame 传感器界面；False：关闭该界面。
-USER_SHOW_OPENCV_PLAYBACK_WINDOW = False  # True：打开 OpenCV 训练图像回放窗口；False：关闭该窗口。
+USER_SHOW_PYGAME_WINDOW = True  # True：打开 pygame 传感器界面；False：关闭该界面。
+USER_SHOW_OPENCV_PLAYBACK_WINDOW = (
+    False  # True：打开 OpenCV 训练图像回放窗口；False：关闭该窗口。
+)
 
 # ------------------------------------------------------------------------------
 # 输出目录与运行身份
@@ -129,12 +131,6 @@ USER_ENV_STEPS_PER_TRAIN_STEP = 100
 # 控制台是否只输出正式 RL 简洁进度；envmodel 阶段固定 False。
 USER_CONSOLE_PROGRESS_ONLY = False
 
-# ------------------------------------------------------------------------------
-# 自动派生参数：来自 envparameter.py，只读使用，禁止在本文件改环境值。
-# ------------------------------------------------------------------------------
-# 每回合高层步数上限：从唯一环境配置入口读取，避免入口脚本覆盖环境。
-USER_MAX_EPISODE_STEPS = envcfg.USER_MAX_EPISODE_STEPS
-
 # envmodel 入口不配置正式 RL 总步数；共享训练框架仍需要 num_steps
 # 作为日志/checkpoint 进度基准，不会触发正式 RL。
 ENV_MODEL_INTERNAL_PROGRESS_STEPS = (
@@ -148,7 +144,6 @@ USER_RUNTIME_CONFIG = {
     "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
     "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
     "num_steps": ENV_MODEL_INTERNAL_PROGRESS_STEPS,
-    "max_episode_steps": USER_MAX_EPISODE_STEPS,
     "show_carla_ue4_window": USER_SHOW_CARLA_UE4_WINDOW,
     "show_pygame_window": USER_SHOW_PYGAME_WINDOW,
     "show_opencv_display": USER_SHOW_OPENCV_PLAYBACK_WINDOW,
@@ -190,9 +185,27 @@ LOCKED_ENV_MODEL_CLI_OPTIONS = {
     "--resume-training",
     "--no-resume-training",
     "--num-vehicles",
+    "--max-episode-steps",
+    "--port",
+    "--town",
     "--npc-spawn-exclusion-radius",
     "--desired-speed",
     "--cost-desired-speed-mps",
+    "--control-smoothing-alpha",
+    "--max-accel-delta",
+    "--max-steer-delta",
+    "--max-steer-control-delta",
+    "--max-throttle-delta",
+    "--max-brake-delta",
+    "--brake-deadband",
+    "--max-brake",
+    "--min-ego-speed",
+    "--anti-stall-speed",
+    "--min-moving-throttle",
+    "--anti-stall-throttle",
+    "--reset-start-speed",
+    "--physics-ticks-per-step",
+    "--sensor-wait-timeout",
     "--show-all-visualization-pages",
     "--no-show-all-visualization-pages",
     "--enable-display",
@@ -204,7 +217,24 @@ LOCKED_ENV_MODEL_CLI_OPTIONS = {
     "--show-formal-reward-window",
     "--no-show-formal-reward-window",
 }
-LOCKED_ENV_MODEL_CLI_PREFIXES = ("--tm-", "--no-tm-")
+LOCKED_ENV_MODEL_CLI_PREFIXES = (
+    "--tm-",
+    "--no-tm-",
+    "--route-guided-",
+    "--no-route-guided-",
+    "--collection-",
+    "--no-collection-",
+    "--formal-",
+    "--no-formal-",
+    "--terminate-",
+    "--no-terminate-",
+    "--route-deviation-",
+    "--draw-global-route-",
+    "--no-draw-global-route-",
+    "--global-route-",
+    "--carla-no-rendering-mode",
+    "--no-carla-no-rendering-mode",
+)
 
 # envmodel 输出目录别名：真实路径在 envparameter.py 中统一配置。
 USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
@@ -219,6 +249,7 @@ USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(
 
 # CLI 默认值派生值：保证 train_env_model.py 固定以 env_model 阶段启动。
 USER_CLI_DEFAULTS = envcfg.make_cli_defaults("env_model", USER_RUNTIME_CONFIG)
+
 
 def _reject_env_model_locked_overrides(argv):
     cli_args = sys.argv[1:] if argv is None else list(argv)

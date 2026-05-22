@@ -7,6 +7,7 @@
 
 import json
 import os
+import hashlib
 
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -47,7 +48,9 @@ USER_EGO_DESTINATION = [
 DEFAULT_SHOW_CARLA_UE4_WINDOW = False  # 内部默认：关闭 CARLA UE4 主界面。
 DEFAULT_SHOW_PYGAME_WINDOW = False  # 内部默认：关闭 pygame 传感器界面。
 DEFAULT_SHOW_OPENCV_DISPLAY = False  # 内部默认：关闭 OpenCV 回放窗口。
-DEFAULT_SHOW_FORMAL_REWARD_WINDOW = False  # 内部默认：关闭正式 RL reward/cost 曲线窗口。
+DEFAULT_SHOW_FORMAL_REWARD_WINDOW = (
+    False  # 内部默认：关闭正式 RL reward/cost 曲线窗口。
+)
 
 # 内部总开关：只作为入口脚本未传入窗口配置时的兜底值，表示全部窗口同时开启。
 DEFAULT_SHOW_ALL_VISUALIZATION_PAGES = (
@@ -60,21 +63,31 @@ DEFAULT_SHOW_ALL_VISUALIZATION_PAGES = (
 DEFAULT_ENABLE_DISPLAY = DEFAULT_SHOW_PYGAME_WINDOW
 
 # ------------------------------------------------------------------------------
-# CARLA 服务参数
+# CARLA 服务与同步仿真参数
 # ------------------------------------------------------------------------------
 USER_CARLA_PORT = 2000  # CARLA RPC 端口。
+USER_TRAFFIC_MANAGER_PORT = 8000  # Traffic Manager 端口，对齐下载目录默认值。
 USER_CARLA_START_TIMEOUT = 180  # 等待 CARLA 服务启动的最长秒数。
+USER_CARLA_CLIENT_TIMEOUT = 10.0  # CARLA client RPC 超时时间，单位秒。
+USER_CARLA_DESTROY_TIMEOUT = 2.0  # 批量销毁 actor 时的临时 RPC 超时时间，单位秒。
+USER_CARLA_CONNECT_RETRY_SLEEP = 2.0  # CARLA 连接失败后的重试等待时间，单位秒。
 USER_CARLA_RES_X = 1024  # CARLA 窗口横向分辨率。
 USER_CARLA_RES_Y = 576  # CARLA 窗口纵向分辨率。
 USER_CARLA_QUALITY_LEVEL = "Low"  # CARLA 图形质量等级。
 USER_AUTO_START_CARLA = True  # 是否由训练脚本自动启动 CARLA。
 USER_CONSOLE_PROGRESS_ONLY = False  # 是否只输出控制台简洁进度。
 USER_CARLA_NO_RENDERING_MODE = False  # 是否启用 CARLA no_rendering_mode。
+USER_ENV_DT = 0.1  # CARLA 同步仿真固定时间步长，单位秒，对齐下载目录。
 USER_PHYSICS_TICKS_PER_STEP = 1  # 每个环境 step 内推进的物理 tick 数。
+USER_ENABLE_PHYSICS_SUBSTEPPING = True  # 是否开启 CARLA 物理子步进。
+USER_MAX_SUBSTEP_DELTA_TIME = 0.01  # 物理子步进最大时间间隔，单位秒。
 USER_SENSOR_WAIT_TIMEOUT = 0.5  # 等待当前帧传感器数据的超时时间，单位秒。
+USER_RESET_MAX_RETRIES = 3  # reset 失败后的最大重试次数。
+USER_EGO_SPAWN_RETRY_SLEEP = 0.1  # ego 生成失败后的等待时间，单位秒。
+USER_ENV_STEP_ERROR_SLEEP = 0.1  # 采集阶段 step 异常后的短暂等待时间，单位秒。
 
 # ------------------------------------------------------------------------------
-# 基础任务与观测参数
+# 地图、任务与观测传感器参数
 # ------------------------------------------------------------------------------
 USER_DOMAIN_NAME = "Carla"  # 训练域名称，保持 CARLA 环境标识。
 USER_TASK_NAME = "Sensors"  # 任务名称，保持传感器观测任务标识。
@@ -82,6 +95,25 @@ USER_ACTION_REPEAT = 4  # 每个高层动作重复执行的 CARLA 控制步数�
 USER_MAX_EPISODE_STEPS = 500  # 每回合高层决策步数上限，不包含 action repeat 展开。
 USER_IMAGE_SIZE = 64  # 输入图像边长，所有训练入口统一读取该尺寸。
 USER_IMAGE_NOISE = 0.4  # 图像扰动强度，供算法配置统一读取。
+USER_TOWN = "Town03"  # CARLA 地图名称，对齐下载目录。
+USER_ENV_MODE = "train"  # 默认环境模式，入口脚本会按训练/播放派生。
+USER_EGO_VEHICLE_FILTER = "vehicle.lincoln*"  # ego 车辆蓝图库过滤器。
+USER_MAX_EGO_SPAWN_TIMES = 10  # ego 生成最大重试次数，对齐下载目录。
+USER_ENABLE_SPECTATOR = True  # 是否启用 spectator 俯视视角。
+USER_OBS_SIZE = 256  # CARLA 原始观测图像尺寸。
+USER_GRID_SIZE = [2, 3]  # pygame 显示网格尺寸。
+USER_OBS_RANGE_M = 40  # BEV 观测范围，单位米。
+USER_D_BEHIND_M = 8  # BEV 中 ego 后方显示距离，单位米。
+USER_MAX_PAST_STEP = 1  # BEV 历史观测步数。
+USER_DISTANCES_FROM_START_M = 20  # 起点到终点的最小距离约束，单位米。
+USER_GLOBAL_ROUTE_SAMPLING_RESOLUTION_M = 1.0  # 全局路线采样分辨率，单位米。
+USER_LOCAL_ROUTE_BUFFER_SIZE = 40  # 本地路线规划器 waypoint buffer 长度。
+USER_CAMERA_Z_M = 2.1  # RGB/LiDAR 传感器安装高度，单位米。
+USER_CAMERA_X_M = 0.0  # RGB/LiDAR 传感器前后偏移，单位米。
+USER_CAMERA_LEFT_YAW_DEG = -90.0  # 左侧相机 yaw，单位度。
+USER_CAMERA_MID_YAW_DEG = 0.0  # 中间相机 yaw，单位度。
+USER_CAMERA_RIGHT_YAW_DEG = 90.0  # 右侧相机 yaw，单位度。
+USER_LIDAR_YAW_DEG = 0.0  # LiDAR yaw，单位度。
 
 # ------------------------------------------------------------------------------
 # 环境模型目录与契约参数
@@ -117,8 +149,8 @@ USER_MINIMUM_SPAWNED_NPC_VEHICLES = 1
 # NPC 生成模式：使用 base1 规则保持与下载目录的随机生成行为一致。
 USER_NPC_SPAWN_MODE = "base1"
 
-# base1 模式优先生成半径：设为足够大，等价于优先遍历全图 spawn point。
-USER_NPC_BASE1_SPAWN_RADIUS_M = 1000.0
+# base1 模式优先生成半径：下载目录优先在 ego 起点 100m 内生成 NPC。
+USER_NPC_BASE1_SPAWN_RADIUS_M = 100.0
 
 # NPC 起点排除半径：仅保留最小避让半径，避免与 ego 初始点重叠。
 USER_NPC_SPAWN_EXCLUSION_RADIUS = 2.0
@@ -132,6 +164,9 @@ USER_TM_RANDOM_SEED = 0
 # NPC 跟车距离：Traffic Manager 设置的前车安全距离，单位米。
 USER_TM_DISTANCE = 2.0
 
+# NPC 是否在 Traffic Manager 中启用 dormant respawn，对齐下载目录。
+USER_TM_RESPAWN_DORMANT_VEHICLES = True
+
 # 是否启用 Traffic Manager 混合物理：True 可减少远处车辆物理开销。
 USER_TM_HYBRID_PHYSICS = False
 
@@ -141,28 +176,60 @@ USER_TM_HYBRID_RADIUS = 70.0
 # NPC 速度差百分比：下载目录不做额外提速，保持 0 以贴合基线行为。
 USER_TM_SPEED_DIFFERENCE = 0.0
 
-# envmodel 采集阶段 NPC 目标速度：单位 m/s。
-USER_ENV_MODEL_COLLECTION_NPC_SPEED_MPS = 20.0
-
 # 正式 RL 默认 NPC 绝对目标速度：None 表示不在基础配置中强制覆盖 NPC 速度。
 USER_FORMAL_RL_NPC_TARGET_SPEED_MPS = None
 
 # 是否禁止 NPC 自动变道：下载目录未显式禁用，保持默认变道行为。
 USER_TM_DISABLE_AUTO_LANE_CHANGE = False
 
+# NPC 忽略红灯比例：下载目录为 80%。
+USER_TM_NPC_IGNORE_LIGHTS_PERCENTAGE = 80.0
+
+# NPC 忽略交通标志比例：None 表示不调用该 CARLA API，贴近下载目录。
+USER_TM_NPC_IGNORE_SIGNS_PERCENTAGE = None
+
+# NPC 路线生成基础间距，单位米。
+USER_NPC_ROUTE_SPAWN_SPACING_M = 6.0
+
+# NPC 环岛高密度生成间距，单位米。
+USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = 2.0
+
+# NPC 环岛中高密度生成间距，单位米。
+USER_NPC_ROUNDABOUT_MEDIUM_SPAWN_SPACING_M = 3.0
+
+# NPC 环岛中密度生成间距，单位米。
+USER_NPC_ROUNDABOUT_SPARSE_SPAWN_SPACING_M = 4.0
+
+# NPC 环岛高密度车辆数阈值。
+USER_NPC_ROUNDABOUT_DENSE_THRESHOLD = 90
+
+# NPC 环岛中高密度车辆数阈值。
+USER_NPC_ROUNDABOUT_MEDIUM_THRESHOLD = 60
+
+# NPC 环岛中密度车辆数阈值。
+USER_NPC_ROUNDABOUT_SPARSE_THRESHOLD = 40
+
+# NPC 环岛内外半径与补充半径，单位米。
+USER_NPC_ROUNDABOUT_INNER_RADIUS_M = 20.0
+USER_NPC_ROUNDABOUT_OUTER_RADIUS_M = 55.0
+USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = 65.0
+
+# NPC 环岛候选点角度桶数量。
+USER_NPC_ROUNDABOUT_ANGLE_BINS = 16
+
+# NPC 地图路线生成半径，单位米。
+USER_NPC_MAP_ROUTE_RADIUS_M = 25.0
+
 # ------------------------------------------------------------------------------
 # Ego 速度、正式 RL 控制与安全包络参数
 # ------------------------------------------------------------------------------
-# envmodel 采集阶段 Ego PID 目标速度：单位 m/s。
-USER_ENV_MODEL_COLLECTION_EGO_SPEED_MPS = 20.0
-
-# 正式 RL 默认 Ego 目标速度：单位 m/s；正式运行时还会被 envmodel 契约锁定覆盖。
+# Ego 目标速度：单位 m/s，envmodel 采集与正式 RL 共用同一值。
 USER_FORMAL_RL_EGO_TARGET_SPEED_MPS = 20.0
 
-# 正式 RL 默认 Ego 最大允许速度：超过该速度会触发速度相关约束/惩罚，单位 m/s。
+# Ego 最大允许速度：超过该速度会触发速度相关约束/惩罚，单位 m/s。
 USER_FORMAL_RL_EGO_MAX_ALLOWED_SPEED_MPS = 20.0
 
-# 正式 RL 默认 cost 速度目标：正式运行时还会被 envmodel 契约锁定覆盖，单位 m/s。
+# cost 速度目标：envmodel 采集与正式 RL 共用同一值，单位 m/s。
 USER_FORMAL_RL_COST_DESIRED_SPEED_MPS = 20.0
 
 # 正式 RL actor-only 控制：禁止 PID、anti-stall 强制油门和转向安全接管。
@@ -250,6 +317,27 @@ USER_FORMAL_ANTI_STALL_THROTTLE = 0.45
 
 # reset 初始速度：环境 reset 后 ego 起步参考速度，单位 m/s。
 USER_RESET_START_SPEED = 3.0
+
+# Ego 连续动作范围：加速度单位 m/s^2，转向为 CARLA steer 归一化值。
+USER_CONTINUOUS_ACCEL_RANGE = [-3.0, 3.0]
+USER_CONTINUOUS_STEER_RANGE = [-0.5, 0.5]
+
+# replay 中动作的来源：记录最终实际执行动作，正式 RL 必须与 envmodel 一致。
+USER_REPLAY_ACTION_SOURCE = "normalized_mean_executed_action_over_action_repeat"
+
+# PID 参数：速度单位已统一为 m/s，纵向增益按下载目录旧速度接口等效换算。
+USER_PID_LATERAL_CITY_ARGS = {
+    "K_P": 0.58,
+    "K_D": 0.02,
+    "K_I": 0.5,
+    "dt": 0.1,
+}
+USER_PID_LONGITUDINAL_CITY_ARGS = {
+    "K_P": 0.54,
+    "K_D": 0.18,
+    "K_I": 0.252,
+    "dt": 0.1,
+}
 
 # ------------------------------------------------------------------------------
 # 路线、场景与起终点参数
@@ -361,17 +449,32 @@ USER_FORCE_ROUTE_GUIDED_PID_CONTROL = False
 # 路线参考是否固定为 start 到 destination：True 表示按配置路线采集。
 USER_ROUTE_REFERENCE_START_TO_DESTINATION = True
 
-# 采集阶段是否给 PID 动作加噪声：False 表示 ego 车速更稳定贴近 20 m/s。
-USER_COLLECTION_PID_NOISE = False
+# 采集阶段是否给 PID 动作加噪声：True 表示沿全局路线同时大幅探索动作。
+USER_COLLECTION_PID_NOISE = True
 
-# 采集阶段转向噪声标准差：影响 PID 转向扰动强度。
-USER_COLLECTION_STEER_NOISE_STD = 0.03
+# 采集阶段转向噪声标准差：大幅扩大 ego 转向探索范围。
+USER_COLLECTION_STEER_NOISE_STD = 0.35
 
-# 采集阶段加速度噪声标准差：0.0 表示不额外扰动 20 m/s 速度控制。
-USER_COLLECTION_ACCEL_NOISE_STD = 0.0
+# 采集阶段加速度噪声标准差：大幅探索油门/刹车动作。
+USER_COLLECTION_ACCEL_NOISE_STD = 0.70
 
-# 采集噪声衰减步数：控制采集噪声从初始值衰减的长度。
-USER_COLLECTION_NOISE_DECAY_STEPS = 5000
+# 采集噪声衰减步数：0 表示全采集阶段保持大探索。
+USER_COLLECTION_NOISE_DECAY_STEPS = 0
+
+# 采集阶段是否使用均匀噪声：True 比高斯噪声更稳定覆盖全动作范围。
+USER_COLLECTION_USE_UNIFORM_NOISE = True
+
+# 采集阶段油门/刹车控制噪声幅度。
+USER_COLLECTION_ACCEL_NOISE_UNIFORM = 0.85
+
+# 采集阶段转向控制噪声幅度。
+USER_COLLECTION_STEER_NOISE_UNIFORM = 0.45
+
+# 采集阶段路线偏差安全护栏，单位米，超过后暂时减小探索噪声。
+USER_COLLECTION_ROUTE_GUARD_DISTANCE_M = 2.8
+
+# 采集阶段航向误差安全护栏，单位弧度，超过后暂时减小探索噪声。
+USER_COLLECTION_ROUTE_GUARD_YAW_RAD = 0.65
 
 # ------------------------------------------------------------------------------
 # 调试路线显示参数
@@ -384,6 +487,29 @@ USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME = 1.0
 
 # 全局路线蓝线宽度：CARLA 调试线粗细。
 USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = 0.15
+
+# ------------------------------------------------------------------------------
+# reward / cost 契约参数
+# ------------------------------------------------------------------------------
+USER_REWARD_WAYPOINT_UPDATE = 1.0  # 到达新 waypoint 的奖励。
+USER_REWARD_STEP = -0.1  # 每步基础惩罚。
+USER_COST_COLLISION_VALUE = 100.0  # 碰撞 cost。
+USER_COST_OUT_VALUE = 1.0  # 越界 cost。
+USER_COST_OUT_LANE_WIDTH_MULTIPLIER = 1.5  # 车道宽度越界倍率。
+USER_COST_FAST_VALUE = 10.0  # 超速 cost。
+USER_COST_LAT_VALUE = 1.0  # 横向加速度 cost。
+USER_COST_LAT_ACCEL_THRESHOLD = 4.0  # 横向加速度阈值。
+USER_COST_STEER_VALUE = 1.0  # 大转向 cost。
+USER_COST_STEER_SQUARED_THRESHOLD = 0.1  # 转向平方阈值。
+USER_DESTINATION_SUCCESS_DISTANCE_M = 5.0  # 到达终点判定距离，单位米。
+USER_SOLID_LANE_MARKING_TYPES = [
+    "Solid",
+    "SolidSolid",
+    "SolidBroken",
+    "BrokenSolid",
+    "Curb",
+    "Grass",
+]  # 视为实线/边界的 CARLA 车道标记类型。
 
 
 def get_comparison_environment_params():
@@ -398,23 +524,24 @@ def get_comparison_environment_params():
 params = {
     "number_of_vehicles": USER_NPC_VEHICLES,  # NPC 车辆数量。
     "number_of_walkers": 0,  # 行人数量，当前训练固定为 0。
-    "town": "Town03",  # CARLA 地图名称。
-    "dt": 0.1,  # 仿真时间步长，单位秒。
-    "continuous_accel_range": [-3.0, 3.0],  # 连续加速度动作范围。
-    "continuous_steer_range": [-0.5, 0.5],  # 连续转向动作范围。
-    "ego_vehicle_filter": "vehicle.lincoln*",  # ego 车辆蓝图库过滤器。
+    "town": USER_TOWN,  # CARLA 地图名称。
+    "dt": USER_ENV_DT,  # 仿真时间步长，单位秒。
+    "continuous_accel_range": list(USER_CONTINUOUS_ACCEL_RANGE),  # 连续加速度动作范围。
+    "continuous_steer_range": list(USER_CONTINUOUS_STEER_RANGE),  # 连续转向动作范围。
+    "replay_action_source": USER_REPLAY_ACTION_SOURCE,  # replay 动作来源契约。
+    "ego_vehicle_filter": USER_EGO_VEHICLE_FILTER,  # ego 车辆蓝图库过滤器。
     "port": USER_CARLA_PORT,  # CARLA RPC 端口。
-    "env_mode": "train",  # 默认环境模式。
+    "env_mode": USER_ENV_MODE,  # 默认环境模式。
     "max_time_episode": USER_MAX_EPISODE_STEPS,  # 每回合最大高层步数。
-    "max_past_step": 1,  # 历史观测步数。
+    "max_past_step": USER_MAX_PAST_STEP,  # 历史观测步数。
     "desired_speed": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,  # ego 目标速度，单位 m/s。
-    "max_ego_spawn_times": 10,  # ego 生成最大重试次数。
-    "spectator": True,  # 是否启用 spectator 视角。
-    "obs_size": 256,  # BEV/观测原始尺寸。
-    "grid_size": [2, 3],  # BEV 网格尺寸。
-    "obs_range": 40,  # 观测范围，单位米。
-    "d_behind": 8,  # ego 后方观测距离，单位米。
-    "distances_from_start": 20,  # 起点前方参考距离，单位米。
+    "max_ego_spawn_times": USER_MAX_EGO_SPAWN_TIMES,  # ego 生成最大重试次数。
+    "spectator": USER_ENABLE_SPECTATOR,  # 是否启用 spectator 视角。
+    "obs_size": USER_OBS_SIZE,  # BEV/观测原始尺寸。
+    "grid_size": list(USER_GRID_SIZE),  # BEV 网格尺寸。
+    "obs_range": USER_OBS_RANGE_M,  # 观测范围，单位米。
+    "d_behind": USER_D_BEHIND_M,  # ego 后方观测距离，单位米。
+    "distances_from_start": USER_DISTANCES_FROM_START_M,  # 起点前方参考距离，单位米。
     "start": list(USER_EGO_START),  # 默认 ego 起点：固定为顶部唯一配置。
     "destination": list(USER_EGO_DESTINATION),  # 默认 ego 终点：固定为顶部唯一配置。
     "enable_display": DEFAULT_ENABLE_DISPLAY,  # 默认显示开关。
@@ -437,6 +564,186 @@ def get_base_environment_params():
 
 def get_locked_environment_params():
     return _base_environment_params(None)
+
+
+CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
+    "port",
+    "traffic_manager_port",
+    "carla_client_timeout",
+    "carla_destroy_timeout",
+    "carla_connect_retry_sleep",
+    "env_step_error_sleep",
+    "town",
+    "dt",
+    "physics_ticks_per_step",
+    "enable_physics_substepping",
+    "max_substep_delta_time",
+    "sensor_wait_timeout",
+    "carla_no_rendering_mode",
+    "reset_max_retries",
+    "ego_spawn_retry_sleep",
+    "env_mode",
+    "number_of_vehicles",
+    "minimum_spawned_npc_vehicles",
+    "number_of_walkers",
+    "npc_spawn_mode",
+    "npc_base1_spawn_radius_m",
+    "npc_spawn_exclusion_radius",
+    "tm_random_seed",
+    "tm_randomize_seed_per_reset",
+    "tm_distance",
+    "tm_respawn_dormant_vehicles",
+    "tm_hybrid_physics",
+    "tm_hybrid_radius",
+    "tm_speed_difference",
+    "tm_target_speed_mps",
+    "tm_disable_auto_lane_change",
+    "tm_npc_ignore_lights_percentage",
+    "tm_npc_ignore_signs_percentage",
+    "npc_route_spawn_spacing_m",
+    "npc_roundabout_dense_spawn_spacing_m",
+    "npc_roundabout_medium_spawn_spacing_m",
+    "npc_roundabout_sparse_spawn_spacing_m",
+    "npc_roundabout_dense_threshold",
+    "npc_roundabout_medium_threshold",
+    "npc_roundabout_sparse_threshold",
+    "npc_roundabout_inner_radius_m",
+    "npc_roundabout_outer_radius_m",
+    "npc_roundabout_supplemental_radius_m",
+    "npc_roundabout_angle_bins",
+    "npc_map_route_radius_m",
+    "ego_vehicle_filter",
+    "max_ego_spawn_times",
+    "spectator",
+    "start",
+    "destination",
+    "max_time_episode",
+    "max_past_step",
+    "distances_from_start",
+    "obs_size",
+    "grid_size",
+    "obs_range",
+    "d_behind",
+    "global_route_sampling_resolution",
+    "local_route_buffer_size",
+    "camera_left_transform",
+    "camera_mid_transform",
+    "camera_right_transform",
+    "lidar_transform",
+    "desired_speed",
+    "pid_target_speed_mps",
+    "target_speed_mps",
+    "max_allowed_speed_mps",
+    "cost_desired_speed_mps",
+    "continuous_accel_range",
+    "continuous_steer_range",
+    "replay_action_source",
+    "pid_lateral_city_args",
+    "pid_longitudinal_city_args",
+    "control_smoothing_alpha",
+    "max_accel_delta",
+    "max_steer_delta",
+    "max_steer_control_delta",
+    "max_throttle_delta",
+    "max_brake_delta",
+    "brake_deadband",
+    "max_brake",
+    "formal_max_steer",
+    "formal_max_steer_control_delta",
+    "min_ego_speed",
+    "anti_stall_speed",
+    "min_moving_throttle",
+    "anti_stall_throttle",
+    "reset_start_speed",
+    "formal_rl_disable_anti_stall",
+    "formal_pid_forbidden",
+    "anti_stall_pid_free",
+    "steer_safety_clamp",
+    "steer_safety_lateral_threshold",
+    "steer_safety_yaw_threshold",
+    "adaptive_control_enabled",
+    "adaptive_reference_npc_vehicles",
+    "formal_curriculum_enabled",
+    "formal_curriculum_warmup_steps",
+    "formal_curriculum_initial_grace_multiplier",
+    "formal_npc_curriculum_enabled",
+    "formal_npc_warmup_vehicles",
+    "formal_npc_curriculum_warmup_steps",
+    "formal_curriculum_initial_throttle_cap",
+    "formal_steer_saturation_throttle_cap",
+    "route_guided_collection",
+    "route_guided_lookahead",
+    "route_guided_target_distance",
+    "route_guided_replan_interval",
+    "route_guided_replan_distance",
+    "route_guided_max_steer",
+    "route_guided_min_start_throttle",
+    "route_guided_reset_warmup_ticks",
+    "route_guided_strict_control",
+    "route_reference_start_to_destination",
+    "force_route_guided_pid_control",
+    "collection_pid_noise",
+    "collection_steer_noise_std",
+    "collection_accel_noise_std",
+    "collection_noise_decay_steps",
+    "collection_use_uniform_noise",
+    "collection_accel_noise_uniform",
+    "collection_steer_noise_uniform",
+    "collection_route_guard_distance_m",
+    "collection_route_guard_yaw_rad",
+    "terminate_on_offroad",
+    "formal_terminate_on_solid_or_offroad",
+    "solid_or_offroad_terminal_grace_steps",
+    "offroad_terminal_grace_steps",
+    "terminate_on_route_deviation",
+    "route_deviation_terminal_distance",
+    "route_deviation_grace_steps",
+    "stuck_terminal_grace_steps",
+    "stuck_speed_threshold",
+    "stuck_progress_epsilon",
+    "emergency_blocked_stuck_grace_steps",
+    "reward_waypoint_update",
+    "reward_step",
+    "cost_collision_value",
+    "cost_out_value",
+    "cost_out_lane_width_multiplier",
+    "cost_fast_value",
+    "cost_lat_value",
+    "cost_lat_accel_threshold",
+    "cost_steer_value",
+    "cost_steer_squared_threshold",
+    "destination_success_distance_m",
+    "solid_lane_marking_types",
+)
+
+
+def canonical_config_json(payload):
+    """生成稳定 JSON 字符串，用于环境签名哈希。"""
+    return json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
+def carla_environment_signature(env_params):
+    """生成完整 CARLA 环境参数快照；窗口和训练步数不纳入。"""
+    missing = [
+        key for key in CARLA_ENVIRONMENT_SIGNATURE_KEYS if key not in env_params
+    ]
+    if missing:
+        raise KeyError(f"CARLA 环境签名缺少参数：{missing}")
+    return {
+        key: clone_config_value(env_params[key])
+        for key in CARLA_ENVIRONMENT_SIGNATURE_KEYS
+    }
+
+
+def carla_environment_signature_hash(env_params):
+    """生成完整 CARLA 环境参数快照的 sha256。"""
+    signature = carla_environment_signature(env_params)
+    return hashlib.sha256(canonical_config_json(signature).encode("utf-8")).hexdigest()
 
 
 def _runtime_value(runtime_config, key):
@@ -479,14 +786,6 @@ def _visualization_params(runtime_config=None):
     }
 
 
-def _set_ego_collection_speed_params(environment_params, speed_mps):
-    """只设置采集阶段 Ego 控制速度，不覆盖 cost、终止阈值或正式 RL 契约速度。"""
-    speed_mps = float(speed_mps)
-    environment_params["desired_speed"] = speed_mps
-    environment_params["pid_target_speed_mps"] = speed_mps
-    environment_params["target_speed_mps"] = speed_mps
-
-
 def _base_environment_params(runtime_config=None):
     environment_params = get_base_environment_params()
     visualization_params = _visualization_params(runtime_config)
@@ -495,23 +794,63 @@ def _base_environment_params(runtime_config=None):
             "number_of_vehicles": USER_NPC_VEHICLES,
             "minimum_spawned_npc_vehicles": USER_MINIMUM_SPAWNED_NPC_VEHICLES,
             "number_of_walkers": 0,
-            "town": "Town03",
+            "town": USER_TOWN,
+            "dt": USER_ENV_DT,
+            "traffic_manager_port": USER_TRAFFIC_MANAGER_PORT,
+            "carla_client_timeout": USER_CARLA_CLIENT_TIMEOUT,
+            "carla_destroy_timeout": USER_CARLA_DESTROY_TIMEOUT,
+            "carla_connect_retry_sleep": USER_CARLA_CONNECT_RETRY_SLEEP,
+            "env_step_error_sleep": USER_ENV_STEP_ERROR_SLEEP,
+            "enable_physics_substepping": USER_ENABLE_PHYSICS_SUBSTEPPING,
+            "max_substep_delta_time": USER_MAX_SUBSTEP_DELTA_TIME,
+            "reset_max_retries": USER_RESET_MAX_RETRIES,
+            "ego_spawn_retry_sleep": USER_EGO_SPAWN_RETRY_SLEEP,
             "npc_spawn_mode": USER_NPC_SPAWN_MODE,
             "npc_base1_spawn_radius_m": USER_NPC_BASE1_SPAWN_RADIUS_M,
             "npc_spawn_exclusion_radius": USER_NPC_SPAWN_EXCLUSION_RADIUS,
             "tm_random_seed": USER_TM_RANDOM_SEED,
             "tm_randomize_seed_per_reset": USER_NPC_RANDOMIZE_EACH_EPISODE,
             "tm_distance": USER_TM_DISTANCE,
+            "tm_respawn_dormant_vehicles": USER_TM_RESPAWN_DORMANT_VEHICLES,
             "tm_hybrid_physics": USER_TM_HYBRID_PHYSICS,
             "tm_hybrid_radius": USER_TM_HYBRID_RADIUS,
             "tm_speed_difference": USER_TM_SPEED_DIFFERENCE,
             "tm_target_speed_mps": USER_FORMAL_RL_NPC_TARGET_SPEED_MPS,
             "tm_disable_auto_lane_change": USER_TM_DISABLE_AUTO_LANE_CHANGE,
+            "tm_npc_ignore_lights_percentage": USER_TM_NPC_IGNORE_LIGHTS_PERCENTAGE,
+            "tm_npc_ignore_signs_percentage": USER_TM_NPC_IGNORE_SIGNS_PERCENTAGE,
+            "npc_route_spawn_spacing_m": USER_NPC_ROUTE_SPAWN_SPACING_M,
+            "npc_roundabout_dense_spawn_spacing_m": (
+                USER_NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M
+            ),
+            "npc_roundabout_medium_spawn_spacing_m": (
+                USER_NPC_ROUNDABOUT_MEDIUM_SPAWN_SPACING_M
+            ),
+            "npc_roundabout_sparse_spawn_spacing_m": (
+                USER_NPC_ROUNDABOUT_SPARSE_SPAWN_SPACING_M
+            ),
+            "npc_roundabout_dense_threshold": USER_NPC_ROUNDABOUT_DENSE_THRESHOLD,
+            "npc_roundabout_medium_threshold": USER_NPC_ROUNDABOUT_MEDIUM_THRESHOLD,
+            "npc_roundabout_sparse_threshold": USER_NPC_ROUNDABOUT_SPARSE_THRESHOLD,
+            "npc_roundabout_inner_radius_m": USER_NPC_ROUNDABOUT_INNER_RADIUS_M,
+            "npc_roundabout_outer_radius_m": USER_NPC_ROUNDABOUT_OUTER_RADIUS_M,
+            "npc_roundabout_supplemental_radius_m": (
+                USER_NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M
+            ),
+            "npc_roundabout_angle_bins": USER_NPC_ROUNDABOUT_ANGLE_BINS,
+            "npc_map_route_radius_m": USER_NPC_MAP_ROUTE_RADIUS_M,
             "desired_speed": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,
             "pid_target_speed_mps": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,
             "target_speed_mps": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,
             "max_allowed_speed_mps": USER_FORMAL_RL_EGO_MAX_ALLOWED_SPEED_MPS,
             "cost_desired_speed_mps": USER_FORMAL_RL_COST_DESIRED_SPEED_MPS,
+            "continuous_accel_range": list(USER_CONTINUOUS_ACCEL_RANGE),
+            "continuous_steer_range": list(USER_CONTINUOUS_STEER_RANGE),
+            "replay_action_source": USER_REPLAY_ACTION_SOURCE,
+            "pid_lateral_city_args": clone_config_value(USER_PID_LATERAL_CITY_ARGS),
+            "pid_longitudinal_city_args": clone_config_value(
+                USER_PID_LONGITUDINAL_CITY_ARGS
+            ),
             "control_smoothing_alpha": USER_CONTROL_SMOOTHING_ALPHA,
             "max_accel_delta": USER_MAX_ACCEL_DELTA,
             "max_steer_delta": USER_MAX_STEER_DELTA,
@@ -531,9 +870,7 @@ def _base_environment_params(runtime_config=None):
             "formal_pid_forbidden": True,
             "anti_stall_pid_free": True,
             "steer_safety_clamp": USER_FORMAL_STEER_SAFETY_CLAMP,
-            "steer_safety_lateral_threshold": (
-                USER_STEER_SAFETY_LATERAL_THRESHOLD
-            ),
+            "steer_safety_lateral_threshold": (USER_STEER_SAFETY_LATERAL_THRESHOLD),
             "steer_safety_yaw_threshold": USER_STEER_SAFETY_YAW_THRESHOLD,
             "adaptive_control_enabled": USER_ADAPTIVE_CONTROL_ENABLED,
             "adaptive_reference_npc_vehicles": USER_NPC_VEHICLES,
@@ -575,6 +912,51 @@ def _base_environment_params(runtime_config=None):
             "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
             "sensor_wait_timeout": USER_SENSOR_WAIT_TIMEOUT,
             "carla_no_rendering_mode": USER_CARLA_NO_RENDERING_MODE,
+            "max_past_step": USER_MAX_PAST_STEP,
+            "max_ego_spawn_times": USER_MAX_EGO_SPAWN_TIMES,
+            "spectator": USER_ENABLE_SPECTATOR,
+            "ego_vehicle_filter": USER_EGO_VEHICLE_FILTER,
+            "obs_size": USER_OBS_SIZE,
+            "grid_size": list(USER_GRID_SIZE),
+            "obs_range": USER_OBS_RANGE_M,
+            "d_behind": USER_D_BEHIND_M,
+            "distances_from_start": USER_DISTANCES_FROM_START_M,
+            "global_route_sampling_resolution": (
+                USER_GLOBAL_ROUTE_SAMPLING_RESOLUTION_M
+            ),
+            "local_route_buffer_size": USER_LOCAL_ROUTE_BUFFER_SIZE,
+            "camera_left_transform": [
+                USER_CAMERA_X_M,
+                0.0,
+                USER_CAMERA_Z_M,
+                0.0,
+                USER_CAMERA_LEFT_YAW_DEG,
+                0.0,
+            ],
+            "camera_mid_transform": [
+                USER_CAMERA_X_M,
+                0.0,
+                USER_CAMERA_Z_M,
+                0.0,
+                USER_CAMERA_MID_YAW_DEG,
+                0.0,
+            ],
+            "camera_right_transform": [
+                USER_CAMERA_X_M,
+                0.0,
+                USER_CAMERA_Z_M,
+                0.0,
+                USER_CAMERA_RIGHT_YAW_DEG,
+                0.0,
+            ],
+            "lidar_transform": [
+                USER_CAMERA_X_M,
+                0.0,
+                USER_CAMERA_Z_M,
+                0.0,
+                USER_LIDAR_YAW_DEG,
+                0.0,
+            ],
             "route_guided_collection": USER_ROUTE_GUIDED_COLLECTION,
             "route_guided_lookahead": USER_ROUTE_GUIDED_LOOKAHEAD,
             "route_guided_target_distance": USER_ROUTE_GUIDED_TARGET_DISTANCE,
@@ -592,12 +974,31 @@ def _base_environment_params(runtime_config=None):
             "collection_steer_noise_std": USER_COLLECTION_STEER_NOISE_STD,
             "collection_accel_noise_std": USER_COLLECTION_ACCEL_NOISE_STD,
             "collection_noise_decay_steps": USER_COLLECTION_NOISE_DECAY_STEPS,
+            "collection_use_uniform_noise": USER_COLLECTION_USE_UNIFORM_NOISE,
+            "collection_accel_noise_uniform": USER_COLLECTION_ACCEL_NOISE_UNIFORM,
+            "collection_steer_noise_uniform": USER_COLLECTION_STEER_NOISE_UNIFORM,
+            "collection_route_guard_distance_m": (
+                USER_COLLECTION_ROUTE_GUARD_DISTANCE_M
+            ),
+            "collection_route_guard_yaw_rad": USER_COLLECTION_ROUTE_GUARD_YAW_RAD,
             "draw_global_route_blue_line": USER_DRAW_GLOBAL_ROUTE_BLUE_LINE,
             "global_route_blue_line_life_time": (USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME),
             "global_route_blue_line_thickness": (USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS),
             "max_time_episode": USER_MAX_EPISODE_STEPS,
             "start": list(USER_EGO_START),
             "destination": list(USER_EGO_DESTINATION),
+            "reward_waypoint_update": USER_REWARD_WAYPOINT_UPDATE,
+            "reward_step": USER_REWARD_STEP,
+            "cost_collision_value": USER_COST_COLLISION_VALUE,
+            "cost_out_value": USER_COST_OUT_VALUE,
+            "cost_out_lane_width_multiplier": USER_COST_OUT_LANE_WIDTH_MULTIPLIER,
+            "cost_fast_value": USER_COST_FAST_VALUE,
+            "cost_lat_value": USER_COST_LAT_VALUE,
+            "cost_lat_accel_threshold": USER_COST_LAT_ACCEL_THRESHOLD,
+            "cost_steer_value": USER_COST_STEER_VALUE,
+            "cost_steer_squared_threshold": USER_COST_STEER_SQUARED_THRESHOLD,
+            "destination_success_distance_m": USER_DESTINATION_SUCCESS_DISTANCE_M,
+            "solid_lane_marking_types": list(USER_SOLID_LANE_MARKING_TYPES),
             "allow_legacy_env_model_contract": USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT,
             "enable_display": visualization_params["enable_display"],
             "show_opencv_display": visualization_params["show_opencv_display"],
@@ -645,7 +1046,7 @@ def make_algorithm_config(phase, runtime_config):
         "start_alpha": _runtime_value(runtime_config, "start_alpha"),
         "budget": _runtime_value(runtime_config, "budget"),
         "num_steps": _runtime_value(runtime_config, "num_steps"),
-        "max_episode_steps": _runtime_value(runtime_config, "max_episode_steps"),
+        "max_episode_steps": USER_MAX_EPISODE_STEPS,
         "eval_interval": _runtime_value(runtime_config, "eval_interval"),
         "record_interval": _runtime_value(runtime_config, "record_interval"),
         "num_eval_episodes": _runtime_value(runtime_config, "num_eval_episodes"),
@@ -1007,39 +1408,13 @@ def load_environment_model_context(metadata):
 
 
 def apply_environment_model_contract(env_params, contract):
-    wrapper = contract["environment"]
-    action_space = wrapper["agent_action_space"]
-    env_contract = wrapper["environment"]
-    env_params["replay_action_source"] = action_space["replay_action_source"]
-    env_params["continuous_accel_range"] = [
-        float(action_space["raw_low"][0]),
-        float(action_space["raw_high"][0]),
-    ]
-    env_params["continuous_steer_range"] = [
-        float(action_space["raw_low"][1]),
-        float(action_space["raw_high"][1]),
-    ]
-    env_params["cost_desired_speed_mps"] = float(
-        env_contract["cost"]["fast"]["desired_speed_mps"]
-    )
-    env_params["max_allowed_speed_mps"] = float(
-        env_contract["cost"]["fast"]["desired_speed_mps"]
-    )
-    env_params["target_speed_mps"] = float(
-        env_contract["cost"]["fast"]["desired_speed_mps"]
-    )
-    env_params["desired_speed"] = env_params["target_speed_mps"]
-    env_params["pid_target_speed_mps"] = env_params["target_speed_mps"]
-    env_params["max_time_episode"] = int(env_contract["terminal"]["max_time_episode"])
+    """正式 RL 只校验 envmodel 契约，不从契约静默覆盖当前环境参数。"""
+    return None
 
 
 def apply_environment_model_training_context(env_params, context):
-    """只同步 envmodel 已记录的 NPC 绝对速度，避免正式 RL 手工配置覆盖训练交通速度。"""
-    conditions = context.get("external_training_conditions", {})
-    if "tm_target_speed_mps" in conditions:
-        env_params["tm_target_speed_mps"] = clone_config_value(
-            conditions["tm_target_speed_mps"]
-        )
+    """正式 RL 只校验 envmodel 上下文，不从上下文静默覆盖当前环境参数。"""
+    return None
 
 
 def _same_value(left, right):
@@ -1062,6 +1437,28 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
     scenario = contract["scenario"]
     conditions = context.get("external_training_conditions", {})
     mismatches = []
+    expected_signature = context.get("carla_environment_signature")
+    expected_signature_hash = context.get("carla_environment_signature_sha256")
+    if not expected_signature or not expected_signature_hash:
+        raise RuntimeError(
+            "环境模型训练上下文缺少完整 CARLA 参数签名；请先用当前 envparameter.py "
+            "重新运行 train_env_model.py。"
+        )
+    current_signature = carla_environment_signature(env_params)
+    current_signature_hash = carla_environment_signature_hash(env_params)
+    _compare_key(
+        mismatches,
+        "carla_environment_signature_sha256",
+        current_signature_hash,
+        expected_signature_hash,
+    )
+    for key in sorted(set(current_signature) | set(expected_signature)):
+        _compare_key(
+            mismatches,
+            f"carla_environment_signature.{key}",
+            current_signature.get(key),
+            expected_signature.get(key),
+        )
 
     _compare_key(
         mismatches,

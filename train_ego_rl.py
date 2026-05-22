@@ -145,18 +145,11 @@ USER_RL_TRAINING_START_BUTTON_OPTIONS = {
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False
 
-# ------------------------------------------------------------------------------
-# 自动派生参数：来自 envparameter.py，只读使用，禁止在本文件改环境值。
-# ------------------------------------------------------------------------------
-# 每回合高层步数上限：从唯一环境配置入口读取，避免入口脚本覆盖环境。
-USER_MAX_EPISODE_STEPS = envcfg.USER_MAX_EPISODE_STEPS
-
 # 运行配置汇总：由上方 USER_* 参数自动组装，通常不要直接修改该字典。
 USER_RUNTIME_CONFIG = {
     "output_root": USER_OUTPUT_ROOT,
     "run_name": USER_RUN_NAME,
     "num_steps": USER_NUM_STEPS,
-    "max_episode_steps": USER_MAX_EPISODE_STEPS,
     "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
     "freeze_latent_during_formal_rl": USER_FREEZE_LATENT_DURING_FORMAL_RL,
     "show_carla_ue4_window": USER_SHOW_CARLA_UE4_WINDOW,
@@ -205,9 +198,20 @@ LOCKED_FORMAL_CLI_OPTIONS = {
     "--initial_learning_steps",
     "--initial-learning-steps",
     "--num-vehicles",
+    "--max-episode-steps",
+    "--port",
+    "--town",
     "--npc-spawn-exclusion-radius",
     "--desired-speed",
     "--cost-desired-speed-mps",
+    "--control-smoothing-alpha",
+    "--max-accel-delta",
+    "--brake-deadband",
+    "--max-throttle-delta",
+    "--max-brake-delta",
+    "--reset-start-speed",
+    "--physics-ticks-per-step",
+    "--sensor-wait-timeout",
     "--formal-max-steer",
     "--formal-max-steer-control-delta",
     "--max-steer-delta",
@@ -228,7 +232,24 @@ LOCKED_FORMAL_CLI_OPTIONS = {
     "--show-formal-reward-window",
     "--no-show-formal-reward-window",
 }
-LOCKED_FORMAL_CLI_PREFIXES = ("--tm-", "--no-tm-")
+LOCKED_FORMAL_CLI_PREFIXES = (
+    "--tm-",
+    "--no-tm-",
+    "--route-guided-",
+    "--no-route-guided-",
+    "--collection-",
+    "--no-collection-",
+    "--formal-",
+    "--no-formal-",
+    "--terminate-",
+    "--no-terminate-",
+    "--route-deviation-",
+    "--draw-global-route-",
+    "--no-draw-global-route-",
+    "--global-route-",
+    "--carla-no-rendering-mode",
+    "--no-carla-no-rendering-mode",
+)
 
 # envmodel 读取目录只读别名：真实路径在 envparameter.py 中统一配置。
 USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
@@ -274,20 +295,6 @@ def _prepare_locked_environment_model():
     context = envcfg.load_environment_model_context(metadata)
     envcfg.apply_environment_model_contract(USER_ENVIRONMENT_PARAMS, contract)
     envcfg.apply_environment_model_training_context(USER_ENVIRONMENT_PARAMS, context)
-    safety = contract["algorithm_safety"]
-    USER_ALGORITHM_CONFIG["action_repeat"] = int(safety["action_repeat"])
-    USER_ALGORITHM_CONFIG["budget"] = float(safety["budget"])
-    USER_ALGORITHM_CONFIG["gamma_c"] = float(safety["gamma_c"])
-    USER_ALGORITHM_CONFIG["max_episode_steps"] = USER_ENVIRONMENT_PARAMS[
-        "max_time_episode"
-    ]
-    USER_CLI_DEFAULTS["desired_speed"] = USER_ENVIRONMENT_PARAMS["desired_speed"]
-    USER_CLI_DEFAULTS["cost_desired_speed_mps"] = USER_ENVIRONMENT_PARAMS[
-        "cost_desired_speed_mps"
-    ]
-    USER_CLI_DEFAULTS["max_episode_steps"] = USER_ENVIRONMENT_PARAMS[
-        "max_time_episode"
-    ]
     envcfg.validate_formal_rl_locked_to_envmodel(
         USER_ENVIRONMENT_PARAMS,
         USER_ALGORITHM_CONFIG,

@@ -1089,6 +1089,11 @@ class Trainer:
             "train_step": int(train_step),
             "source_log_dir": self.log_dir,
             "training_contract_hash": self.training_contract_hash,
+            "carla_environment_signature_sha256": (
+                self.training_context.get("carla_environment_signature_sha256")
+                if isinstance(self.training_context, dict)
+                else None
+            ),
             "trained_components": ["latent"],
             "checkpoint_extra_components": [
                 "actor_untrained_in_env_model_phase",

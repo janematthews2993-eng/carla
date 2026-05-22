@@ -200,10 +200,7 @@ def make_carla(env_name, params, action_repeat=4, image_size=64, seed =0):
         gym.make('carla-bev', params=params),
         action_repeat=action_repeat,
         image_size=image_size,
-        replay_action_source=params.get(
-            "replay_action_source",
-            CarlaWrapper.REPLAY_ACTION_MEAN,
-        ))
+        replay_action_source=params["replay_action_source"])
     env.action_repeat = action_repeat
     env.seed = seed
     return env
