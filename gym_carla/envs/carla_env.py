@@ -107,14 +107,9 @@ class CarlaEnv(gym.Env):
         self.pid_target_speed_mps = float(params['pid_target_speed_mps'])
         self.desired_speed = self.pid_target_speed_mps
         self.cost_desired_speed_mps = float(params['cost_desired_speed_mps'])
-        self.target_speed_mps = max(
-            0.1,
-            float(params['target_speed_mps']),
-        )
-        self.max_allowed_speed_mps = max(
-            self.target_speed_mps,
-            float(params['max_allowed_speed_mps']),
-        )
+        self.target_speed_mps = max(0.0, float(params['target_speed_mps']))
+        # 中文说明：0 表示下载目录不存在的额外速度上限控制被禁用。
+        self.max_allowed_speed_mps = max(0.0, float(params['max_allowed_speed_mps']))
         self.max_ego_spawn_times = params['max_ego_spawn_times']
         self.ego_bp_filter = params['ego_vehicle_filter']
         self.number_of_walkers = params['number_of_walkers']
@@ -2400,7 +2395,11 @@ class CarlaEnv(gym.Env):
                 force_drive = True
                 self.min_moving_forced = True
                 self.anti_stall_active = True
-        if formal_mode and self.formal_speed_limit_control_enabled:
+        if (
+            formal_mode
+            and self.formal_speed_limit_control_enabled
+            and self.max_allowed_speed_mps > 0.0
+        ):
             speed_limit = float(self.max_allowed_speed_mps)
             if speed > speed_limit:
                 overspeed = speed - speed_limit
@@ -3295,6 +3294,15 @@ class CarlaEnv(gym.Env):
         formal_emergency_front_distance = float(self.formal_emergency_front_distance)
         if not math.isfinite(formal_emergency_front_distance):
             formal_emergency_front_distance = 999.0
+        max_speed_limit_active = self.max_allowed_speed_mps > 0.0
+        max_speed_violation = bool(
+            max_speed_limit_active and speed_mps > float(self.max_allowed_speed_mps)
+        )
+        max_speed_violation_mps = (
+            max(0.0, speed_mps - float(self.max_allowed_speed_mps))
+            if max_speed_limit_active
+            else 0.0
+        )
         info = {
             "is_success": bool(self.isSuccess),
             "is_collision": bool(self.isCollided),
@@ -3348,11 +3356,8 @@ class CarlaEnv(gym.Env):
             "speed_mps": speed_mps,
             "target_speed_mps": float(self.target_speed_mps),
             "max_allowed_speed_mps": float(self.max_allowed_speed_mps),
-            "max_speed_violation": bool(speed_mps > float(self.max_allowed_speed_mps)),
-            "max_speed_violation_mps": max(
-                0.0,
-                speed_mps - float(self.max_allowed_speed_mps),
-            ),
+            "max_speed_violation": max_speed_violation,
+            "max_speed_violation_mps": max_speed_violation_mps,
             "adaptive_target_speed": float(adaptive_context["adaptive_target_speed"]),
             "nearby_npc_count": int(adaptive_context["nearby_npc_count"]),
             "front_vehicle_distance": front_vehicle_distance,
@@ -3463,7 +3468,8 @@ class CarlaEnv(gym.Env):
         lspeed_lon = np.dot(lspeed, w)
 
         cost["cost_fast"] = 0.0
-        # 中文说明：下载目录超速 cost 触发条件为 desired_speed + 1 m/s。
+        # 中文说明：下载目录超速 cost 原始阈值为 (desired_speed + 1) km/h，
+        # 当前已在 envparameter.py 统一换算成 m/s。
         speed_cost_limit = float(self.cost_desired_speed_mps)
         if lspeed_lon > speed_cost_limit:
             cost["cost_fast"] = self.cost_fast_value

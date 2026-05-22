@@ -9,6 +9,7 @@ if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
 from slac.trainer import Trainer
+import envparameter as envcfg
 
 
 class _DummyWriter:
@@ -60,7 +61,7 @@ def _expect_runtime_error(fn, text):
 
 
 def main():
-    base = _contract(20.0)
+    base = _contract(envcfg.USER_FORMAL_RL_COST_DESIRED_SPEED_MPS)
     same = {
         "environment": base["environment"],
         "schema_version": 1,
@@ -70,7 +71,7 @@ def main():
     assert trainer._validated_contract_hash(same) == base["sha256"]
 
     with tempfile.TemporaryDirectory() as tmpdir:
-        current = _trainer(_contract(21.0), tmpdir)
+        current = _trainer(_contract(envcfg.USER_FORMAL_RL_EGO_TARGET_SPEED_MPS), tmpdir)
         current._atomic_json_save(base, current.training_contract_path)
         _expect_runtime_error(
             current._validate_existing_training_contract_file,

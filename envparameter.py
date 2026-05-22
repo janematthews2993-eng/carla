@@ -225,16 +225,24 @@ USER_NPC_MAP_ROUTE_RADIUS_M = 25.0
 # ------------------------------------------------------------------------------
 # Ego 速度、正式 RL 控制与安全包络参数
 # ------------------------------------------------------------------------------
-# Ego 目标速度：单位 m/s，envmodel 采集与正式 RL 共用同一值。
-USER_FORMAL_RL_EGO_TARGET_SPEED_MPS = 20.0
+# 下载目录 ego 速度原始数值：旧控制器按 km/h 处理，这里统一换算到 m/s。
+USER_DOWNLOAD_EGO_DESIRED_SPEED_KMH = 20.0
 
-# Ego 最大允许速度：超过该速度会触发速度相关约束/惩罚，单位 m/s。
-USER_FORMAL_RL_EGO_MAX_ALLOWED_SPEED_MPS = 20.0
+# 速度单位换算：下载目录 km/h 数值换算到本项目统一的 m/s。
+USER_KMH_TO_MPS = 1.0 / 3.6
 
-# 下载目录超速 cost 余量：原逻辑为 desired_speed + 1.0，单位 m/s。
-USER_COST_FAST_SPEED_MARGIN_MPS = 1.0
+# Ego/PID 目标速度：20 km/h -> 5.5555556 m/s。
+USER_FORMAL_RL_EGO_TARGET_SPEED_MPS = (
+    USER_DOWNLOAD_EGO_DESIRED_SPEED_KMH * USER_KMH_TO_MPS
+)
 
-# cost 速度阈值：对齐下载目录，20 m/s 目标速度上浮 1 m/s 后触发超速 cost。
+# Ego 最大允许速度接管：下载目录没有该控制，0 表示禁用额外速度上限。
+USER_FORMAL_RL_EGO_MAX_ALLOWED_SPEED_MPS = 0.0
+
+# 下载目录超速 cost 余量：1 km/h -> 0.2777778 m/s。
+USER_COST_FAST_SPEED_MARGIN_MPS = 1.0 * USER_KMH_TO_MPS
+
+# cost 速度阈值：(20 + 1) km/h -> 5.8333333 m/s。
 USER_FORMAL_RL_COST_DESIRED_SPEED_MPS = (
     USER_FORMAL_RL_EGO_TARGET_SPEED_MPS + USER_COST_FAST_SPEED_MARGIN_MPS
 )
@@ -313,20 +321,20 @@ USER_FORMAL_BRAKE_DEADBAND = 0.0
 # 最大刹车值：对齐下载目录 PID 控制器默认值。
 USER_FORMAL_MAX_BRAKE = 0.3
 
-# 最低 ego 速度参考：用于低速/卡住判断，单位 m/s。
-USER_FORMAL_MIN_EGO_SPEED = 4.0
+# 最低 ego 速度控制：下载目录没有该速度控制，0 表示禁用。
+USER_FORMAL_MIN_EGO_SPEED = 0.0
 
-# anti-stall 速度阈值：低于该速度可能触发卡住相关逻辑，单位 m/s。
-USER_FORMAL_ANTI_STALL_SPEED = 1.2
+# anti-stall 速度控制：下载目录没有该速度控制，0 表示禁用。
+USER_FORMAL_ANTI_STALL_SPEED = 0.0
 
-# 最小移动油门参考：用于卡住/低速诊断，不直接替 actor 决策。
-USER_FORMAL_MIN_MOVING_THROTTLE = 0.28
+# 最小移动油门控制：下载目录没有该强制补油，0 表示禁用。
+USER_FORMAL_MIN_MOVING_THROTTLE = 0.0
 
-# anti-stall 油门参考：正式 RL 禁用强制 anti-stall 时仅保留为诊断/契约参数。
-USER_FORMAL_ANTI_STALL_THROTTLE = 0.45
+# anti-stall 油门控制：下载目录没有该强制补油，0 表示禁用。
+USER_FORMAL_ANTI_STALL_THROTTLE = 0.0
 
-# reset 初始速度：环境 reset 后 ego 起步参考速度，单位 m/s。
-USER_RESET_START_SPEED = 3.0
+# reset 初始速度：下载目录不注入初速度，0 表示不调用速度写入。
+USER_RESET_START_SPEED = 0.0
 
 # Ego 连续动作范围：加速度单位 m/s^2，转向为 CARLA steer 归一化值。
 USER_CONTINUOUS_ACCEL_RANGE = [-3.0, 3.0]
@@ -444,8 +452,8 @@ USER_ROUTE_GUIDED_REPLAN_DISTANCE = 2.0
 # route-guided 最大转向：限制采集阶段 PID 转向幅度。
 USER_ROUTE_GUIDED_MAX_STEER = 0.85
 
-# route-guided 起步最小油门：采集阶段起步时 PID 使用的最小油门。
-USER_ROUTE_GUIDED_MIN_START_THROTTLE = 0.7
+# route-guided 起步最小油门：下载目录 PID 没有额外起步补油，0 表示禁用。
+USER_ROUTE_GUIDED_MIN_START_THROTTLE = 0.0
 
 # route-guided reset 预热 tick：reset 后等待控制稳定的物理 tick 数。
 USER_ROUTE_GUIDED_RESET_WARMUP_TICKS = 20
@@ -544,7 +552,7 @@ params = {
     "env_mode": USER_ENV_MODE,  # 默认环境模式。
     "max_time_episode": USER_MAX_EPISODE_STEPS,  # 每回合最大高层步数。
     "max_past_step": USER_MAX_PAST_STEP,  # 历史观测步数。
-    "desired_speed": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,  # ego 目标速度，单位 m/s。
+    "desired_speed": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,  # ego 目标速度：下载目录 20 km/h 换算为 m/s。
     "max_ego_spawn_times": USER_MAX_EGO_SPAWN_TIMES,  # ego 生成最大重试次数。
     "spectator": USER_ENABLE_SPECTATOR,  # 是否启用 spectator 视角。
     "obs_size": USER_OBS_SIZE,  # BEV/观测原始尺寸。
