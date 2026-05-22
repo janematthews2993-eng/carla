@@ -20,30 +20,6 @@ USER_INITIAL_COLLECTION_STEPS = 40000
 # 初始 latent/envmodel 学习步数：使用已采集 replay 预训练环境模型。
 USER_INITIAL_LEARNING_STEPS = 80000
 
-# 每个高层动作在 CARLA 中重复的次数：必须和后续正式 RL 契约一致。
-USER_ACTION_REPEAT = 4
-
-# 每回合最大高层步数：会写入 envmodel 契约，正式 RL 必须保持一致。
-USER_MAX_EPISODE_STEPS = 500
-
-# 每个高层 step 内推进的 CARLA 物理 tick 数。
-USER_PHYSICS_TICKS_PER_STEP = 2
-
-# 每步等待传感器数据的最长秒数。
-USER_SENSOR_WAIT_TIMEOUT = 1.0
-
-# 是否启动 CARLA 服务；项目固定使用 GPU0，禁止 CPU 回退。
-USER_AUTO_START_CARLA = True
-
-# 是否打开 CARLA UE4 图形窗口；False 表示离屏渲染但仍保留相机图像。
-USER_SHOW_CARLA_UE4_WINDOW = False
-
-# 是否打开 pygame 传感器窗口；训练时建议 False，调试可改 True。
-USER_SHOW_PYGAME_WINDOW = True
-
-# 是否启用 CARLA no_rendering_mode；True 会导致相机图像为空，训练通常必须 False。
-USER_CARLA_NO_RENDERING_MODE = False
-
 # 评估间隔步数：envmodel 阶段通常不进入正式评估，仅保留共享框架配置。
 USER_EVAL_INTERVAL = 25 * 10**3
 
@@ -141,14 +117,6 @@ USER_RUNTIME_CONFIG = {
     "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
     "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
     "num_steps": ENV_MODEL_INTERNAL_PROGRESS_STEPS,
-    "action_repeat": USER_ACTION_REPEAT,
-    "max_episode_steps": USER_MAX_EPISODE_STEPS,
-    "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
-    "sensor_wait_timeout": USER_SENSOR_WAIT_TIMEOUT,
-    "auto_start_carla": USER_AUTO_START_CARLA,
-    "show_carla_ue4_window": USER_SHOW_CARLA_UE4_WINDOW,
-    "show_pygame_window": USER_SHOW_PYGAME_WINDOW,
-    "carla_no_rendering_mode": USER_CARLA_NO_RENDERING_MODE,
     "eval_interval": USER_EVAL_INTERVAL,
     "record_interval": USER_RECORD_INTERVAL,
     "num_eval_episodes": USER_NUM_EVAL_EPISODES,
@@ -192,9 +160,6 @@ LOCKED_ENV_MODEL_CLI_OPTIONS = {
 }
 LOCKED_ENV_MODEL_CLI_PREFIXES = ("--tm-", "--no-tm-")
 
-# NPC 车辆数只读别名：具体数值必须在 envparameter.py 中统一修改。
-USER_NPC_VEHICLES = envcfg.USER_NPC_VEHICLES
-
 # envmodel 输出目录别名：真实路径在 envparameter.py 中统一配置。
 USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
 
@@ -202,16 +167,10 @@ USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
 USER_ALGORITHM_CONFIG = envcfg.make_algorithm_config("env_model", USER_RUNTIME_CONFIG)
 
 # 环境参数派生值：由 envparameter.py 环境契约和本入口运行配置生成。
-USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(
-    "env_model", USER_RUNTIME_CONFIG
-)
+USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params("env_model")
 
 # CLI 默认值派生值：保证 train_env_model.py 固定以 env_model 阶段启动。
 USER_CLI_DEFAULTS = envcfg.make_cli_defaults("env_model", USER_RUNTIME_CONFIG)
-
-# 场景路线覆盖：来自 envparameter.py 的 roundabout 路线配置。
-USER_SCENARIO_OVERRIDES = envcfg.USER_SCENARIO_OVERRIDES
-
 
 def _reject_env_model_locked_overrides(argv):
     cli_args = sys.argv[1:] if argv is None else list(argv)
@@ -232,8 +191,6 @@ def main(argv=None):
         argv=argv,
         training_phase="env_model",
         default_overrides=USER_CLI_DEFAULTS,
-        scenario_overrides=USER_SCENARIO_OVERRIDES,
-        env_param_overrides=USER_ENVIRONMENT_PARAMS,
         algo_config_overrides=USER_ALGORITHM_CONFIG,
     )
 

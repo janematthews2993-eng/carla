@@ -7,12 +7,13 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 
 import torch
 
-from carla_server import DEFAULT_CARLA_ROOT, managed_carla_server
+from carla_server import managed_carla_server
 from slac.algo import LatentPolicySlac
 from slac.env import make_carla
 from slac.trainer import Trainer
 import json
 from configuration import get_default_config
+import envparameter as envcfg
 
 
 def _require_gpu_device(args):
@@ -29,45 +30,10 @@ def _require_gpu_device(args):
     return torch.device("cuda:0")
 
 
-params = {
-    'number_of_vehicles': 50,
-    'number_of_walkers': 0,
-    'town': 'Town03', # which town to simulate
-    'dt': 0.1, # time interval between two frames
-    'continuous_accel_range': [-3.0, 3.0], # continuous acceleration range
-    'continuous_steer_range': [-0.5, 0.5],  # continuous steering angle range
-    'ego_vehicle_filter': 'vehicle.lincoln*', # filter for defining ego vehicle
-    'port': 2000, # CARLA service's port
-    'env_mode': 'train', # mode of env (collect/train/evaluate)
-    'max_time_episode': 500, # maximum timesteps per episode
-    'max_past_step': 1,
-    'desired_speed': 20, # desired speed (m/s)
-    'max_ego_spawn_times': 12, # maximum times to spawn ego vehicle
-    'spectator': True, # spectator
-    'obs_size': 256, # obs size pixel: [256 * 3, 256 * 2]
-    'grid_size': [2, 3], # grid size: 
-    'obs_range':40, # obs_range (meter)
-    'd_behind': 8, # distance behind the ego vehicle (meter)
-    'distances_from_start': 20, # norm distance from start to destination (m)
-
-    # NOTE Task1:Roundabout
-    'start': [52.1 , -4.2, 0.6, 0.0, 0.0, 178.66],# start waypoint
-    'destination': [4.46, -61.46, 0.6, 0.0, 0.0, 0.0],# destination
-    # NOTE Task2:Ramp merge
-    # 'start': [-102.6, 22.6, 0.6,0.0, 0.0, 135],# start waypoint
-    # 'destination': [-153, 102, 0.6,0.0, 0.0, 90],# destination
-    # NOTE Task3:Intersection
-    # 'start': [-35.0,-135.0, 0.6, 0.0, 0.0, 0.0],
-    # 'destination': [10.7,-178, 0.6, 0.0, 0.0, -90.0],
-
-    'enable_display': False # enable display manager
-    }
+params = envcfg.get_comparison_environment_params()
 
 def main(args):
     env_params = dict(params)
-    env_params["port"] = args.port
-    env_params["town"] = args.town
-    env_params["enable_display"] = args.enable_display
     env_params["env_mode"] = "evaluate" if args.play else "train"
 
     config = get_default_config()
@@ -85,13 +51,17 @@ def main(args):
     device = _require_gpu_device(args)
 
     with managed_carla_server(
-        carla_root=args.carla_root,
+        carla_root=envcfg.USER_CARLA_ROOT,
         port=env_params["port"],
-        auto_start=args.auto_start_carla,
-        keep_alive=args.keep_carla_alive,
-        timeout=args.carla_start_timeout,
-        quality_level=args.carla_quality_level,
+        auto_start=envcfg.USER_AUTO_START_CARLA,
+        keep_alive=False,
+        timeout=envcfg.USER_CARLA_START_TIMEOUT,
+        quality_level=envcfg.USER_CARLA_QUALITY_LEVEL,
         town=env_params["town"],
+        render_offscreen=not envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES,
+        no_sound=not envcfg.USER_SHOW_CARLA_UE4_WINDOW,
+        res_x=envcfg.USER_CARLA_RES_X,
+        res_y=envcfg.USER_CARLA_RES_Y,
     ):
         env = make_carla(
             env_name= f"{config['domain_name']}-{config['task_name']}",
@@ -178,10 +148,10 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=params["port"], help="CARLA RPC port")
     parser.add_argument("--town", type=str, default=params["town"], help="CARLA town")
     parser.add_argument("--enable-display", action=argparse.BooleanOptionalAction, default=params["enable_display"], help="Enable pygame display manager")
-    parser.add_argument("--carla-root", type=str, default=str(DEFAULT_CARLA_ROOT), help="CARLA 0.9.16 root")
-    parser.add_argument("--auto-start-carla", action=argparse.BooleanOptionalAction, default=True, help="Start CARLA server automatically")
+    parser.add_argument("--carla-root", type=str, default=envcfg.USER_CARLA_ROOT, help="CARLA 0.9.16 root")
+    parser.add_argument("--auto-start-carla", action=argparse.BooleanOptionalAction, default=envcfg.USER_AUTO_START_CARLA, help="Start CARLA server automatically")
     parser.add_argument("--keep-carla-alive", action="store_true", help="Do not stop CARLA if this command started it")
-    parser.add_argument("--carla-start-timeout", type=int, default=180, help="Seconds to wait for CARLA startup")
-    parser.add_argument("--carla-quality-level", type=str, default="Low", choices=["Low", "Epic"], help="CARLA graphics quality")
+    parser.add_argument("--carla-start-timeout", type=int, default=envcfg.USER_CARLA_START_TIMEOUT, help="Seconds to wait for CARLA startup")
+    parser.add_argument("--carla-quality-level", type=str, default=envcfg.USER_CARLA_QUALITY_LEVEL, choices=["Low", "Epic"], help="CARLA graphics quality")
     args = parser.parse_args()
     main(args)

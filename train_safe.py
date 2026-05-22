@@ -19,30 +19,59 @@ import json
 
 import torch
 
-from carla_server import DEFAULT_CARLA_ROOT, managed_carla_server
+from carla_server import managed_carla_server
 from configuration import get_default_config
+import envparameter as envcfg
 from slac.algo import LatentPolicySafetyCriticSlac
 from slac.env import make_carla
 from slac.trainer import Trainer, TrainerSettings
 
 # ========================= 用户可直接修改的核心训练配置 =========================
-# NPC 车辆数量：环岛训练中的周围车辆数量；
-# 适当增加可提高交通密度，但过大将明显拖慢 CARLA。
-USER_NPC_VEHICLES = 20
-
-# ego 路线引导 PID 目标速度：单位 m/s，仅用于 initial collection。
-USER_EGO_TARGET_SPEED_MPS = 10.0
-
-# 安全 cost 的超速阈值：单位 m/s。
-USER_COST_DESIRED_SPEED_MPS = 20.0
-
-# NPC Traffic Manager 速度差百分比：负数表示超过道路限速，数值越负 NPC 越快。
-# 例如 -40 表示目标速度约为当前道路限速的 140%。
-USER_TRAFFIC_MANAGER_SPEED_DIFFERENCE = -40.0
-
-# 调试开关：只允许在 collection_mode=True 时强制 route-guided PID。
-# formal RL/eval 阶段由 collection_mode 兜底禁止 PID 接管。
-USER_FORCE_ROUTE_GUIDED_PID_CONTROL = False
+# 车辆、速度、路线、终止和渲染等 CARLA 参数全部从 envparameter.py 统一读取。
+USER_NPC_VEHICLES = envcfg.USER_NPC_VEHICLES
+USER_EGO_TARGET_SPEED_MPS = envcfg.USER_FORMAL_RL_EGO_TARGET_SPEED_MPS
+USER_COST_DESIRED_SPEED_MPS = envcfg.USER_FORMAL_RL_COST_DESIRED_SPEED_MPS
+USER_TRAFFIC_MANAGER_SPEED_DIFFERENCE = envcfg.USER_TM_SPEED_DIFFERENCE
+USER_FORCE_ROUTE_GUIDED_PID_CONTROL = envcfg.USER_FORCE_ROUTE_GUIDED_PID_CONTROL
+USER_SHOW_ALL_VISUALIZATION_PAGES = envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+USER_CARLA_NO_RENDERING_MODE = envcfg.USER_CARLA_NO_RENDERING_MODE
+USER_DRAW_GLOBAL_ROUTE_BLUE_LINE = envcfg.USER_DRAW_GLOBAL_ROUTE_BLUE_LINE
+USER_PHYSICS_TICKS_PER_STEP = envcfg.USER_PHYSICS_TICKS_PER_STEP
+USER_SENSOR_WAIT_TIMEOUT = envcfg.USER_SENSOR_WAIT_TIMEOUT
+USER_ROUTE_GUIDED_STRICT_CONTROL = envcfg.USER_ROUTE_GUIDED_STRICT_CONTROL
+USER_ROUTE_GUIDED_TARGET_DISTANCE = envcfg.USER_ROUTE_GUIDED_TARGET_DISTANCE
+USER_ROUTE_GUIDED_MAX_STEER = envcfg.USER_ROUTE_GUIDED_MAX_STEER
+USER_ROUTE_GUIDED_MIN_START_THROTTLE = envcfg.USER_ROUTE_GUIDED_MIN_START_THROTTLE
+USER_ROUTE_GUIDED_RESET_WARMUP_TICKS = envcfg.USER_ROUTE_GUIDED_RESET_WARMUP_TICKS
+USER_NPC_SPAWN_EXCLUSION_RADIUS = envcfg.USER_NPC_SPAWN_EXCLUSION_RADIUS
+USER_ROUTE_REFERENCE_START_TO_DESTINATION = (
+    envcfg.USER_ROUTE_REFERENCE_START_TO_DESTINATION
+)
+USER_COLLECTION_PID_NOISE = envcfg.USER_COLLECTION_PID_NOISE
+USER_COLLECTION_STEER_NOISE_STD = envcfg.USER_COLLECTION_STEER_NOISE_STD
+USER_COLLECTION_ACCEL_NOISE_STD = envcfg.USER_COLLECTION_ACCEL_NOISE_STD
+USER_COLLECTION_NOISE_DECAY_STEPS = envcfg.USER_COLLECTION_NOISE_DECAY_STEPS
+USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME = envcfg.USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME
+USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = envcfg.USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS
+USER_FORMAL_MAX_STEER = envcfg.USER_FORMAL_MAX_STEER
+USER_FORMAL_MAX_STEER_CONTROL_DELTA = envcfg.USER_FORMAL_MAX_STEER_CONTROL_DELTA
+USER_FORMAL_CURRICULUM_ENABLED = envcfg.USER_FORMAL_CURRICULUM_ENABLED
+USER_FORMAL_CURRICULUM_WARMUP_STEPS = envcfg.USER_FORMAL_CURRICULUM_WARMUP_STEPS
+USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER = (
+    envcfg.USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER
+)
+USER_FORMAL_NPC_CURRICULUM_ENABLED = envcfg.USER_FORMAL_NPC_CURRICULUM_ENABLED
+USER_FORMAL_NPC_WARMUP_VEHICLES = envcfg.USER_FORMAL_NPC_WARMUP_VEHICLES
+USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS = envcfg.USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS
+USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = (
+    envcfg.USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP
+)
+USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = (
+    envcfg.USER_FORMAL_STEER_SATURATION_THROTTLE_CAP
+)
+USER_OFFROAD_TERMINAL_GRACE_STEPS = envcfg.USER_OFFROAD_TERMINAL_GRACE_STEPS
+USER_ROUTE_DEVIATION_GRACE_STEPS = envcfg.USER_ROUTE_DEVIATION_GRACE_STEPS
+USER_MAX_TIME_EPISODE = envcfg.USER_MAX_EPISODE_STEPS
 
 # 环境信息采集阶段总步数：
 # 训练正式开始前，使用路线引导策略采集经验并写入 replay buffer；论文复现默认 5000。
@@ -50,9 +79,6 @@ USER_INITIAL_COLLECTION_STEPS = 10000
 
 # 潜变量模型预训练阶段更新步数：不继续运行 CARLA，只用已采集数据训练 SLAC latent model。
 USER_INITIAL_LEARNING_STEPS = 20000
-
-# 单回合最大步数：一个 episode 最多运行多少个环境步，达到后强制结束并进入下一回合。
-USER_MAX_TIME_EPISODE = 500
 
 # 正式强化学习训练阶段总环境步数：
 # actor、critic、safety critic、lagrange、latent model 一起更新。
@@ -85,180 +111,10 @@ USER_EXPORT_TENSORBOARD_IMAGES = True
 USER_TENSORBOARD_IMAGE_FORMAT = "png"
 USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
 
-# 是否显示整个训练过程中的可视化页面，默认关闭以提高训练速度。
-# False：CARLA 离屏渲染，不显示 pygame 传感器窗口，不显示 OpenCV 回放窗口。
-# True：训练仍保持 CARLA 离屏以避免 UE4 窗口崩溃，显示 pygame 传感器窗口和 OpenCV 回放窗口。
-USER_SHOW_ALL_VISUALIZATION_PAGES = False
+ROUNDABOUT_START = envcfg.USER_ROUNDABOUT_START
+ROUNDABOUT_DESTINATION = envcfg.USER_ROUNDABOUT_DESTINATION
 
-# 是否启用 CARLA 无渲染模式。
-# False：保留 camera/LiDAR/BEV 传感器渲染，符合论文复现；仍默认使用 RenderOffScreen 不显示窗口。
-# True：最快，但 GPU camera 会返回空画面，不用于论文 RGB 图像训练结果。
-USER_CARLA_NO_RENDERING_MODE = False
-
-# 是否在 CARLA 主界面画出 ego 当前点到终点的实时全局规划蓝线。
-USER_DRAW_GLOBAL_ROUTE_BLUE_LINE = False
-
-# 每个环境步内部推进多少个 CARLA 物理 tick；数值越小训练越快。
-# 2 是速度和车辆物理稳定性的折中；如只追求最快可改为 1。
-USER_PHYSICS_TICKS_PER_STEP = 1
-USER_SENSOR_WAIT_TIMEOUT = 0.5
-
-# 环境采集阶段是否严格直接执行全局路线 PID 控制，避免再次动作平滑导致转向滞后。
-USER_ROUTE_GUIDED_STRICT_CONTROL = True
-USER_ROUTE_GUIDED_TARGET_DISTANCE = 6.0
-USER_ROUTE_GUIDED_MAX_STEER = 0.85
-USER_ROUTE_GUIDED_MIN_START_THROTTLE = 0.70
-USER_ROUTE_GUIDED_RESET_WARMUP_TICKS = 20
-USER_NPC_SPAWN_EXCLUSION_RADIUS = 45.0
-
-# 参考路线必须固定为配置起点到配置终点；禁止训练中改成 ego 当前位置到终点。
-USER_ROUTE_REFERENCE_START_TO_DESTINATION = True
-
-USER_COLLECTION_PID_NOISE = True
-USER_COLLECTION_STEER_NOISE_STD = 0.03
-USER_COLLECTION_ACCEL_NOISE_STD = 0.05
-USER_COLLECTION_NOISE_DECAY_STEPS = 5000
-
-# 蓝线保留时间：每次采集动作都会重画；时间太短会闪烁，太长会残留旧路线。
-USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME = 1.0
-
-# 蓝线粗细：只影响 CARLA 主界面调试显示，不影响训练算法。
-USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = 0.15
-
-# 正式 RL 阶段不使用 PID；限制 actor 的实际转向，降低早期策略右打满导致出路。
-USER_FORMAL_MAX_STEER = 0.42
-USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.05
-USER_FORMAL_CURRICULUM_ENABLED = True
-USER_FORMAL_CURRICULUM_WARMUP_STEPS = 30000
-USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER = 3.0
-USER_FORMAL_NPC_CURRICULUM_ENABLED = True
-USER_FORMAL_NPC_WARMUP_VEHICLES = 0
-USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS = 30000
-USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = 0.55
-USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = 0.35
-USER_OFFROAD_TERMINAL_GRACE_STEPS = 6
-USER_ROUTE_DEVIATION_GRACE_STEPS = 8
-USER_MAX_EPISODE_STEPS = 500
-
-# User-editable roundabout route from Town03 spawn points.
-# Format: [x, y, z, pitch, roll, yaw]. Keep yaw aligned with the CARLA spawn
-# point direction; setting yaw to 0 makes the ego vehicle face the wrong way.
-ROUNDABOUT_START = [
-    35.548183,
-    -7.843905,
-    0.275307,
-    0.0,
-    0.0,
-    -179.144165,
-]  # spawn_points[247]
-ROUNDABOUT_DESTINATION = [
-    -6.573557,
-    43.506363,
-    0.275307,
-    0.0,
-    0.0,
-    89.637466,
-]  # spawn_points[213]
-
-params = {
-    "number_of_vehicles": USER_NPC_VEHICLES,  # number of surounding vehicles
-    "number_of_walkers": 0,  # number of surounding walkers
-    "town": "Town03",  # which town to simulate
-    "dt": 0.1,  # time interval between two frames
-    "continuous_accel_range": [-3.0, 3.0],  # continuous acceleration range
-    "continuous_steer_range": [-0.5, 0.5],  # continuous steering angle range
-    "ego_vehicle_filter": "vehicle.lincoln*",  # filter for defining ego vehicle
-    "port": 2000,  # CARLA service's port
-    "env_mode": "train",  # mode of env (collect/train/evaluate)
-    "max_time_episode": USER_MAX_TIME_EPISODE,  # overridden to max_episode_steps * action_repeat for formal RL
-    "max_past_step": 1,
-    "desired_speed": USER_EGO_TARGET_SPEED_MPS,
-    "pid_target_speed_mps": USER_EGO_TARGET_SPEED_MPS,
-    "cost_desired_speed_mps": USER_COST_DESIRED_SPEED_MPS,
-    "max_ego_spawn_times": 10,  # maximum times to spawn ego vehicle
-    "spectator": True,  # spectator
-    "obs_size": 256,  # obs size pixel: [256 * 3, 256 * 2]
-    "grid_size": [2, 3],  # grid size:
-    "obs_range": 40,  # obs_range (meter)
-    "d_behind": 8,  # distance behind the ego vehicle (meter)
-    "distances_from_start": 20,  # norm distance from start to destination (m)
-    "tm_distance": 3.0,
-    "tm_hybrid_physics": False,
-    "tm_hybrid_radius": 70.0,
-    "tm_speed_difference": USER_TRAFFIC_MANAGER_SPEED_DIFFERENCE,
-    "tm_disable_auto_lane_change": True,
-    "control_smoothing_alpha": 0.55,
-    "max_accel_delta": 0.9,
-    "max_steer_delta": 0.12,
-    "brake_deadband": 0.75,
-    "max_brake": 0.25,
-    "max_throttle_delta": 0.18,
-    "max_brake_delta": 0.06,
-    "max_steer_control_delta": 0.05,
-    "formal_max_steer": USER_FORMAL_MAX_STEER,
-    "formal_max_steer_control_delta": USER_FORMAL_MAX_STEER_CONTROL_DELTA,
-    "min_ego_speed": 4.0,
-    "anti_stall_speed": 1.2,
-    "min_moving_throttle": 0.28,
-    "anti_stall_throttle": 0.45,
-    "formal_rl_disable_anti_stall": False,
-    "formal_pid_forbidden": True,
-    "anti_stall_pid_free": True,
-    "emergency_blocked_stuck_grace_steps": 12,
-    "reset_start_speed": 3.0,
-    "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
-    "sensor_wait_timeout": USER_SENSOR_WAIT_TIMEOUT,
-    "adaptive_control_enabled": False,
-    "carla_no_rendering_mode": USER_CARLA_NO_RENDERING_MODE,
-    "npc_spawn_exclusion_radius": USER_NPC_SPAWN_EXCLUSION_RADIUS,
-    "route_guided_collection": True,
-    "route_guided_lookahead": 5,
-    "route_guided_target_distance": USER_ROUTE_GUIDED_TARGET_DISTANCE,
-    "route_guided_replan_interval": 5,
-    "route_guided_replan_distance": 2.0,
-    "route_guided_max_steer": USER_ROUTE_GUIDED_MAX_STEER,
-    "route_guided_min_start_throttle": USER_ROUTE_GUIDED_MIN_START_THROTTLE,
-    "route_guided_reset_warmup_ticks": USER_ROUTE_GUIDED_RESET_WARMUP_TICKS,
-    "route_guided_strict_control": USER_ROUTE_GUIDED_STRICT_CONTROL,
-    "route_reference_start_to_destination": USER_ROUTE_REFERENCE_START_TO_DESTINATION,
-    "force_route_guided_pid_control": USER_FORCE_ROUTE_GUIDED_PID_CONTROL,
-    "collection_pid_noise": USER_COLLECTION_PID_NOISE,
-    "collection_steer_noise_std": USER_COLLECTION_STEER_NOISE_STD,
-    "collection_accel_noise_std": USER_COLLECTION_ACCEL_NOISE_STD,
-    "collection_noise_decay_steps": USER_COLLECTION_NOISE_DECAY_STEPS,
-    "draw_global_route_blue_line": USER_DRAW_GLOBAL_ROUTE_BLUE_LINE,
-    "global_route_blue_line_life_time": USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME,
-    "global_route_blue_line_thickness": USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS,
-    "terminate_on_offroad": True,
-    "terminate_on_route_deviation": True,
-    "route_deviation_terminal_distance": 4.8,
-    "formal_curriculum_enabled": USER_FORMAL_CURRICULUM_ENABLED,
-    "formal_curriculum_warmup_steps": USER_FORMAL_CURRICULUM_WARMUP_STEPS,
-    "formal_curriculum_initial_grace_multiplier": (
-        USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER
-    ),
-    "formal_npc_curriculum_enabled": USER_FORMAL_NPC_CURRICULUM_ENABLED,
-    "formal_npc_warmup_vehicles": USER_FORMAL_NPC_WARMUP_VEHICLES,
-    "formal_npc_curriculum_warmup_steps": USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS,
-    "formal_curriculum_initial_throttle_cap": (
-        USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP
-    ),
-    "formal_steer_saturation_throttle_cap": (
-        USER_FORMAL_STEER_SATURATION_THROTTLE_CAP
-    ),
-    "offroad_terminal_grace_steps": USER_OFFROAD_TERMINAL_GRACE_STEPS,
-    "route_deviation_grace_steps": USER_ROUTE_DEVIATION_GRACE_STEPS,
-    # NOTE Task1:Roundabout
-    "start": ROUNDABOUT_START.copy(),  # start waypoint
-    "destination": ROUNDABOUT_DESTINATION.copy(),  # destination
-    # NOTE Task2:Ramp merge
-    # 'start': [-102.6, 22.6, 0.6,0.0, 0.0, 135],# start waypoint
-    # 'destination': [-153, 102, 0.6,0.0, 0.0, 90],# destination
-    # NOTE Task3:Intersection
-    # 'start': [-35.0,-135.0, 0.6, 0.0, 0.0, 0.0],
-    # 'destination': [10.7,-178, 0.6, 0.0, 0.0, -90.0],
-    "enable_display": USER_SHOW_ALL_VISUALIZATION_PAGES,  # 是否显示 pygame 传感器窗口。
-}
+params = envcfg.get_locked_environment_params()
 
 
 SCENARIOS = {
@@ -268,13 +124,13 @@ SCENARIOS = {
         "model_dir": "./models/model_roundabout",
     },
     "merge": {
-        "start": [-102.6, 22.6, 0.6, 0.0, 0.0, 135.0],
-        "destination": [-153.0, 102.0, 0.6, 0.0, 0.0, 90.0],
+        "start": envcfg.USER_MERGE_START.copy(),
+        "destination": envcfg.USER_MERGE_DESTINATION.copy(),
         "model_dir": "./models/model_merge",
     },
     "intersection": {
-        "start": [-35.0, -135.0, 0.6, 0.0, 0.0, 0.0],
-        "destination": [10.7, -178.0, 0.6, 0.0, 0.0, -90.0],
+        "start": envcfg.USER_INTERSECTION_START.copy(),
+        "destination": envcfg.USER_INTERSECTION_DESTINATION.copy(),
         "model_dir": "./models/model_intersection",
     },
 }
@@ -313,27 +169,11 @@ def _configure_training_performance(args):
 
 
 def _apply_visualization_defaults(args):
-    if args.carla_no_rendering_mode:
-        if args.enable_display is None:
-            args.enable_display = False
-        if args.show_opencv_display is None:
-            args.show_opencv_display = False
-        if args.carla_render_offscreen is None:
-            args.carla_render_offscreen = True
-        return
-    if not args.play:
-        if args.enable_display is None:
-            args.enable_display = args.show_all_visualization_pages
-        if args.show_opencv_display is None:
-            args.show_opencv_display = args.show_all_visualization_pages
-        args.carla_render_offscreen = True
-        return
-    if args.enable_display is None:
-        args.enable_display = args.show_all_visualization_pages
-    if args.show_opencv_display is None:
-        args.show_opencv_display = args.show_all_visualization_pages
-    if args.carla_render_offscreen is None:
-        args.carla_render_offscreen = not args.show_all_visualization_pages
+    args.show_all_visualization_pages = envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+    args.carla_no_rendering_mode = envcfg.USER_CARLA_NO_RENDERING_MODE
+    args.enable_display = envcfg.USER_ENABLE_DISPLAY
+    args.show_opencv_display = envcfg.USER_SHOW_OPENCV_DISPLAY
+    args.carla_render_offscreen = not envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
 
 
 def _scenario_names(args):
@@ -354,68 +194,7 @@ def _make_env_params(args, scenario):
             "destination": SCENARIOS[scenario]["destination"],
         }
     )
-    env_params["port"] = args.port
-    env_params["town"] = args.town
-    env_params["enable_display"] = args.enable_display
     env_params["env_mode"] = "evaluate" if args.play else "train"
-    env_params["number_of_vehicles"] = args.num_vehicles
-    env_params["tm_distance"] = args.tm_distance
-    env_params["tm_hybrid_physics"] = args.tm_hybrid_physics
-    env_params["tm_hybrid_radius"] = args.tm_hybrid_radius
-    env_params["tm_speed_difference"] = args.tm_speed_difference
-    env_params["tm_disable_auto_lane_change"] = params["tm_disable_auto_lane_change"]
-    env_params["desired_speed"] = args.desired_speed
-    env_params["pid_target_speed_mps"] = args.desired_speed
-    env_params["cost_desired_speed_mps"] = args.cost_desired_speed_mps
-    env_params["control_smoothing_alpha"] = args.control_smoothing_alpha
-    env_params["max_accel_delta"] = args.max_accel_delta
-    env_params["max_steer_delta"] = args.max_steer_delta
-    env_params["brake_deadband"] = args.brake_deadband
-    env_params["max_brake"] = args.max_brake
-    env_params["max_throttle_delta"] = args.max_throttle_delta
-    env_params["max_brake_delta"] = args.max_brake_delta
-    env_params["max_steer_control_delta"] = args.max_steer_control_delta
-    env_params["formal_max_steer"] = args.formal_max_steer
-    env_params["formal_max_steer_control_delta"] = args.formal_max_steer_control_delta
-    env_params["min_ego_speed"] = args.min_ego_speed
-    env_params["anti_stall_speed"] = args.anti_stall_speed
-    env_params["min_moving_throttle"] = args.min_moving_throttle
-    env_params["anti_stall_throttle"] = args.anti_stall_throttle
-    env_params["reset_start_speed"] = args.reset_start_speed
-    env_params["physics_ticks_per_step"] = args.physics_ticks_per_step
-    env_params["sensor_wait_timeout"] = args.sensor_wait_timeout
-    env_params["carla_no_rendering_mode"] = args.carla_no_rendering_mode
-    env_params["npc_spawn_exclusion_radius"] = args.npc_spawn_exclusion_radius
-    env_params["route_guided_collection"] = args.route_guided_collection
-    env_params["route_guided_lookahead"] = args.route_guided_lookahead
-    env_params["route_guided_target_distance"] = args.route_guided_target_distance
-    env_params["route_guided_replan_interval"] = args.route_guided_replan_interval
-    env_params["route_guided_replan_distance"] = args.route_guided_replan_distance
-    env_params["route_guided_max_steer"] = args.route_guided_max_steer
-    env_params["route_guided_min_start_throttle"] = args.route_guided_min_start_throttle
-    env_params["route_guided_reset_warmup_ticks"] = args.route_guided_reset_warmup_ticks
-    env_params["route_guided_strict_control"] = args.route_guided_strict_control
-    env_params["force_route_guided_pid_control"] = args.force_route_guided_pid_control
-    env_params["collection_pid_noise"] = args.collection_pid_noise
-    env_params["collection_steer_noise_std"] = args.collection_steer_noise_std
-    env_params["collection_accel_noise_std"] = args.collection_accel_noise_std
-    env_params["collection_noise_decay_steps"] = args.collection_noise_decay_steps
-    env_params["draw_global_route_blue_line"] = args.draw_global_route_blue_line
-    env_params["global_route_blue_line_life_time"] = (
-        args.global_route_blue_line_life_time
-    )
-    env_params["global_route_blue_line_thickness"] = (
-        args.global_route_blue_line_thickness
-    )
-    env_params["terminate_on_offroad"] = args.terminate_on_offroad
-    env_params["terminate_on_route_deviation"] = args.terminate_on_route_deviation
-    env_params["route_deviation_terminal_distance"] = (
-        args.route_deviation_terminal_distance
-    )
-    env_params["formal_curriculum_enabled"] = args.formal_curriculum_enabled
-    env_params["formal_curriculum_warmup_steps"] = args.formal_curriculum_warmup_steps
-    env_params["offroad_terminal_grace_steps"] = args.offroad_terminal_grace_steps
-    env_params["route_deviation_grace_steps"] = args.route_deviation_grace_steps
     return env_params
 
 
@@ -494,10 +273,10 @@ def _make_training_context(args, env_params, config, scenario, log_dir):
                 "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", ""),
                 "required_device": "cuda:0",
                 "venv": "/home/li/桌面/safe_e2e_env",
-                "carla_root": str(args.carla_root),
+                "carla_root": envcfg.USER_CARLA_ROOT,
                 "carla_version": "0.9.16",
-                "port": int(args.port),
-                "town": args.town,
+                "port": int(env_params["port"]),
+                "town": env_params["town"],
             },
             "training_schedule": {
                 "initial_collection_steps": int(config["initial_collection_steps"]),
@@ -640,7 +419,7 @@ def _make_training_context(args, env_params, config, scenario, log_dir):
                 "sensor_wait_timeout": float(env_params["sensor_wait_timeout"]),
                 "carla_no_rendering_mode": bool(env_params["carla_no_rendering_mode"]),
                 "enable_display": bool(env_params["enable_display"]),
-                "show_opencv_display": bool(args.show_opencv_display),
+                "show_opencv_display": bool(envcfg.USER_SHOW_OPENCV_DISPLAY),
             },
         }
     )
@@ -829,7 +608,7 @@ def _run_scenario(args, scenario, device):
             action_repeat=config["action_repeat"],
             train_steps_per_iter=config["train_steps_per_iter"],
             env_steps_per_train_step=config["env_steps_per_train_step"],
-            show_opencv_display=args.show_opencv_display,
+            show_opencv_display=envcfg.USER_SHOW_OPENCV_DISPLAY,
             resume_training=resume_training and not args.play,
             checkpoint_interval=args.checkpoint_interval,
             checkpoint_keep=args.checkpoint_keep,
@@ -872,23 +651,20 @@ def main(args):
     scenarios = _scenario_names(args)
     _configure_training_performance(args)
     device = _require_gpu_device(args)
-    render_offscreen = args.carla_render_offscreen
-    carla_quality_level = args.carla_quality_level
-    if carla_quality_level is None:
-        carla_quality_level = "Low"
+    render_offscreen = not envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
 
     with managed_carla_server(
-        carla_root=args.carla_root,
-        port=args.port,
-        auto_start=args.auto_start_carla,
-        keep_alive=args.keep_carla_alive,
-        timeout=args.carla_start_timeout,
-        quality_level=carla_quality_level,
-        town=args.town,
+        carla_root=envcfg.USER_CARLA_ROOT,
+        port=params["port"],
+        auto_start=envcfg.USER_AUTO_START_CARLA,
+        keep_alive=False,
+        timeout=envcfg.USER_CARLA_START_TIMEOUT,
+        quality_level=envcfg.USER_CARLA_QUALITY_LEVEL,
+        town=params["town"],
         render_offscreen=render_offscreen,
-        no_sound=not args.carla_sound,
-        res_x=args.carla_res_x,
-        res_y=args.carla_res_y,
+        no_sound=not envcfg.USER_SHOW_CARLA_UE4_WINDOW,
+        res_x=envcfg.USER_CARLA_RES_X,
+        res_y=envcfg.USER_CARLA_RES_Y,
     ):
         for scenario in scenarios:
             _run_scenario(args, scenario, device)
@@ -1383,13 +1159,13 @@ if __name__ == "__main__":
     parser.add_argument(
         "--carla-root",
         type=str,
-        default=str(DEFAULT_CARLA_ROOT),
+        default=envcfg.USER_CARLA_ROOT,
         help="CARLA 0.9.16 root",
     )
     parser.add_argument(
         "--auto-start-carla",
         action=argparse.BooleanOptionalAction,
-        default=True,
+        default=envcfg.USER_AUTO_START_CARLA,
         help="Start CARLA server automatically",
     )
     parser.add_argument(
@@ -1400,13 +1176,13 @@ if __name__ == "__main__":
     parser.add_argument(
         "--carla-start-timeout",
         type=int,
-        default=180,
+        default=envcfg.USER_CARLA_START_TIMEOUT,
         help="Seconds to wait for CARLA startup",
     )
     parser.add_argument(
         "--carla-quality-level",
         type=str,
-        default=None,
+        default=envcfg.USER_CARLA_QUALITY_LEVEL,
         choices=["Low", "Epic"],
         help="CARLA graphics quality",
     )
@@ -1420,10 +1196,16 @@ if __name__ == "__main__":
         "--carla-sound", action="store_true", help="Start CARLA without -nosound"
     )
     parser.add_argument(
-        "--carla-res-x", type=int, default=1024, help="Visible CARLA window width"
+        "--carla-res-x",
+        type=int,
+        default=envcfg.USER_CARLA_RES_X,
+        help="Visible CARLA window width",
     )
     parser.add_argument(
-        "--carla-res-y", type=int, default=576, help="Visible CARLA window height"
+        "--carla-res-y",
+        type=int,
+        default=envcfg.USER_CARLA_RES_Y,
+        help="Visible CARLA window height",
     )
     args = parser.parse_args()
     main(args)

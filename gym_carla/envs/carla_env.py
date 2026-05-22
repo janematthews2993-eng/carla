@@ -880,12 +880,12 @@ class CarlaEnv(gym.Env):
 
     def _apply_npc_speed_control(self, vehicle):
         if self.tm_target_speed_mps > 0.0:
-            target_speed_kmh = float(self.tm_target_speed_mps) * 3.6
+            target_speed_mps = float(self.tm_target_speed_mps)
             if hasattr(self.traffic_manager, 'set_desired_speed'):
-                self.traffic_manager.set_desired_speed(vehicle, target_speed_kmh)
+                self.traffic_manager.set_desired_speed(vehicle, target_speed_mps * 3.6)
                 return
-            speed_limit_kmh = max(0.1, float(vehicle.get_speed_limit()))
-            speed_difference = 100.0 * (1.0 - target_speed_kmh / speed_limit_kmh)
+            speed_limit_mps = max(0.1, float(vehicle.get_speed_limit()) / 3.6)
+            speed_difference = 100.0 * (1.0 - target_speed_mps / speed_limit_mps)
             self.traffic_manager.vehicle_percentage_speed_difference(vehicle, speed_difference)
             return
         self.traffic_manager.vehicle_percentage_speed_difference(vehicle, float(self.tm_speed_difference))
