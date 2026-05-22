@@ -597,9 +597,6 @@ def _base_environment_params(runtime_config=None):
             "auto_start_carla": USER_AUTO_START_CARLA,
             "show_carla_ue4_window": visualization_params["show_carla_ue4_window"],
             "show_pygame_window": visualization_params["show_pygame_window"],
-            "carla_no_rendering_mode": USER_CARLA_NO_RENDERING_MODE,
-            "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
-            "sensor_wait_timeout": USER_SENSOR_WAIT_TIMEOUT,
             "console_progress_only": USER_CONSOLE_PROGRESS_ONLY,
         }
     )

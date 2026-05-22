@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 from datetime import datetime
 
@@ -8,17 +9,27 @@ os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
 import torch
 
 from carla_server import managed_carla_server
+from configuration import get_default_config
+import envparameter as envcfg
 from slac.algo import LatentPolicySlac
 from slac.env import make_carla
 from slac.trainer import Trainer
-import json
-from configuration import get_default_config
-import envparameter as envcfg
+
+# comparison 入口不提供独立环境调参；这里仅保留显示默认值，避免引用已删除的用户窗口按钮。
+COMPARISON_SHOW_CARLA_UE4_WINDOW = envcfg.DEFAULT_SHOW_CARLA_UE4_WINDOW
+COMPARISON_SHOW_OPENCV_DISPLAY = envcfg.DEFAULT_SHOW_OPENCV_DISPLAY
+COMPARISON_SHOW_ALL_VISUALIZATION_PAGES = (
+    COMPARISON_SHOW_CARLA_UE4_WINDOW
+    and envcfg.DEFAULT_SHOW_PYGAME_WINDOW
+    and COMPARISON_SHOW_OPENCV_DISPLAY
+)
 
 
 def _require_gpu_device(args):
     if not args.cuda:
-        raise RuntimeError("--no-cuda is disabled: this project is permanently configured to run on GPU.")
+        raise RuntimeError(
+            "--no-cuda is disabled: this project is permanently configured to run on GPU."
+        )
     if not torch.cuda.is_available():
         raise RuntimeError(
             "CUDA GPU is required but unavailable. Fix the NVIDIA driver first; CPU fallback is disabled."
@@ -32,9 +43,21 @@ def _require_gpu_device(args):
 
 params = envcfg.get_comparison_environment_params()
 
+
 def main(args):
     env_params = dict(params)
-    env_params["env_mode"] = "evaluate" if args.play else "train"
+    env_params.update(
+        {
+            "port": args.port,
+            "town": args.town,
+            "enable_display": bool(args.enable_display),
+            "show_pygame_window": bool(args.enable_display),
+            "show_opencv_display": COMPARISON_SHOW_OPENCV_DISPLAY,
+            "show_carla_ue4_window": COMPARISON_SHOW_CARLA_UE4_WINDOW,
+            "show_all_visualization_pages": COMPARISON_SHOW_ALL_VISUALIZATION_PAGES,
+            "env_mode": "evaluate" if args.play else "train",
+        }
+    )
 
     config = get_default_config()
     config["domain_name"] = args.domain_name
@@ -51,23 +74,30 @@ def main(args):
     device = _require_gpu_device(args)
 
     with managed_carla_server(
-        carla_root=envcfg.USER_CARLA_ROOT,
+        carla_root=args.carla_root,
         port=env_params["port"],
-        auto_start=envcfg.USER_AUTO_START_CARLA,
-        keep_alive=False,
-        timeout=envcfg.USER_CARLA_START_TIMEOUT,
-        quality_level=envcfg.USER_CARLA_QUALITY_LEVEL,
+        auto_start=args.auto_start_carla,
+        keep_alive=args.keep_carla_alive,
+        timeout=args.carla_start_timeout,
+        quality_level=args.carla_quality_level,
         town=env_params["town"],
-        render_offscreen=not envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES,
-        no_sound=not envcfg.USER_SHOW_CARLA_UE4_WINDOW,
+        render_offscreen=not (
+            COMPARISON_SHOW_CARLA_UE4_WINDOW
+            or COMPARISON_SHOW_ALL_VISUALIZATION_PAGES
+        ),
+        no_sound=not (
+            COMPARISON_SHOW_CARLA_UE4_WINDOW
+            or COMPARISON_SHOW_ALL_VISUALIZATION_PAGES
+        ),
         res_x=envcfg.USER_CARLA_RES_X,
         res_y=envcfg.USER_CARLA_RES_Y,
     ):
         env = make_carla(
-            env_name= f"{config['domain_name']}-{config['task_name']}",
-            params= env_params,
+            env_name=f"{config['domain_name']}-{config['task_name']}",
+            params=env_params,
             action_repeat=config["action_repeat"],
-            image_size=config["image_size"])
+            image_size=config["image_size"],
+        )
 
         env_test = env
 
@@ -95,7 +125,7 @@ def main(args):
             z2_dim=config["z2_dim"],
             hidden_units=config["hidden_units"],
             tau=config["tau"],
-            record_interval=config["record_interval"]
+            record_interval=config["record_interval"],
         )
 
         trainer = Trainer(
@@ -128,6 +158,7 @@ def main(args):
             trainer.env.close()
             if trainer.env_test is not trainer.env:
                 trainer.env_test.close()
+
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

@@ -248,6 +248,13 @@ USER_CLI_DEFAULTS = envcfg.make_cli_defaults(
     FORMAL_RL_TRAINING_PHASE, USER_RUNTIME_CONFIG
 )
 
+
+def _is_help_requested(argv):
+    # 帮助参数只展示 CLI 说明，不触发 envmodel 契约检查。
+    cli_args = sys.argv[1:] if argv is None else list(argv)
+    return any(arg in ("-h", "--help") for arg in cli_args)
+
+
 def _reject_cli_formal_locked_overrides(argv):
     cli_args = sys.argv[1:] if argv is None else list(argv)
     for arg in cli_args:
@@ -309,8 +316,9 @@ def _print_formal_rl_startup_banner(metadata):
 
 def main(argv=None):
     _reject_cli_formal_locked_overrides(argv)
-    metadata = _prepare_locked_environment_model()
-    _print_formal_rl_startup_banner(metadata)
+    if not _is_help_requested(argv):
+        metadata = _prepare_locked_environment_model()
+        _print_formal_rl_startup_banner(metadata)
     cli(
         argv=argv,
         training_phase=FORMAL_RL_TRAINING_PHASE,
