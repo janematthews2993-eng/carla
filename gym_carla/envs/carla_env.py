@@ -166,6 +166,9 @@ class CarlaEnv(gym.Env):
         self.min_moving_throttle = params['min_moving_throttle']
         self.anti_stall_throttle = params['anti_stall_throttle']
         self.formal_rl_disable_anti_stall = bool(params['formal_rl_disable_anti_stall'])
+        self.formal_speed_limit_control_enabled = bool(
+            params['formal_speed_limit_control_enabled']
+        )
         self.formal_pid_forbidden = bool(params['formal_pid_forbidden'])
         self.anti_stall_pid_free = bool(params['anti_stall_pid_free'])
         self.adaptive_control_enabled = bool(params['adaptive_control_enabled'])
@@ -2397,7 +2400,7 @@ class CarlaEnv(gym.Env):
                 force_drive = True
                 self.min_moving_forced = True
                 self.anti_stall_active = True
-        if formal_mode:
+        if formal_mode and self.formal_speed_limit_control_enabled:
             speed_limit = float(self.max_allowed_speed_mps)
             if speed > speed_limit:
                 overspeed = speed - speed_limit
@@ -3258,6 +3261,9 @@ class CarlaEnv(gym.Env):
                 "raw_action_input": "CarlaWrapper maps normalized agent action to raw env action space",
                 "raw_executed_action_source": "vehicle_control_converted_to_env_action_space",
                 "formal_rl_disable_anti_stall": bool(self.formal_rl_disable_anti_stall),
+                "formal_speed_limit_control_enabled": bool(
+                    self.formal_speed_limit_control_enabled
+                ),
                 "formal_max_steer": float(self.formal_max_steer),
                 "formal_max_steer_control_delta": float(self.formal_max_steer_control_delta),
                 "action_low": self.action_space.low.astype(float).tolist(),
@@ -3457,10 +3463,8 @@ class CarlaEnv(gym.Env):
         lspeed_lon = np.dot(lspeed, w)
 
         cost["cost_fast"] = 0.0
-        speed_cost_limit = min(
-            float(self.cost_desired_speed_mps),
-            float(self.max_allowed_speed_mps),
-        )
+        # 中文说明：下载目录超速 cost 触发条件为 desired_speed + 1 m/s。
+        speed_cost_limit = float(self.cost_desired_speed_mps)
         if lspeed_lon > speed_cost_limit:
             cost["cost_fast"] = self.cost_fast_value
         

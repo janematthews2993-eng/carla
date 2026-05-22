@@ -2,7 +2,6 @@
 """训练 envmodel：只执行环境采集和 latent 预训练。"""
 
 import os
-import sys
 
 import envparameter as envcfg
 from train_safe_common import cli
@@ -178,64 +177,6 @@ USER_RUNTIME_CONFIG = {
     "console_progress_only": USER_CONSOLE_PROGRESS_ONLY,
 }
 
-LOCKED_ENV_MODEL_CLI_OPTIONS = {
-    "--num_steps",
-    "--num-steps",
-    "--training-start-mode",
-    "--resume-training",
-    "--no-resume-training",
-    "--num-vehicles",
-    "--max-episode-steps",
-    "--port",
-    "--town",
-    "--npc-spawn-exclusion-radius",
-    "--desired-speed",
-    "--cost-desired-speed-mps",
-    "--control-smoothing-alpha",
-    "--max-accel-delta",
-    "--max-steer-delta",
-    "--max-steer-control-delta",
-    "--max-throttle-delta",
-    "--max-brake-delta",
-    "--brake-deadband",
-    "--max-brake",
-    "--min-ego-speed",
-    "--anti-stall-speed",
-    "--min-moving-throttle",
-    "--anti-stall-throttle",
-    "--reset-start-speed",
-    "--physics-ticks-per-step",
-    "--sensor-wait-timeout",
-    "--show-all-visualization-pages",
-    "--no-show-all-visualization-pages",
-    "--enable-display",
-    "--no-enable-display",
-    "--show-opencv-display",
-    "--no-show-opencv-display",
-    "--carla-render-offscreen",
-    "--no-carla-render-offscreen",
-    "--show-formal-reward-window",
-    "--no-show-formal-reward-window",
-}
-LOCKED_ENV_MODEL_CLI_PREFIXES = (
-    "--tm-",
-    "--no-tm-",
-    "--route-guided-",
-    "--no-route-guided-",
-    "--collection-",
-    "--no-collection-",
-    "--formal-",
-    "--no-formal-",
-    "--terminate-",
-    "--no-terminate-",
-    "--route-deviation-",
-    "--draw-global-route-",
-    "--no-draw-global-route-",
-    "--global-route-",
-    "--carla-no-rendering-mode",
-    "--no-carla-no-rendering-mode",
-)
-
 # envmodel 输出目录别名：真实路径在 envparameter.py 中统一配置。
 USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
 
@@ -251,21 +192,8 @@ USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(
 USER_CLI_DEFAULTS = envcfg.make_cli_defaults("env_model", USER_RUNTIME_CONFIG)
 
 
-def _reject_env_model_locked_overrides(argv):
-    cli_args = sys.argv[1:] if argv is None else list(argv)
-    for arg in cli_args:
-        option = arg.split("=", 1)[0]
-        if option in LOCKED_ENV_MODEL_CLI_OPTIONS or option.startswith(
-            LOCKED_ENV_MODEL_CLI_PREFIXES
-        ):
-            raise RuntimeError(
-                "train_env_model.py 只允许环境采集和环境模型训练配置，请删除命令行覆盖："
-                f"{option}"
-            )
-
-
 def main(argv=None):
-    _reject_env_model_locked_overrides(argv)
+    envcfg.reject_carla_environment_cli_overrides(argv, "train_env_model.py")
     cli(
         argv=argv,
         training_phase="env_model",

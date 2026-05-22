@@ -5,9 +5,10 @@
 训练步数、启动模式、保存节奏和窗口显示按钮留在入口脚本；其余环境值都应从这里读取。
 """
 
+import hashlib
 import json
 import os
-import hashlib
+import sys
 
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -74,6 +75,7 @@ USER_CARLA_CONNECT_RETRY_SLEEP = 2.0  # CARLA 连接失败后的重试等待时�
 USER_CARLA_RES_X = 1024  # CARLA 窗口横向分辨率。
 USER_CARLA_RES_Y = 576  # CARLA 窗口纵向分辨率。
 USER_CARLA_QUALITY_LEVEL = "Low"  # CARLA 图形质量等级。
+USER_CARLA_SOUND = False  # 是否开启 CARLA 声音；默认关闭以固定训练运行方式。
 USER_AUTO_START_CARLA = True  # 是否由训练脚本自动启动 CARLA。
 USER_CONSOLE_PROGRESS_ONLY = False  # 是否只输出控制台简洁进度。
 USER_CARLA_NO_RENDERING_MODE = False  # 是否启用 CARLA no_rendering_mode。
@@ -229,8 +231,13 @@ USER_FORMAL_RL_EGO_TARGET_SPEED_MPS = 20.0
 # Ego 最大允许速度：超过该速度会触发速度相关约束/惩罚，单位 m/s。
 USER_FORMAL_RL_EGO_MAX_ALLOWED_SPEED_MPS = 20.0
 
-# cost 速度目标：envmodel 采集与正式 RL 共用同一值，单位 m/s。
-USER_FORMAL_RL_COST_DESIRED_SPEED_MPS = 20.0
+# 下载目录超速 cost 余量：原逻辑为 desired_speed + 1.0，单位 m/s。
+USER_COST_FAST_SPEED_MARGIN_MPS = 1.0
+
+# cost 速度阈值：对齐下载目录，20 m/s 目标速度上浮 1 m/s 后触发超速 cost。
+USER_FORMAL_RL_COST_DESIRED_SPEED_MPS = (
+    USER_FORMAL_RL_EGO_TARGET_SPEED_MPS + USER_COST_FAST_SPEED_MARGIN_MPS
+)
 
 # 正式 RL actor-only 控制：禁止 PID、anti-stall 强制油门和转向安全接管。
 # 正式 RL 最大转向幅度：对齐下载目录 PID 控制上限。
@@ -241,6 +248,9 @@ USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.1
 
 # 是否禁用 anti-stall 强制油门：True 表示正式 RL 不替 actor 强行补油。
 USER_FORMAL_RL_DISABLE_ANTI_STALL = True
+
+# 是否启用正式 RL 额外速度接管：False 表示 actor 动作不被超速刹车逻辑覆盖。
+USER_FORMAL_SPEED_LIMIT_CONTROL_ENABLED = False
 
 # 是否启用转向安全夹紧：False 表示不替 actor 做转向安全接管。
 USER_FORMAL_STEER_SAFETY_CLAMP = False
@@ -573,6 +583,7 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "carla_destroy_timeout",
     "carla_connect_retry_sleep",
     "env_step_error_sleep",
+    "carla_sound",
     "town",
     "dt",
     "physics_ticks_per_step",
@@ -635,6 +646,7 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "target_speed_mps",
     "max_allowed_speed_mps",
     "cost_desired_speed_mps",
+    "cost_fast_speed_margin_mps",
     "continuous_accel_range",
     "continuous_steer_range",
     "replay_action_source",
@@ -656,6 +668,7 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "anti_stall_throttle",
     "reset_start_speed",
     "formal_rl_disable_anti_stall",
+    "formal_speed_limit_control_enabled",
     "formal_pid_forbidden",
     "anti_stall_pid_free",
     "steer_safety_clamp",
@@ -727,11 +740,84 @@ def canonical_config_json(payload):
     )
 
 
+# ------------------------------------------------------------------------------
+# 命令行覆盖拦截：CARLA 环境参数只能在本文件改，不允许入口脚本或 CLI 覆盖。
+# ------------------------------------------------------------------------------
+REMOVED_CARLA_ENVIRONMENT_CLI_OPTIONS = frozenset(
+    {
+        "--max-episode-steps",
+        "--port",
+        "--town",
+        "--num-vehicles",
+        "--npc-spawn-exclusion-radius",
+        "--desired-speed",
+        "--cost-desired-speed-mps",
+        "--control-smoothing-alpha",
+        "--max-accel-delta",
+        "--max-steer-delta",
+        "--max-steer-control-delta",
+        "--max-throttle-delta",
+        "--max-brake-delta",
+        "--brake-deadband",
+        "--max-brake",
+        "--formal-max-steer",
+        "--formal-max-steer-control-delta",
+        "--min-ego-speed",
+        "--anti-stall-speed",
+        "--min-moving-throttle",
+        "--anti-stall-throttle",
+        "--reset-start-speed",
+        "--physics-ticks-per-step",
+        "--sensor-wait-timeout",
+        "--carla-no-rendering-mode",
+        "--no-carla-no-rendering-mode",
+        "--carla-root",
+        "--auto-start-carla",
+        "--no-auto-start-carla",
+        "--keep-carla-alive",
+        "--carla-start-timeout",
+        "--carla-quality-level",
+        "--carla-sound",
+        "--carla-res-x",
+        "--carla-res-y",
+    }
+)
+
+REMOVED_CARLA_ENVIRONMENT_CLI_PREFIXES = (
+    "--tm-",
+    "--no-tm-",
+    "--route-guided-",
+    "--no-route-guided-",
+    "--collection-",
+    "--no-collection-",
+    "--formal-",
+    "--no-formal-",
+    "--terminate-",
+    "--no-terminate-",
+    "--route-deviation-",
+    "--draw-global-route-",
+    "--no-draw-global-route-",
+    "--global-route-",
+)
+
+
+def reject_carla_environment_cli_overrides(argv, script_name):
+    """禁止用命令行覆盖 CARLA 环境参数，避免训练入口静默改写统一配置。"""
+    cli_args = sys.argv[1:] if argv is None else list(argv)
+    for arg in cli_args:
+        option = arg.split("=", 1)[0]
+        if option in REMOVED_CARLA_ENVIRONMENT_CLI_OPTIONS or option.startswith(
+            REMOVED_CARLA_ENVIRONMENT_CLI_PREFIXES
+        ):
+            raise RuntimeError(
+                f"{script_name} 的 CARLA 环境参数只能在 envparameter.py 修改，"
+                f"请删除命令行覆盖：{option}"
+            )
+
+
 def carla_environment_signature(env_params):
     """生成完整 CARLA 环境参数快照；窗口和训练步数不纳入。"""
-    missing = [
-        key for key in CARLA_ENVIRONMENT_SIGNATURE_KEYS if key not in env_params
-    ]
+    missing = [key for key in CARLA_ENVIRONMENT_SIGNATURE_KEYS if key not in env_params]
     if missing:
         raise KeyError(f"CARLA 环境签名缺少参数：{missing}")
     return {
@@ -801,6 +887,7 @@ def _base_environment_params(runtime_config=None):
             "carla_destroy_timeout": USER_CARLA_DESTROY_TIMEOUT,
             "carla_connect_retry_sleep": USER_CARLA_CONNECT_RETRY_SLEEP,
             "env_step_error_sleep": USER_ENV_STEP_ERROR_SLEEP,
+            "carla_sound": USER_CARLA_SOUND,
             "enable_physics_substepping": USER_ENABLE_PHYSICS_SUBSTEPPING,
             "max_substep_delta_time": USER_MAX_SUBSTEP_DELTA_TIME,
             "reset_max_retries": USER_RESET_MAX_RETRIES,
@@ -844,6 +931,7 @@ def _base_environment_params(runtime_config=None):
             "target_speed_mps": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,
             "max_allowed_speed_mps": USER_FORMAL_RL_EGO_MAX_ALLOWED_SPEED_MPS,
             "cost_desired_speed_mps": USER_FORMAL_RL_COST_DESIRED_SPEED_MPS,
+            "cost_fast_speed_margin_mps": USER_COST_FAST_SPEED_MARGIN_MPS,
             "continuous_accel_range": list(USER_CONTINUOUS_ACCEL_RANGE),
             "continuous_steer_range": list(USER_CONTINUOUS_STEER_RANGE),
             "replay_action_source": USER_REPLAY_ACTION_SOURCE,
@@ -867,6 +955,9 @@ def _base_environment_params(runtime_config=None):
             "anti_stall_throttle": USER_FORMAL_ANTI_STALL_THROTTLE,
             "reset_start_speed": USER_RESET_START_SPEED,
             "formal_rl_disable_anti_stall": USER_FORMAL_RL_DISABLE_ANTI_STALL,
+            "formal_speed_limit_control_enabled": (
+                USER_FORMAL_SPEED_LIMIT_CONTROL_ENABLED
+            ),
             "formal_pid_forbidden": True,
             "anti_stall_pid_free": True,
             "steer_safety_clamp": USER_FORMAL_STEER_SAFETY_CLAMP,
@@ -1097,7 +1188,6 @@ def _common_cli_defaults(phase, env_params, runtime_config):
         "domain_name": USER_DOMAIN_NAME,
         "task_name": USER_TASK_NAME,
         "num_steps": _runtime_value(runtime_config, "num_steps"),
-        "max_episode_steps": USER_MAX_EPISODE_STEPS,
         "eval_interval": _runtime_value(runtime_config, "eval_interval"),
         "record_interval": _runtime_value(runtime_config, "record_interval"),
         "num_eval_episodes": _runtime_value(runtime_config, "num_eval_episodes"),
@@ -1112,7 +1202,6 @@ def _common_cli_defaults(phase, env_params, runtime_config):
         "output_root": _runtime_value(runtime_config, "output_root"),
         "env_model_dir": USER_ENV_MODEL_DIR,
         "run_name": _runtime_value(runtime_config, "run_name"),
-        "lock_npc_vehicles_to_user_config": True,
         "checkpoint_interval": _resolved_checkpoint_interval(runtime_config),
         "checkpoint_keep": _runtime_value(runtime_config, "checkpoint_keep"),
         "export_tensorboard_images": _runtime_value(
@@ -1124,84 +1213,14 @@ def _common_cli_defaults(phase, env_params, runtime_config):
         "tensorboard_image_dir_name": _runtime_value(
             runtime_config, "tensorboard_image_dir_name"
         ),
-        "port": env_params["port"],
-        "town": env_params["town"],
-        "num_vehicles": USER_NPC_VEHICLES,
-        "tm_distance": env_params["tm_distance"],
-        "tm_hybrid_physics": env_params["tm_hybrid_physics"],
-        "tm_hybrid_radius": env_params["tm_hybrid_radius"],
-        "tm_speed_difference": env_params["tm_speed_difference"],
-        "desired_speed": env_params["desired_speed"],
-        "cost_desired_speed_mps": env_params["cost_desired_speed_mps"],
-        "control_smoothing_alpha": env_params["control_smoothing_alpha"],
-        "max_accel_delta": env_params["max_accel_delta"],
-        "max_steer_delta": env_params["max_steer_delta"],
-        "brake_deadband": env_params["brake_deadband"],
-        "max_brake": env_params["max_brake"],
-        "max_throttle_delta": env_params["max_throttle_delta"],
-        "max_brake_delta": env_params["max_brake_delta"],
-        "max_steer_control_delta": env_params["max_steer_control_delta"],
-        "formal_max_steer": env_params["formal_max_steer"],
-        "formal_max_steer_control_delta": env_params["formal_max_steer_control_delta"],
-        "min_ego_speed": env_params["min_ego_speed"],
-        "anti_stall_speed": env_params["anti_stall_speed"],
-        "min_moving_throttle": env_params["min_moving_throttle"],
-        "anti_stall_throttle": env_params["anti_stall_throttle"],
-        "reset_start_speed": env_params["reset_start_speed"],
-        "physics_ticks_per_step": env_params["physics_ticks_per_step"],
-        "sensor_wait_timeout": env_params["sensor_wait_timeout"],
-        "carla_no_rendering_mode": env_params["carla_no_rendering_mode"],
-        "npc_spawn_exclusion_radius": env_params["npc_spawn_exclusion_radius"],
-        "route_guided_collection": env_params["route_guided_collection"],
-        "route_guided_lookahead": env_params["route_guided_lookahead"],
-        "route_guided_target_distance": env_params["route_guided_target_distance"],
-        "route_guided_replan_interval": env_params["route_guided_replan_interval"],
-        "route_guided_replan_distance": env_params["route_guided_replan_distance"],
-        "route_guided_max_steer": env_params["route_guided_max_steer"],
-        "route_guided_min_start_throttle": env_params[
-            "route_guided_min_start_throttle"
-        ],
-        "route_guided_reset_warmup_ticks": env_params[
-            "route_guided_reset_warmup_ticks"
-        ],
-        "route_guided_strict_control": env_params["route_guided_strict_control"],
-        "force_route_guided_pid_control": env_params["force_route_guided_pid_control"],
-        "collection_pid_noise": env_params["collection_pid_noise"],
-        "collection_steer_noise_std": env_params["collection_steer_noise_std"],
-        "collection_accel_noise_std": env_params["collection_accel_noise_std"],
-        "collection_noise_decay_steps": env_params["collection_noise_decay_steps"],
-        "draw_global_route_blue_line": env_params["draw_global_route_blue_line"],
-        "global_route_blue_line_life_time": env_params[
-            "global_route_blue_line_life_time"
-        ],
-        "global_route_blue_line_thickness": env_params[
-            "global_route_blue_line_thickness"
-        ],
-        "terminate_on_offroad": env_params["terminate_on_offroad"],
-        "terminate_on_route_deviation": env_params["terminate_on_route_deviation"],
-        "route_deviation_terminal_distance": env_params[
-            "route_deviation_terminal_distance"
-        ],
-        "formal_curriculum_enabled": env_params["formal_curriculum_enabled"],
-        "formal_curriculum_warmup_steps": env_params["formal_curriculum_warmup_steps"],
-        "offroad_terminal_grace_steps": env_params["offroad_terminal_grace_steps"],
-        "route_deviation_grace_steps": env_params["route_deviation_grace_steps"],
         "show_all_visualization_pages": env_params["show_all_visualization_pages"],
         "enable_display": env_params["enable_display"],
         "show_opencv_display": env_params["show_opencv_display"],
         "show_formal_reward_window": env_params["show_formal_reward_window"],
-        "carla_root": USER_CARLA_ROOT,
-        "auto_start_carla": USER_AUTO_START_CARLA,
-        "keep_carla_alive": False,
-        "carla_start_timeout": USER_CARLA_START_TIMEOUT,
-        "carla_quality_level": USER_CARLA_QUALITY_LEVEL,
         "carla_render_offscreen": not (
             env_params["show_carla_ue4_window"]
             or env_params["show_all_visualization_pages"]
         ),
-        "carla_sound": False,
-        "carla_res_x": USER_CARLA_RES_X,
-        "carla_res_y": USER_CARLA_RES_Y,
         "console_progress_only": USER_CONSOLE_PROGRESS_ONLY,
         "entrypoint_training_phase": phase,
         "training_phase": phase,
@@ -1525,6 +1544,7 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "max_steer_delta",
         "formal_max_steer",
         "formal_max_steer_control_delta",
+        "formal_speed_limit_control_enabled",
         "brake_deadband",
         "max_brake",
         "stuck_speed_threshold",
@@ -1550,6 +1570,7 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
     expected_actor_only = {
         "formal_pid_forbidden": True,
         "formal_rl_disable_anti_stall": True,
+        "formal_speed_limit_control_enabled": False,
         "steer_safety_clamp": False,
         "adaptive_control_enabled": False,
         "formal_curriculum_enabled": False,

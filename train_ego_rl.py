@@ -191,66 +191,6 @@ USER_RUNTIME_CONFIG = {
 FORMAL_RL_ENTRYPOINT_SCRIPT = "train_ego_rl.py"
 FORMAL_RL_TRAINING_PHASE = "formal_rl"
 
-LOCKED_FORMAL_CLI_OPTIONS = {
-    "--env-model-dir",
-    "--initial_collection_steps",
-    "--initial-collection-steps",
-    "--initial_learning_steps",
-    "--initial-learning-steps",
-    "--num-vehicles",
-    "--max-episode-steps",
-    "--port",
-    "--town",
-    "--npc-spawn-exclusion-radius",
-    "--desired-speed",
-    "--cost-desired-speed-mps",
-    "--control-smoothing-alpha",
-    "--max-accel-delta",
-    "--brake-deadband",
-    "--max-throttle-delta",
-    "--max-brake-delta",
-    "--reset-start-speed",
-    "--physics-ticks-per-step",
-    "--sensor-wait-timeout",
-    "--formal-max-steer",
-    "--formal-max-steer-control-delta",
-    "--max-steer-delta",
-    "--max-steer-control-delta",
-    "--min-ego-speed",
-    "--anti-stall-speed",
-    "--min-moving-throttle",
-    "--anti-stall-throttle",
-    "--max-brake",
-    "--show-all-visualization-pages",
-    "--no-show-all-visualization-pages",
-    "--enable-display",
-    "--no-enable-display",
-    "--show-opencv-display",
-    "--no-show-opencv-display",
-    "--carla-render-offscreen",
-    "--no-carla-render-offscreen",
-    "--show-formal-reward-window",
-    "--no-show-formal-reward-window",
-}
-LOCKED_FORMAL_CLI_PREFIXES = (
-    "--tm-",
-    "--no-tm-",
-    "--route-guided-",
-    "--no-route-guided-",
-    "--collection-",
-    "--no-collection-",
-    "--formal-",
-    "--no-formal-",
-    "--terminate-",
-    "--no-terminate-",
-    "--route-deviation-",
-    "--draw-global-route-",
-    "--no-draw-global-route-",
-    "--global-route-",
-    "--carla-no-rendering-mode",
-    "--no-carla-no-rendering-mode",
-)
-
 # envmodel 读取目录只读别名：真实路径在 envparameter.py 中统一配置。
 USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
 
@@ -274,19 +214,6 @@ def _is_help_requested(argv):
     # 帮助参数只展示 CLI 说明，不触发 envmodel 契约检查。
     cli_args = sys.argv[1:] if argv is None else list(argv)
     return any(arg in ("-h", "--help") for arg in cli_args)
-
-
-def _reject_cli_formal_locked_overrides(argv):
-    cli_args = sys.argv[1:] if argv is None else list(argv)
-    for arg in cli_args:
-        option = arg.split("=", 1)[0]
-        if option in LOCKED_FORMAL_CLI_OPTIONS or option.startswith(
-            LOCKED_FORMAL_CLI_PREFIXES
-        ):
-            raise RuntimeError(
-                "正式 RL 的 envmodel/交通流/速度/actor-only 控制参数只能在 "
-                f"envparameter.py 中统一配置，请删除命令行覆盖：{option}"
-            )
 
 
 def _prepare_locked_environment_model():
@@ -322,7 +249,7 @@ def _print_formal_rl_startup_banner(metadata):
 
 
 def main(argv=None):
-    _reject_cli_formal_locked_overrides(argv)
+    envcfg.reject_carla_environment_cli_overrides(argv, FORMAL_RL_ENTRYPOINT_SCRIPT)
     if not _is_help_requested(argv):
         metadata = _prepare_locked_environment_model()
         _print_formal_rl_startup_banner(metadata)
