@@ -15,6 +15,33 @@ PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
+# Ego 固定起点与终点：唯一用户配置入口，其他场景路线只允许从这里派生。
+# ------------------------------------------------------------------------------
+# 起点 spawn_points[247]，格式为 [x, y, z, pitch, roll, yaw]。
+# z 和 yaw 使用 CARLA Town03 spawn point 的真实变换，避免车辆贴地或朝向错误。
+USER_EGO_START_SPAWN_INDEX = 247
+USER_EGO_START = [
+    35.548183,
+    -7.843905,
+    0.275307,
+    0.0,
+    0.0,
+    -179.144165,
+]
+
+# 终点 spawn_points[213]，格式为 [x, y, z, pitch, roll, yaw]。
+# 终点 yaw 仅用于目标变换记录，路线规划仍以终点坐标作为全局目标。
+USER_EGO_DESTINATION_SPAWN_INDEX = 213
+USER_EGO_DESTINATION = [
+    -6.573557,
+    43.506363,
+    0.275307,
+    0.0,
+    0.0,
+    89.637466,
+]
+
+# ------------------------------------------------------------------------------
 # 内部窗口默认值：用户不要在这里改窗口按钮，窗口按钮分别在三个训练入口脚本顶部配置。
 # ------------------------------------------------------------------------------
 DEFAULT_SHOW_CARLA_UE4_WINDOW = False  # 内部默认：关闭 CARLA UE4 主界面。
@@ -227,47 +254,33 @@ USER_RESET_START_SPEED = 3.0
 # ------------------------------------------------------------------------------
 # 路线、场景与起终点参数
 # ------------------------------------------------------------------------------
-# 环岛路线：必须和下载目录的 roundabout 路径一致。
-USER_ROUNDABOUT_START = [
-    52.1,
-    -4.2,
-    0.6,
-    0.0,
-    0.0,
-    178.66,
-]
-USER_ROUNDABOUT_DESTINATION = [
-    4.46,
-    -61.46,
-    0.6,
-    0.0,
-    0.0,
-    0.0,
-]
+# 环岛路线：从顶部唯一 ego 起终点派生，禁止在这里重新写坐标。
+USER_ROUNDABOUT_START = list(USER_EGO_START)
+USER_ROUNDABOUT_DESTINATION = list(USER_EGO_DESTINATION)
 USER_ROUNDABOUT_ROUTE = {
-    # 起点坐标：下载目录 roundabout 起点。
+    # 起点坐标：固定为顶部 USER_EGO_START。
     "start": list(USER_ROUNDABOUT_START),
-    # 终点坐标：下载目录 roundabout 终点。
+    # 终点坐标：固定为顶部 USER_EGO_DESTINATION。
     "destination": list(USER_ROUNDABOUT_DESTINATION),
 }
 
-# 变道/汇入场景路线：保留下载目录里 train_safe 的原始场景常量。
-USER_MERGE_START = [-102.6, 22.6, 0.6, 0.0, 0.0, 135.0]
-USER_MERGE_DESTINATION = [-153.0, 102.0, 0.6, 0.0, 0.0, 90.0]
+# 变道/汇入场景路线：同样从顶部唯一 ego 起终点派生，避免场景切换覆盖 ego 路线。
+USER_MERGE_START = list(USER_EGO_START)
+USER_MERGE_DESTINATION = list(USER_EGO_DESTINATION)
 USER_MERGE_ROUTE = {
     "start": list(USER_MERGE_START),
     "destination": list(USER_MERGE_DESTINATION),
 }
 
-# 十字路口场景路线：保留下载目录里 train_safe 的原始场景常量。
-USER_INTERSECTION_START = [-35.0, -135.0, 0.6, 0.0, 0.0, 0.0]
-USER_INTERSECTION_DESTINATION = [10.7, -178.0, 0.6, 0.0, 0.0, -90.0]
+# 十字路口场景路线：同样从顶部唯一 ego 起终点派生，避免场景切换覆盖 ego 路线。
+USER_INTERSECTION_START = list(USER_EGO_START)
+USER_INTERSECTION_DESTINATION = list(USER_EGO_DESTINATION)
 USER_INTERSECTION_ROUTE = {
     "start": list(USER_INTERSECTION_START),
     "destination": list(USER_INTERSECTION_DESTINATION),
 }
 
-# 场景路线覆盖：train_safe / comparison 使用这三组下载目录基线路线。
+# 场景路线覆盖：所有场景都绑定顶部唯一 ego 起终点。
 USER_SCENARIO_OVERRIDES = {
     "roundabout": USER_ROUNDABOUT_ROUTE,
     "merge": USER_MERGE_ROUTE,
@@ -402,8 +415,8 @@ params = {
     "obs_range": 40,  # 观测范围，单位米。
     "d_behind": 8,  # ego 后方观测距离，单位米。
     "distances_from_start": 20,  # 起点前方参考距离，单位米。
-    "start": USER_ROUNDABOUT_START.copy(),  # 默认 roundabout 起点。
-    "destination": USER_ROUNDABOUT_DESTINATION.copy(),  # 默认 roundabout 终点。
+    "start": list(USER_EGO_START),  # 默认 ego 起点：固定为顶部唯一配置。
+    "destination": list(USER_EGO_DESTINATION),  # 默认 ego 终点：固定为顶部唯一配置。
     "enable_display": DEFAULT_ENABLE_DISPLAY,  # 默认显示开关。
 }
 
@@ -583,8 +596,8 @@ def _base_environment_params(runtime_config=None):
             "global_route_blue_line_life_time": (USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME),
             "global_route_blue_line_thickness": (USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS),
             "max_time_episode": USER_MAX_EPISODE_STEPS,
-            "start": USER_ROUNDABOUT_ROUTE["start"].copy(),
-            "destination": USER_ROUNDABOUT_ROUTE["destination"].copy(),
+            "start": list(USER_EGO_START),
+            "destination": list(USER_EGO_DESTINATION),
             "allow_legacy_env_model_contract": USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT,
             "enable_display": visualization_params["enable_display"],
             "show_opencv_display": visualization_params["show_opencv_display"],
