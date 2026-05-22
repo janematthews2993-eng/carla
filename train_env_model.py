@@ -8,18 +8,15 @@ import envparameter as envcfg
 from train_safe_common import cli
 
 # ==============================================================================
-# envmodel 采集和训练用户配置区：只配置采集/训练流程；环境参数只能在 envparameter.py 修改。
+# envmodel 采集和训练用户配置区：窗口按钮和训练流程在本文件配置；CARLA 环境参数在 envparameter.py 配置。
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
 # 顶部界面显示按钮
 # ------------------------------------------------------------------------------
-USER_SHOW_CARLA_UE4_WINDOW = (
-    envcfg.USER_SHOW_CARLA_UE4_WINDOW
-)  # 只读显示：是否打开 CARLA UE4 主界面，实际修改位置在 envparameter.py。
-USER_SHOW_PYGAME_WINDOW = (
-    envcfg.USER_SHOW_PYGAME_WINDOW
-)  # 只读显示：是否打开 pygame 传感器界面，实际修改位置在 envparameter.py。
+USER_SHOW_CARLA_UE4_WINDOW = False  # True：打开 CARLA UE4 主界面；False：使用离屏渲染。
+USER_SHOW_PYGAME_WINDOW = False  # True：打开 pygame 传感器界面；False：关闭该界面。
+USER_SHOW_OPENCV_PLAYBACK_WINDOW = False  # True：打开 OpenCV 训练图像回放窗口；False：关闭该窗口。
 
 # ------------------------------------------------------------------------------
 # 输出目录与运行身份
@@ -152,6 +149,10 @@ USER_RUNTIME_CONFIG = {
     "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
     "num_steps": ENV_MODEL_INTERNAL_PROGRESS_STEPS,
     "max_episode_steps": USER_MAX_EPISODE_STEPS,
+    "show_carla_ue4_window": USER_SHOW_CARLA_UE4_WINDOW,
+    "show_pygame_window": USER_SHOW_PYGAME_WINDOW,
+    "show_opencv_display": USER_SHOW_OPENCV_PLAYBACK_WINDOW,
+    "show_reward_cost_window": False,
     "eval_interval": USER_EVAL_INTERVAL,
     "record_interval": USER_RECORD_INTERVAL,
     "num_eval_episodes": USER_NUM_EVAL_EPISODES,
@@ -192,6 +193,16 @@ LOCKED_ENV_MODEL_CLI_OPTIONS = {
     "--npc-spawn-exclusion-radius",
     "--desired-speed",
     "--cost-desired-speed-mps",
+    "--show-all-visualization-pages",
+    "--no-show-all-visualization-pages",
+    "--enable-display",
+    "--no-enable-display",
+    "--show-opencv-display",
+    "--no-show-opencv-display",
+    "--carla-render-offscreen",
+    "--no-carla-render-offscreen",
+    "--show-formal-reward-window",
+    "--no-show-formal-reward-window",
 }
 LOCKED_ENV_MODEL_CLI_PREFIXES = ("--tm-", "--no-tm-")
 
@@ -202,7 +213,9 @@ USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
 USER_ALGORITHM_CONFIG = envcfg.make_algorithm_config("env_model", USER_RUNTIME_CONFIG)
 
 # 环境参数派生值：由 envparameter.py 环境契约和本入口运行配置生成。
-USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params("env_model")
+USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(
+    "env_model", USER_RUNTIME_CONFIG
+)
 
 # CLI 默认值派生值：保证 train_env_model.py 固定以 env_model 阶段启动。
 USER_CLI_DEFAULTS = envcfg.make_cli_defaults("env_model", USER_RUNTIME_CONFIG)

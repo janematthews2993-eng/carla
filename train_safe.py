@@ -27,18 +27,22 @@ from slac.env import make_carla
 from slac.trainer import Trainer, TrainerSettings
 
 # ==============================================================================
-# 用户训练配置区：CARLA 环境参数只允许在 envparameter.py 修改。
+# 用户训练配置区：窗口按钮和训练流程在本文件配置；CARLA 环境参数在 envparameter.py 配置。
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
 # 顶部界面显示按钮
 # ------------------------------------------------------------------------------
-USER_SHOW_CARLA_UE4_WINDOW = (
-    envcfg.USER_SHOW_CARLA_UE4_WINDOW
-)  # 只读显示：是否打开 CARLA UE4 主界面，实际修改位置在 envparameter.py。
-USER_SHOW_PYGAME_WINDOW = (
-    envcfg.USER_SHOW_PYGAME_WINDOW
-)  # 只读显示：是否打开 pygame 传感器界面，实际修改位置在 envparameter.py。
+USER_SHOW_CARLA_UE4_WINDOW = False  # True：打开 CARLA UE4 主界面；False：使用离屏渲染。
+USER_SHOW_PYGAME_WINDOW = False  # True：打开 pygame 传感器界面；False：关闭该界面。
+USER_SHOW_OPENCV_PLAYBACK_WINDOW = False  # True：打开 OpenCV 训练图像回放窗口；False：关闭该窗口。
+
+# 可视化总开关：只有三个窗口按钮都开启时才为 True，避免单个按钮误开其他窗口。
+USER_SHOW_ALL_VISUALIZATION_PAGES = (
+    USER_SHOW_CARLA_UE4_WINDOW
+    and USER_SHOW_PYGAME_WINDOW
+    and USER_SHOW_OPENCV_PLAYBACK_WINDOW
+)
 
 # ------------------------------------------------------------------------------
 # envmodel 采集与 latent 训练步数
@@ -96,9 +100,6 @@ USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"  # TensorBoard 图片导�
 # 自动派生环境默认值：只读使用，避免 train_safe.py 覆盖 envparameter.py。
 # ------------------------------------------------------------------------------
 USER_MAX_EPISODE_STEPS = envcfg.USER_MAX_EPISODE_STEPS  # 每回合高层步数上限。
-USER_SHOW_ALL_VISUALIZATION_PAGES = (
-    envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
-)  # 可视化窗口总开关。
 
 ROUNDABOUT_START = envcfg.USER_ROUNDABOUT_START
 ROUNDABOUT_DESTINATION = envcfg.USER_ROUNDABOUT_DESTINATION
@@ -158,16 +159,16 @@ def _configure_training_performance(args):
 
 
 def _apply_visualization_defaults(args):
-    args.show_all_visualization_pages = envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+    args.show_all_visualization_pages = USER_SHOW_ALL_VISUALIZATION_PAGES
     args.carla_no_rendering_mode = envcfg.USER_CARLA_NO_RENDERING_MODE
     args.enable_display = (
-        USER_SHOW_PYGAME_WINDOW or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+        USER_SHOW_PYGAME_WINDOW or USER_SHOW_ALL_VISUALIZATION_PAGES
     )
     args.show_opencv_display = (
-        envcfg.USER_SHOW_OPENCV_DISPLAY or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+        USER_SHOW_OPENCV_PLAYBACK_WINDOW or USER_SHOW_ALL_VISUALIZATION_PAGES
     )
     args.carla_render_offscreen = not (
-        USER_SHOW_CARLA_UE4_WINDOW or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+        USER_SHOW_CARLA_UE4_WINDOW or USER_SHOW_ALL_VISUALIZATION_PAGES
     )
 
 
@@ -187,6 +188,11 @@ def _make_env_params(args, scenario):
         {
             "start": SCENARIOS[scenario]["start"],
             "destination": SCENARIOS[scenario]["destination"],
+            "enable_display": bool(args.enable_display),
+            "show_opencv_display": bool(args.show_opencv_display),
+            "show_all_visualization_pages": bool(args.show_all_visualization_pages),
+            "show_carla_ue4_window": USER_SHOW_CARLA_UE4_WINDOW,
+            "show_pygame_window": USER_SHOW_PYGAME_WINDOW,
         }
     )
     env_params["env_mode"] = "evaluate" if args.play else "train"
@@ -414,7 +420,7 @@ def _make_training_context(args, env_params, config, scenario, log_dir):
                 "sensor_wait_timeout": float(env_params["sensor_wait_timeout"]),
                 "carla_no_rendering_mode": bool(env_params["carla_no_rendering_mode"]),
                 "enable_display": bool(env_params["enable_display"]),
-                "show_opencv_display": bool(envcfg.USER_SHOW_OPENCV_DISPLAY),
+                "show_opencv_display": bool(args.show_opencv_display),
             },
         }
     )
@@ -603,7 +609,7 @@ def _run_scenario(args, scenario, device):
             action_repeat=config["action_repeat"],
             train_steps_per_iter=config["train_steps_per_iter"],
             env_steps_per_train_step=config["env_steps_per_train_step"],
-            show_opencv_display=envcfg.USER_SHOW_OPENCV_DISPLAY,
+            show_opencv_display=bool(args.show_opencv_display),
             resume_training=resume_training and not args.play,
             checkpoint_interval=args.checkpoint_interval,
             checkpoint_keep=args.checkpoint_keep,
@@ -647,7 +653,7 @@ def main(args):
     _configure_training_performance(args)
     device = _require_gpu_device(args)
     render_offscreen = not (
-        USER_SHOW_CARLA_UE4_WINDOW or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+        USER_SHOW_CARLA_UE4_WINDOW or USER_SHOW_ALL_VISUALIZATION_PAGES
     )
 
     with managed_carla_server(
@@ -660,7 +666,7 @@ def main(args):
         town=params["town"],
         render_offscreen=render_offscreen,
         no_sound=not (
-            USER_SHOW_CARLA_UE4_WINDOW or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+            USER_SHOW_CARLA_UE4_WINDOW or USER_SHOW_ALL_VISUALIZATION_PAGES
         ),
         res_x=envcfg.USER_CARLA_RES_X,
         res_y=envcfg.USER_CARLA_RES_Y,

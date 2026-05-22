@@ -8,19 +8,16 @@ import envparameter as envcfg
 from train_safe_common import cli
 
 # ==============================================================================
-# 正式 RL 训练用户配置区：只配置训练流程；CARLA 环境参数只能在 envparameter.py 修改。
+# 正式 RL 训练用户配置区：窗口按钮和训练流程在本文件配置；CARLA 环境参数在 envparameter.py 配置。
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
 # 顶部界面显示按钮
 # ------------------------------------------------------------------------------
-USER_SHOW_CARLA_UE4_WINDOW = (
-    envcfg.USER_SHOW_CARLA_UE4_WINDOW
-)  # 只读显示：是否打开 CARLA UE4 主界面，实际修改位置在 envparameter.py。
-USER_SHOW_PYGAME_WINDOW = (
-    envcfg.USER_SHOW_PYGAME_WINDOW
-)  # 只读显示：是否打开 pygame 传感器界面，实际修改位置在 envparameter.py。
-USER_SHOW_FORMAL_REWARD_COST_IMAGE_WINDOW = True  # True：正式 RL 训练时打开每回合 reward/cost 实时曲线图像窗口。
+USER_SHOW_CARLA_UE4_WINDOW = False  # True：打开 CARLA UE4 主界面；False：使用离屏渲染。
+USER_SHOW_PYGAME_WINDOW = False  # True：打开 pygame 传感器界面；False：关闭该界面。
+USER_SHOW_OPENCV_PLAYBACK_WINDOW = False  # True：打开 OpenCV 训练图像回放窗口；False：关闭该窗口。
+USER_SHOW_FORMAL_REWARD_COST_IMAGE_WINDOW = True  # True：打开每回合 reward/cost 实时曲线图像窗口；False：关闭该窗口。
 
 # ------------------------------------------------------------------------------
 # 输出目录与运行身份
@@ -162,6 +159,9 @@ USER_RUNTIME_CONFIG = {
     "max_episode_steps": USER_MAX_EPISODE_STEPS,
     "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
     "freeze_latent_during_formal_rl": USER_FREEZE_LATENT_DURING_FORMAL_RL,
+    "show_carla_ue4_window": USER_SHOW_CARLA_UE4_WINDOW,
+    "show_pygame_window": USER_SHOW_PYGAME_WINDOW,
+    "show_opencv_display": USER_SHOW_OPENCV_PLAYBACK_WINDOW,
     "show_reward_cost_window": USER_SHOW_FORMAL_REWARD_COST_IMAGE_WINDOW,
     "eval_interval": USER_EVAL_INTERVAL,
     "record_interval": USER_RECORD_INTERVAL,
@@ -217,6 +217,14 @@ LOCKED_FORMAL_CLI_OPTIONS = {
     "--min-moving-throttle",
     "--anti-stall-throttle",
     "--max-brake",
+    "--show-all-visualization-pages",
+    "--no-show-all-visualization-pages",
+    "--enable-display",
+    "--no-enable-display",
+    "--show-opencv-display",
+    "--no-show-opencv-display",
+    "--carla-render-offscreen",
+    "--no-carla-render-offscreen",
     "--show-formal-reward-window",
     "--no-show-formal-reward-window",
 }
@@ -231,7 +239,9 @@ USER_ALGORITHM_CONFIG = envcfg.make_algorithm_config(
 )
 
 # 环境参数派生值：由 envparameter.py 环境契约和本入口运行配置生成。
-USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(FORMAL_RL_TRAINING_PHASE)
+USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(
+    FORMAL_RL_TRAINING_PHASE, USER_RUNTIME_CONFIG
+)
 
 # CLI 默认值派生值：保证 train_ego_rl.py 固定以 formal_rl 阶段启动。
 USER_CLI_DEFAULTS = envcfg.make_cli_defaults(

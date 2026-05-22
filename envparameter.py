@@ -2,7 +2,7 @@
 """统一管理 CARLA 环境参数。
 
 本文件是项目唯一的 CARLA 环境参数入口。
-训练步数、启动模式、保存节奏等训练配置可以留在入口脚本；其余环境值都应从这里读取。
+训练步数、启动模式、保存节奏和窗口显示按钮留在入口脚本；其余环境值都应从这里读取。
 """
 
 import json
@@ -11,26 +11,26 @@ import os
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # ==============================================================================
-# 用户环境参数配置区：CARLA 环境、车辆、速度、路线、终止和显示参数只允许在本文件修改。
+# 用户环境参数配置区：CARLA 环境、车辆、速度、路线和终止参数只允许在本文件修改。
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
-# 顶部界面显示按钮
+# 内部窗口默认值：用户不要在这里改窗口按钮，窗口按钮分别在三个训练入口脚本顶部配置。
 # ------------------------------------------------------------------------------
-USER_SHOW_CARLA_UE4_WINDOW = False  # True：打开 CARLA UE4 主界面；False：使用离屏渲染。
-USER_SHOW_PYGAME_WINDOW = False  # True：打开 pygame 传感器界面；False：关闭该界面。
-USER_SHOW_OPENCV_DISPLAY = False  # True：打开 OpenCV 回放图像窗口；False：关闭该窗口。
-USER_SHOW_FORMAL_REWARD_WINDOW = False  # True：默认打开正式 RL 每回合 reward/cost 曲线窗口。
+DEFAULT_SHOW_CARLA_UE4_WINDOW = False  # 内部默认：关闭 CARLA UE4 主界面。
+DEFAULT_SHOW_PYGAME_WINDOW = False  # 内部默认：关闭 pygame 传感器界面。
+DEFAULT_SHOW_OPENCV_DISPLAY = False  # 内部默认：关闭 OpenCV 回放窗口。
+DEFAULT_SHOW_FORMAL_REWARD_WINDOW = False  # 内部默认：关闭正式 RL reward/cost 曲线窗口。
 
-# 兼容旧总开关：由上面三个界面按钮自动派生，避免总开关覆盖单独按钮。
-USER_SHOW_ALL_VISUALIZATION_PAGES = (
-    USER_SHOW_CARLA_UE4_WINDOW
-    or USER_SHOW_PYGAME_WINDOW
-    or USER_SHOW_OPENCV_DISPLAY
+# 内部总开关：只作为入口脚本未传入窗口配置时的兜底值，表示全部窗口同时开启。
+DEFAULT_SHOW_ALL_VISUALIZATION_PAGES = (
+    DEFAULT_SHOW_CARLA_UE4_WINDOW
+    and DEFAULT_SHOW_PYGAME_WINDOW
+    and DEFAULT_SHOW_OPENCV_DISPLAY
 )
 
-# pygame 显示内部兼容名：CARLA 环境实际读取 enable_display，不单独手动修改。
-USER_ENABLE_DISPLAY = USER_SHOW_PYGAME_WINDOW
+# pygame 显示内部兼容名：CARLA 环境实际读取 enable_display。
+DEFAULT_ENABLE_DISPLAY = DEFAULT_SHOW_PYGAME_WINDOW
 
 # ------------------------------------------------------------------------------
 # CARLA 服务参数
@@ -404,7 +404,7 @@ params = {
     "distances_from_start": 20,  # 起点前方参考距离，单位米。
     "start": USER_ROUNDABOUT_START.copy(),  # 默认 roundabout 起点。
     "destination": USER_ROUNDABOUT_DESTINATION.copy(),  # 默认 roundabout 终点。
-    "enable_display": USER_ENABLE_DISPLAY,  # 默认显示开关。
+    "enable_display": DEFAULT_ENABLE_DISPLAY,  # 默认显示开关。
 }
 
 
@@ -432,6 +432,40 @@ def _runtime_value(runtime_config, key):
     return runtime_config[key]
 
 
+def _runtime_bool(runtime_config, key, default):
+    """从入口脚本运行配置读取布尔值；未传入时使用内部默认值。"""
+    if runtime_config is None or key not in runtime_config:
+        return bool(default)
+    return bool(runtime_config[key])
+
+
+def _visualization_params(runtime_config=None):
+    """组装入口脚本传入的窗口显示配置，避免 envparameter.py 覆盖入口按钮。"""
+    show_carla_ue4_window = _runtime_bool(
+        runtime_config, "show_carla_ue4_window", DEFAULT_SHOW_CARLA_UE4_WINDOW
+    )
+    show_pygame_window = _runtime_bool(
+        runtime_config, "show_pygame_window", DEFAULT_SHOW_PYGAME_WINDOW
+    )
+    show_opencv_display = _runtime_bool(
+        runtime_config, "show_opencv_display", DEFAULT_SHOW_OPENCV_DISPLAY
+    )
+    show_formal_reward_window = _runtime_bool(
+        runtime_config, "show_reward_cost_window", DEFAULT_SHOW_FORMAL_REWARD_WINDOW
+    )
+    show_all_visualization_pages = (
+        show_carla_ue4_window and show_pygame_window and show_opencv_display
+    )
+    return {
+        "show_carla_ue4_window": show_carla_ue4_window,
+        "show_pygame_window": show_pygame_window,
+        "show_opencv_display": show_opencv_display,
+        "show_formal_reward_window": show_formal_reward_window,
+        "show_all_visualization_pages": show_all_visualization_pages,
+        "enable_display": show_pygame_window or show_all_visualization_pages,
+    }
+
+
 def _set_ego_collection_speed_params(environment_params, speed_mps):
     """只设置采集阶段 Ego 控制速度，不覆盖 cost、终止阈值或正式 RL 契约速度。"""
     speed_mps = float(speed_mps)
@@ -442,6 +476,7 @@ def _set_ego_collection_speed_params(environment_params, speed_mps):
 
 def _base_environment_params(runtime_config=None):
     environment_params = get_base_environment_params()
+    visualization_params = _visualization_params(runtime_config)
     environment_params.update(
         {
             "number_of_vehicles": USER_NPC_VEHICLES,
@@ -551,13 +586,17 @@ def _base_environment_params(runtime_config=None):
             "start": USER_ROUNDABOUT_ROUTE["start"].copy(),
             "destination": USER_ROUNDABOUT_ROUTE["destination"].copy(),
             "allow_legacy_env_model_contract": USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT,
-            "enable_display": USER_ENABLE_DISPLAY,
-            "show_opencv_display": USER_SHOW_OPENCV_DISPLAY,
-            "show_all_visualization_pages": USER_SHOW_ALL_VISUALIZATION_PAGES,
-            "show_formal_reward_window": USER_SHOW_FORMAL_REWARD_WINDOW,
+            "enable_display": visualization_params["enable_display"],
+            "show_opencv_display": visualization_params["show_opencv_display"],
+            "show_all_visualization_pages": visualization_params[
+                "show_all_visualization_pages"
+            ],
+            "show_formal_reward_window": visualization_params[
+                "show_formal_reward_window"
+            ],
             "auto_start_carla": USER_AUTO_START_CARLA,
-            "show_carla_ue4_window": USER_SHOW_CARLA_UE4_WINDOW,
-            "show_pygame_window": USER_SHOW_PYGAME_WINDOW,
+            "show_carla_ue4_window": visualization_params["show_carla_ue4_window"],
+            "show_pygame_window": visualization_params["show_pygame_window"],
             "carla_no_rendering_mode": USER_CARLA_NO_RENDERING_MODE,
             "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
             "sensor_wait_timeout": USER_SENSOR_WAIT_TIMEOUT,
@@ -736,17 +775,18 @@ def _common_cli_defaults(phase, env_params, runtime_config):
         "formal_curriculum_warmup_steps": env_params["formal_curriculum_warmup_steps"],
         "offroad_terminal_grace_steps": env_params["offroad_terminal_grace_steps"],
         "route_deviation_grace_steps": env_params["route_deviation_grace_steps"],
-        "show_all_visualization_pages": USER_SHOW_ALL_VISUALIZATION_PAGES,
+        "show_all_visualization_pages": env_params["show_all_visualization_pages"],
         "enable_display": env_params["enable_display"],
-        "show_opencv_display": USER_SHOW_OPENCV_DISPLAY,
-        "show_formal_reward_window": USER_SHOW_FORMAL_REWARD_WINDOW,
+        "show_opencv_display": env_params["show_opencv_display"],
+        "show_formal_reward_window": env_params["show_formal_reward_window"],
         "carla_root": USER_CARLA_ROOT,
         "auto_start_carla": USER_AUTO_START_CARLA,
         "keep_carla_alive": False,
         "carla_start_timeout": USER_CARLA_START_TIMEOUT,
         "carla_quality_level": USER_CARLA_QUALITY_LEVEL,
         "carla_render_offscreen": not (
-            USER_SHOW_CARLA_UE4_WINDOW or USER_SHOW_ALL_VISUALIZATION_PAGES
+            env_params["show_carla_ue4_window"]
+            or env_params["show_all_visualization_pages"]
         ),
         "carla_sound": False,
         "carla_res_x": USER_CARLA_RES_X,

@@ -77,10 +77,8 @@ USER_EXPORT_TENSORBOARD_IMAGES = True
 USER_TENSORBOARD_IMAGE_FORMAT = "png"
 USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
 
-# 是否显示整个训练过程中的可视化页面，默认关闭以提高训练速度。
-# False：CARLA 离屏渲染，不显示 pygame 传感器窗口，不显示 OpenCV 回放窗口。
-# True：训练仍保持 CARLA 离屏以避免 UE4 窗口崩溃，显示 pygame 传感器窗口和 OpenCV 回放窗口。
-USER_SHOW_ALL_VISUALIZATION_PAGES = envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+# 共享入口内部默认值：真实窗口按钮由 train_ego_rl.py / train_env_model.py 顶部传入。
+DEFAULT_SHOW_ALL_VISUALIZATION_PAGES = False
 USER_CARLA_NO_RENDERING_MODE = envcfg.USER_CARLA_NO_RENDERING_MODE
 USER_PHYSICS_TICKS_PER_STEP = envcfg.USER_PHYSICS_TICKS_PER_STEP
 USER_SENSOR_WAIT_TIMEOUT = envcfg.USER_SENSOR_WAIT_TIMEOUT
@@ -178,16 +176,22 @@ def _configure_training_performance(args):
 
 
 def _apply_visualization_defaults(args):
-    args.show_all_visualization_pages = envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+    show_all_visualization_pages = bool(
+        getattr(args, "show_all_visualization_pages", False)
+    )
+    carla_render_offscreen = getattr(args, "carla_render_offscreen", None)
+    args.show_all_visualization_pages = show_all_visualization_pages
     args.carla_no_rendering_mode = envcfg.USER_CARLA_NO_RENDERING_MODE
     args.enable_display = (
-        envcfg.USER_SHOW_PYGAME_WINDOW or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+        bool(getattr(args, "enable_display", False)) or show_all_visualization_pages
     )
     args.show_opencv_display = (
-        envcfg.USER_SHOW_OPENCV_DISPLAY or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+        bool(getattr(args, "show_opencv_display", False)) or show_all_visualization_pages
     )
-    args.carla_render_offscreen = not (
-        envcfg.USER_SHOW_CARLA_UE4_WINDOW or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
+    args.carla_render_offscreen = (
+        not show_all_visualization_pages
+        if carla_render_offscreen is None
+        else bool(carla_render_offscreen)
     )
 
 
@@ -208,6 +212,14 @@ def _make_env_params(args, scenario):
         {
             "start": list(scenario_config["start"]),
             "destination": list(scenario_config["destination"]),
+            "enable_display": bool(args.enable_display),
+            "show_opencv_display": bool(args.show_opencv_display),
+            "show_all_visualization_pages": bool(args.show_all_visualization_pages),
+            "show_carla_ue4_window": not bool(args.carla_render_offscreen),
+            "show_pygame_window": bool(args.enable_display),
+            "show_formal_reward_window": bool(
+                getattr(args, "show_formal_reward_window", False)
+            ),
         }
     )
     env_params["env_mode"] = "evaluate" if args.play else "train"
@@ -762,9 +774,7 @@ def main(args):
     scenarios = _scenario_names(args)
     _configure_training_performance(args)
     device = _require_gpu_device(args)
-    render_offscreen = not (
-        envcfg.USER_SHOW_CARLA_UE4_WINDOW or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
-    )
+    render_offscreen = bool(args.carla_render_offscreen)
     carla_quality_level = envcfg.USER_CARLA_QUALITY_LEVEL
 
     with managed_carla_server(
@@ -776,10 +786,7 @@ def main(args):
         quality_level=carla_quality_level,
         town=params["town"],
         render_offscreen=render_offscreen,
-        no_sound=not (
-            envcfg.USER_SHOW_CARLA_UE4_WINDOW
-            or envcfg.USER_SHOW_ALL_VISUALIZATION_PAGES
-        ),
+        no_sound=not bool(getattr(args, "carla_sound", False)),
         res_x=envcfg.USER_CARLA_RES_X,
         res_y=envcfg.USER_CARLA_RES_Y,
     ):
@@ -1271,7 +1278,7 @@ def build_parser(default_overrides=None):
     parser.add_argument(
         "--show-all-visualization-pages",
         action=argparse.BooleanOptionalAction,
-        default=USER_SHOW_ALL_VISUALIZATION_PAGES,
+        default=DEFAULT_SHOW_ALL_VISUALIZATION_PAGES,
         help="Show CARLA UE4, pygame sensor, and OpenCV playback windows",
     )
     parser.add_argument(
@@ -1289,7 +1296,7 @@ def build_parser(default_overrides=None):
     parser.add_argument(
         "--show-formal-reward-window",
         action=argparse.BooleanOptionalAction,
-        default=envcfg.USER_SHOW_FORMAL_REWARD_WINDOW,
+        default=False,
         help="Show the formal RL per-episode reward/cost curve window",
     )
     parser.add_argument(
