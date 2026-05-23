@@ -11,6 +11,8 @@ if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
 import envparameter as envcfg
+from gym_carla.envs import carla_env as carla_env_module
+from gym_carla.envs.carla_env import CarlaEnv
 from slac.algo import LatentPolicySafetyCriticSlac
 from slac.trainer import Trainer
 from envparameter import make_collection_curriculum_plan
@@ -26,25 +28,26 @@ class _CollectionEnv:
     action_space = _ActionSpace()
     collection_mode = True
     route_guided_collection = True
-    collection_route_mix_start = 0.00
+    collection_route_mix_start = 0.12
     collection_route_mix_end = 1.00
-    collection_pure_random_fraction = 0.12
+    collection_pure_random_fraction = 0.00
     collection_explore_end_fraction = 0.45
-    collection_action_noise_start = 0.34
-    collection_action_noise_end = 0.03
-    collection_random_burst_prob_start = 0.12
+    collection_action_noise_start = 0.18
+    collection_action_noise_end = 0.02
+    collection_random_burst_prob_start = 0.03
     collection_random_burst_prob_end = 0.0
     collection_strict_route_enabled = True
     collection_strict_route_start_fraction = 0.85
     collection_min_normalized_accel = 0.16
     collection_low_speed_min_normalized_accel = 0.25
     collection_random_steer_limit = 0.65
-    collection_safe_random_deviation_m = 2.00
-    collection_safe_random_yaw_rad = 0.75
+    collection_safe_random_deviation_m = 1.20
+    collection_safe_random_yaw_rad = 0.45
     collection_safe_random_min_speed_mps = 1.00
-    collection_safe_random_steer_limit = 0.85
-    collection_safe_action_noise_start = 0.38
-    collection_safe_random_burst_prob_start = 0.16
+    collection_safe_random_max_speed_mps = 20.0 / 3.6 * 1.05
+    collection_safe_random_steer_limit = 0.70
+    collection_safe_action_noise_start = 0.22
+    collection_safe_random_burst_prob_start = 0.04
     collection_recovery_active = False
     collection_low_speed_no_progress_active = False
 
@@ -143,17 +146,20 @@ def test_collection_environment_config_lives_in_envparameter():
         0.00
     )
     assert envcfg.USER_COLLECTION_ROUTE_COVERAGE_MIN_EXTRA_STEPS == 0
-    assert envcfg.USER_COLLECTION_PURE_RANDOM_FRACTION == pytest.approx(0.12)
-    assert envcfg.USER_COLLECTION_ROUTE_MIX_START == pytest.approx(0.00)
-    assert envcfg.USER_COLLECTION_ACTION_NOISE_START == pytest.approx(0.34)
-    assert envcfg.USER_COLLECTION_ACTION_NOISE_END == pytest.approx(0.03)
-    assert envcfg.USER_COLLECTION_RANDOM_BURST_PROB_START == pytest.approx(0.12)
-    assert envcfg.USER_COLLECTION_SAFE_RANDOM_DEVIATION_M == pytest.approx(2.00)
-    assert envcfg.USER_COLLECTION_SAFE_RANDOM_YAW_RAD == pytest.approx(0.75)
+    assert envcfg.USER_COLLECTION_PURE_RANDOM_FRACTION == pytest.approx(0.00)
+    assert envcfg.USER_COLLECTION_ROUTE_MIX_START == pytest.approx(0.12)
+    assert envcfg.USER_COLLECTION_ACTION_NOISE_START == pytest.approx(0.18)
+    assert envcfg.USER_COLLECTION_ACTION_NOISE_END == pytest.approx(0.02)
+    assert envcfg.USER_COLLECTION_RANDOM_BURST_PROB_START == pytest.approx(0.03)
+    assert envcfg.USER_COLLECTION_SAFE_RANDOM_DEVIATION_M == pytest.approx(1.20)
+    assert envcfg.USER_COLLECTION_SAFE_RANDOM_YAW_RAD == pytest.approx(0.45)
     assert envcfg.USER_COLLECTION_SAFE_RANDOM_MIN_SPEED_MPS == pytest.approx(1.00)
-    assert envcfg.USER_COLLECTION_SAFE_RANDOM_STEER_LIMIT == pytest.approx(0.85)
-    assert envcfg.USER_COLLECTION_SAFE_ACTION_NOISE_START == pytest.approx(0.38)
-    assert envcfg.USER_COLLECTION_SAFE_RANDOM_BURST_PROB_START == pytest.approx(0.16)
+    assert envcfg.USER_COLLECTION_SAFE_RANDOM_MAX_SPEED_MPS == pytest.approx(
+        envcfg.USER_FORMAL_RL_EGO_TARGET_SPEED_MPS * 1.05
+    )
+    assert envcfg.USER_COLLECTION_SAFE_RANDOM_STEER_LIMIT == pytest.approx(0.70)
+    assert envcfg.USER_COLLECTION_SAFE_ACTION_NOISE_START == pytest.approx(0.22)
+    assert envcfg.USER_COLLECTION_SAFE_RANDOM_BURST_PROB_START == pytest.approx(0.04)
     assert envcfg.USER_COLLECTION_ACCEL_NOISE_UNIFORM == pytest.approx(0.16)
     assert envcfg.USER_COLLECTION_STEER_NOISE_UNIFORM == pytest.approx(0.12)
     assert envcfg.USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M == pytest.approx(2.20)
@@ -169,8 +175,8 @@ def test_collection_environment_config_lives_in_envparameter():
     assert envcfg.USER_COLLECTION_RANDOM_STEER_LIMIT == pytest.approx(0.65)
     assert envcfg.USER_COLLECTION_ACTION_BRAKE_CAP == pytest.approx(0.03)
     assert envcfg.USER_COLLECTION_PID_NOISE_BRAKE_CAP == pytest.approx(0.03)
-    assert envcfg.USER_COLLECTION_SOLID_OR_OFFROAD_TERMINAL_GRACE_STEPS == 8
-    assert envcfg.USER_COLLECTION_OFFROAD_TERMINAL_GRACE_STEPS == 8
+    assert envcfg.USER_COLLECTION_SPEED_GUARD_MULTIPLIER == pytest.approx(1.15)
+    assert envcfg.USER_COLLECTION_SPEED_GUARD_BRAKE == pytest.approx(0.12)
 
 
 def test_train_env_model_environment_params_apply_smooth_collection_overrides():
@@ -227,17 +233,20 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
         0.00
     )
     assert params["collection_route_coverage_min_extra_steps"] == 0
-    assert params["collection_route_mix_start"] == pytest.approx(0.00)
-    assert params["collection_pure_random_fraction"] == pytest.approx(0.12)
-    assert params["collection_action_noise_start"] == pytest.approx(0.34)
-    assert params["collection_action_noise_end"] == pytest.approx(0.03)
-    assert params["collection_random_burst_prob_start"] == pytest.approx(0.12)
-    assert params["collection_safe_random_deviation_m"] == pytest.approx(2.00)
-    assert params["collection_safe_random_yaw_rad"] == pytest.approx(0.75)
+    assert params["collection_route_mix_start"] == pytest.approx(0.12)
+    assert params["collection_pure_random_fraction"] == pytest.approx(0.00)
+    assert params["collection_action_noise_start"] == pytest.approx(0.18)
+    assert params["collection_action_noise_end"] == pytest.approx(0.02)
+    assert params["collection_random_burst_prob_start"] == pytest.approx(0.03)
+    assert params["collection_safe_random_deviation_m"] == pytest.approx(1.20)
+    assert params["collection_safe_random_yaw_rad"] == pytest.approx(0.45)
     assert params["collection_safe_random_min_speed_mps"] == pytest.approx(1.00)
-    assert params["collection_safe_random_steer_limit"] == pytest.approx(0.85)
-    assert params["collection_safe_action_noise_start"] == pytest.approx(0.38)
-    assert params["collection_safe_random_burst_prob_start"] == pytest.approx(0.16)
+    assert params["collection_safe_random_max_speed_mps"] == pytest.approx(
+        envcfg.USER_FORMAL_RL_EGO_TARGET_SPEED_MPS * 1.05
+    )
+    assert params["collection_safe_random_steer_limit"] == pytest.approx(0.70)
+    assert params["collection_safe_action_noise_start"] == pytest.approx(0.22)
+    assert params["collection_safe_random_burst_prob_start"] == pytest.approx(0.04)
     assert params["collection_accel_noise_uniform"] == pytest.approx(0.16)
     assert params["collection_steer_noise_uniform"] == pytest.approx(0.12)
     assert params["collection_recovery_route_deviation_m"] == pytest.approx(2.20)
@@ -254,8 +263,8 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     assert params["collection_random_steer_limit"] == pytest.approx(0.65)
     assert params["collection_action_brake_cap"] == pytest.approx(0.03)
     assert params["collection_pid_noise_brake_cap"] == pytest.approx(0.03)
-    assert params["collection_solid_or_offroad_terminal_grace_steps"] == 8
-    assert params["collection_offroad_terminal_grace_steps"] == 8
+    assert params["collection_speed_guard_multiplier"] == pytest.approx(1.15)
+    assert params["collection_speed_guard_brake"] == pytest.approx(0.12)
     assert params["show_pygame_window"] is True
 
 
@@ -375,7 +384,7 @@ def test_collection_curriculum_weights_grow_and_actions_stay_bounded():
     late = algo._sample_collection_action(env)
     late_weight = algo.last_collection_curriculum_info["collection_route_weight"]
 
-    assert early_weight == pytest.approx(0.00)
+    assert early_weight == pytest.approx(env.collection_route_mix_start)
     assert late_weight == pytest.approx(1.00)
     assert late_weight > early_weight
     assert float(early[0]) >= env.collection_min_normalized_accel - 1e-6
@@ -399,9 +408,11 @@ def test_collection_curriculum_piecewise_explore_mixed_strict():
 
     env.collection_progress_fraction = 0.0
     algo._sample_collection_action(env)
-    assert algo.last_collection_curriculum_info["collection_phase"] == "pure_random"
-    assert algo.last_collection_curriculum_info["collection_pure_random_active"] is True
-    assert algo.last_collection_curriculum_info["collection_route_weight"] == pytest.approx(0.00)
+    assert algo.last_collection_curriculum_info["collection_phase"] == "explore"
+    assert algo.last_collection_curriculum_info["collection_pure_random_active"] is False
+    assert algo.last_collection_curriculum_info["collection_route_weight"] == pytest.approx(
+        env.collection_route_mix_start
+    )
     assert algo.last_collection_curriculum_info["collection_action_noise_scale"] == pytest.approx(0.20)
 
     env.collection_progress_fraction = 0.20
@@ -413,7 +424,7 @@ def test_collection_curriculum_piecewise_explore_mixed_strict():
     env.collection_progress_fraction = 0.45
     algo._sample_collection_action(env)
     assert algo.last_collection_curriculum_info["collection_phase"] == "mixed"
-    assert algo.last_collection_curriculum_info["collection_route_weight"] == pytest.approx(0.20)
+    assert algo.last_collection_curriculum_info["collection_route_weight"] == pytest.approx(0.296)
 
     env.collection_progress_fraction = 1.0
     action = algo._sample_collection_action(env)
@@ -455,11 +466,11 @@ def test_collection_safe_window_allows_local_strong_steer():
 
     assert algo.last_collection_curriculum_info[
         "collection_effective_random_steer_limit"
-    ] == pytest.approx(0.85)
+    ] == pytest.approx(0.70)
     assert algo.last_collection_curriculum_info[
         "collection_random_action_steer"
-    ] == pytest.approx(0.85)
-    assert action[1] == pytest.approx(0.85)
+    ] == pytest.approx(0.70)
+    assert action[1] == pytest.approx(0.70)
 
 
 def test_collection_outside_safe_window_uses_safe_fallback_steer():
@@ -508,6 +519,45 @@ def test_collection_low_speed_raises_random_accel_floor():
         "collection_low_speed_min_accel_active"
     ] is True
     assert action[0] == pytest.approx(0.25)
+
+
+def test_collection_speed_guard_blocks_high_speed_throttle(monkeypatch):
+    env = object.__new__(CarlaEnv)
+    env.collection_mode = True
+    env.action_space = _ActionSpace()
+    env.applied_action = np.zeros(2, dtype=np.float32)
+    env.applied_control = np.zeros(3, dtype=np.float32)
+    env.target_speed_mps = 20.0 / 3.6
+    env.pid_target_speed_mps = 20.0 / 3.6
+    env.collection_speed_guard_multiplier = 1.15
+    env.collection_speed_guard_brake = 0.12
+    env.collection_action_brake_cap = 0.03
+    env.max_brake = 0.30
+    env.brake_deadband = 0.0
+    env.max_throttle_delta = 1.0
+    env.max_brake_delta = 1.0
+    env.max_steer_control_delta = 1.0
+    env.control_smoothing_alpha = 0.0
+    env.front_vehicle = False
+    env.collection_recovery_active = True
+    env.collection_recovery_min_speed_mps = 1.20
+    env.min_ego_speed = 0.85
+    env.anti_stall_speed = 0.45
+    env.low_speed_steps = 0
+    env.formal_rl_disable_anti_stall = True
+    env.collection_suppress_random_brake_when_slow = True
+    env.collection_min_throttle_when_slow = 0.58
+    env.min_moving_throttle = 0.30
+    env.anti_stall_throttle = 0.42
+    env.ego = object()
+    env._adaptive_control_context = lambda speed: {"front_vehicle_blocked": False}
+
+    monkeypatch.setattr(carla_env_module, "get_speed", lambda ego: 7.0)
+
+    control = env._action_to_control(np.array([1.0, 0.0], dtype=np.float32))
+
+    assert control.throttle == pytest.approx(0.0)
+    assert control.brake >= 0.12 - 1e-6
 
 
 def test_collection_recovery_overrides_pure_random():

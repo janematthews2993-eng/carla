@@ -198,7 +198,7 @@ USER_DOWNLOAD_NPC_TM_DISTANCE_M = 2.0
 # ------------------------------------------------------------------------------
 # 交通流参数：按下载目录基线对齐。
 # NPC 目标车辆数：不包含 ego 车，影响环境交通密度。
-USER_NPC_VEHICLES = 50
+USER_NPC_VEHICLES = 55
 
 # NPC 最少成功生成数：目标 50 NPC 时至少生成 10 辆，避免静默采集空交通。
 USER_MINIMUM_SPAWNED_NPC_VEHICLES = min(10, USER_NPC_VEHICLES)
@@ -457,12 +457,6 @@ USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 0
 # 离路终止宽限步数：0 表示离路立即按终止处理。
 USER_OFFROAD_TERMINAL_GRACE_STEPS = 0
 
-# envmodel 采集阶段压实线/离路宽限步数：过滤单帧传感器抖动，正式 RL 不使用。
-USER_COLLECTION_SOLID_OR_OFFROAD_TERMINAL_GRACE_STEPS = 8
-
-# envmodel 采集阶段离路宽限步数：过滤单帧离路误触发，正式 RL 不使用。
-USER_COLLECTION_OFFROAD_TERMINAL_GRACE_STEPS = 8
-
 # 是否启用离路终止：True 表示车辆离开道路即终止。
 USER_TERMINATE_ON_OFFROAD = True
 
@@ -551,35 +545,38 @@ USER_COLLECTION_ROUTE_GUARD_DISTANCE_M = 3.5
 # 采集阶段航向误差安全护栏，单位弧度，超过后暂时减小探索噪声。
 USER_COLLECTION_ROUTE_GUARD_YAW_RAD = 0.85
 
-# 采集课程：早期强随机，随后路线权重逐步升高，末期 strict route PID。
-USER_COLLECTION_ROUTE_MIX_START = 0.00
+# 采集课程：全程保留路线主导权重，避免早期纯随机把 ego 带离道路。
+USER_COLLECTION_ROUTE_MIX_START = 0.12
 USER_COLLECTION_ROUTE_MIX_END = 1.00
 USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS = 40000
 
 # 采集三阶段比例：早期强随机、中期混合、末期 strict route PID。
 # 真实步数由 train_env_model.py 的 USER_INITIAL_COLLECTION_STEPS 自动计算。
-USER_COLLECTION_EXPLORE_FRACTION = 0.25
-USER_COLLECTION_MIXED_FRACTION = 0.25
-USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.50
+USER_COLLECTION_EXPLORE_FRACTION = 0.3
+USER_COLLECTION_MIXED_FRACTION = 0.3
+USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.4
 
-# 采集纯随机起步比例：前 12% 不混入全局路线 PID，除非触发恢复或 strict。
-USER_COLLECTION_PURE_RANDOM_FRACTION = 0.12
+# 采集纯随机起步比例：0 表示采集从第一步就混入全局路线 PID。
+USER_COLLECTION_PURE_RANDOM_FRACTION = 0.00
 
 # 采集动作噪声：前期大探索，后期收敛到小扰动。
-USER_COLLECTION_ACTION_NOISE_START = 0.34
-USER_COLLECTION_ACTION_NOISE_END = 0.03
+USER_COLLECTION_ACTION_NOISE_START = 0.18
+USER_COLLECTION_ACTION_NOISE_END = 0.02
 
 # 采集随机 burst：前期提高动作随机性，后期衰减为 0。
-USER_COLLECTION_RANDOM_BURST_PROB_START = 0.12
+USER_COLLECTION_RANDOM_BURST_PROB_START = 0.03
 USER_COLLECTION_RANDOM_BURST_PROB_END = 0.00
 
 # 路线安全窗：只在偏离、偏航、低速都安全时放大局部随机探索。
-USER_COLLECTION_SAFE_RANDOM_DEVIATION_M = 2.00
-USER_COLLECTION_SAFE_RANDOM_YAW_RAD = 0.75
+USER_COLLECTION_SAFE_RANDOM_DEVIATION_M = 1.20
+USER_COLLECTION_SAFE_RANDOM_YAW_RAD = 0.45
 USER_COLLECTION_SAFE_RANDOM_MIN_SPEED_MPS = 1.00
-USER_COLLECTION_SAFE_RANDOM_STEER_LIMIT = 0.85
-USER_COLLECTION_SAFE_ACTION_NOISE_START = 0.38
-USER_COLLECTION_SAFE_RANDOM_BURST_PROB_START = 0.16
+USER_COLLECTION_SAFE_RANDOM_MAX_SPEED_MPS = (
+    USER_FORMAL_RL_EGO_TARGET_SPEED_MPS * 1.05
+)
+USER_COLLECTION_SAFE_RANDOM_STEER_LIMIT = 0.70
+USER_COLLECTION_SAFE_ACTION_NOISE_START = 0.22
+USER_COLLECTION_SAFE_RANDOM_BURST_PROB_START = 0.04
 
 # 采集末期是否强制执行 route-guided PID：True 表示末期忽略随机动作，保证完整路线采集。
 USER_COLLECTION_STRICT_ROUTE_ENABLED = True
@@ -642,6 +639,10 @@ USER_COLLECTION_ACTION_BRAKE_CAP = 0.03
 
 # 采集 PID 噪声额外刹车上限：保留原 PID 障碍刹车，不允许噪声制造强刹。
 USER_COLLECTION_PID_NOISE_BRAKE_CAP = 0.03
+
+# 采集速度保护：超过目标速度后停止补油并允许轻刹，防止高速偏离/压线。
+USER_COLLECTION_SPEED_GUARD_MULTIPLIER = 1.15
+USER_COLLECTION_SPEED_GUARD_BRAKE = 0.12
 
 # ------------------------------------------------------------------------------
 # 调试路线显示参数
@@ -1020,6 +1021,7 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "collection_safe_random_deviation_m",
     "collection_safe_random_yaw_rad",
     "collection_safe_random_min_speed_mps",
+    "collection_safe_random_max_speed_mps",
     "collection_safe_random_steer_limit",
     "collection_safe_action_noise_start",
     "collection_safe_random_burst_prob_start",
@@ -1039,8 +1041,8 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "collection_random_steer_limit",
     "collection_action_brake_cap",
     "collection_pid_noise_brake_cap",
-    "collection_solid_or_offroad_terminal_grace_steps",
-    "collection_offroad_terminal_grace_steps",
+    "collection_speed_guard_multiplier",
+    "collection_speed_guard_brake",
     "terminate_on_offroad",
     "formal_terminate_on_solid_or_offroad",
     "solid_or_offroad_terminal_grace_steps",
@@ -1344,14 +1346,8 @@ def _base_environment_params(runtime_config=None):
             "solid_or_offroad_terminal_grace_steps": (
                 USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS
             ),
-            "collection_solid_or_offroad_terminal_grace_steps": (
-                USER_COLLECTION_SOLID_OR_OFFROAD_TERMINAL_GRACE_STEPS
-            ),
             "terminate_on_offroad": USER_TERMINATE_ON_OFFROAD,
             "offroad_terminal_grace_steps": USER_OFFROAD_TERMINAL_GRACE_STEPS,
-            "collection_offroad_terminal_grace_steps": (
-                USER_COLLECTION_OFFROAD_TERMINAL_GRACE_STEPS
-            ),
             "terminate_on_route_deviation": USER_TERMINATE_ON_ROUTE_DEVIATION,
             "route_deviation_terminal_distance": (
                 USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M
@@ -1480,6 +1476,9 @@ def _base_environment_params(runtime_config=None):
             "collection_safe_random_min_speed_mps": (
                 USER_COLLECTION_SAFE_RANDOM_MIN_SPEED_MPS
             ),
+            "collection_safe_random_max_speed_mps": (
+                USER_COLLECTION_SAFE_RANDOM_MAX_SPEED_MPS
+            ),
             "collection_safe_random_steer_limit": (
                 USER_COLLECTION_SAFE_RANDOM_STEER_LIMIT
             ),
@@ -1531,6 +1530,10 @@ def _base_environment_params(runtime_config=None):
             "collection_random_steer_limit": USER_COLLECTION_RANDOM_STEER_LIMIT,
             "collection_action_brake_cap": USER_COLLECTION_ACTION_BRAKE_CAP,
             "collection_pid_noise_brake_cap": USER_COLLECTION_PID_NOISE_BRAKE_CAP,
+            "collection_speed_guard_multiplier": (
+                USER_COLLECTION_SPEED_GUARD_MULTIPLIER
+            ),
+            "collection_speed_guard_brake": USER_COLLECTION_SPEED_GUARD_BRAKE,
             "draw_global_route_blue_line": USER_DRAW_GLOBAL_ROUTE_BLUE_LINE,
             "global_route_blue_line_life_time": (USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME),
             "global_route_blue_line_thickness": (USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS),
@@ -2038,6 +2041,7 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "collection_action_noise_end",
         "collection_random_burst_prob_start",
         "collection_random_burst_prob_end",
+        "collection_safe_random_max_speed_mps",
         "collection_strict_route_enabled",
         "collection_recovery_route_deviation_m",
         "collection_recovery_yaw_rad",
@@ -2051,6 +2055,8 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "collection_random_steer_limit",
         "collection_action_brake_cap",
         "collection_pid_noise_brake_cap",
+        "collection_speed_guard_multiplier",
+        "collection_speed_guard_brake",
         "control_smoothing_alpha",
         "max_accel_delta",
         "max_steer_delta",
