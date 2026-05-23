@@ -22,14 +22,18 @@ import torch
 from carla_server import managed_carla_server
 from configuration import get_default_config
 import envparameter as envcfg
-from runtime_logging import current_run_logger
 from slac.algo import LatentPolicySafetyCriticSlac
 from slac.env import make_carla
 from slac.trainer import Trainer, TrainerSettings
 
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
-# ========================= 共享训练默认值：CARLA 环境参数只从 envparameter.py 读取 =========================
+# ========================= 用户可直接修改的核心训练配置 =========================
+USER_NPC_VEHICLES = envcfg.USER_NPC_VEHICLES
+USER_EGO_TARGET_SPEED_MPS = envcfg.USER_FORMAL_RL_EGO_TARGET_SPEED_MPS
+USER_COST_DESIRED_SPEED_MPS = envcfg.USER_FORMAL_RL_COST_DESIRED_SPEED_MPS
+USER_TRAFFIC_MANAGER_SPEED_DIFFERENCE = envcfg.USER_TM_SPEED_DIFFERENCE
+USER_FORCE_ROUTE_GUIDED_PID_CONTROL = envcfg.USER_FORCE_ROUTE_GUIDED_PID_CONTROL
 
 # 环境信息采集阶段总步数：
 # 训练正式开始前，使用路线引导策略采集经验并写入 replay buffer；论文复现默认 5000。
@@ -37,6 +41,9 @@ USER_INITIAL_COLLECTION_STEPS = 500
 
 # 潜变量模型预训练阶段更新步数：不继续运行 CARLA，只用已采集数据训练 SLAC latent model。
 USER_INITIAL_LEARNING_STEPS = 500
+
+# 单回合最大步数：一个 episode 最多运行多少个环境步，达到后强制结束并进入下一回合。
+USER_MAX_TIME_EPISODE = envcfg.USER_MAX_EPISODE_STEPS
 
 # 正式强化学习训练阶段总环境步数：
 # actor、critic、safety critic、lagrange、latent model 一起更新。
@@ -72,6 +79,45 @@ USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
 
 # 共享入口内部默认值：真实窗口按钮由 train_ego_rl.py / train_env_model.py 顶部传入。
 DEFAULT_SHOW_ALL_VISUALIZATION_PAGES = False
+USER_CARLA_NO_RENDERING_MODE = envcfg.USER_CARLA_NO_RENDERING_MODE
+USER_PHYSICS_TICKS_PER_STEP = envcfg.USER_PHYSICS_TICKS_PER_STEP
+USER_SENSOR_WAIT_TIMEOUT = envcfg.USER_SENSOR_WAIT_TIMEOUT
+USER_ROUTE_GUIDED_STRICT_CONTROL = envcfg.USER_ROUTE_GUIDED_STRICT_CONTROL
+USER_ROUTE_GUIDED_TARGET_DISTANCE = envcfg.USER_ROUTE_GUIDED_TARGET_DISTANCE
+USER_ROUTE_GUIDED_MAX_STEER = envcfg.USER_ROUTE_GUIDED_MAX_STEER
+USER_ROUTE_GUIDED_MIN_START_THROTTLE = envcfg.USER_ROUTE_GUIDED_MIN_START_THROTTLE
+USER_ROUTE_GUIDED_RESET_WARMUP_TICKS = envcfg.USER_ROUTE_GUIDED_RESET_WARMUP_TICKS
+USER_NPC_SPAWN_EXCLUSION_RADIUS = envcfg.USER_NPC_SPAWN_EXCLUSION_RADIUS
+USER_ROUTE_REFERENCE_START_TO_DESTINATION = (
+    envcfg.USER_ROUTE_REFERENCE_START_TO_DESTINATION
+)
+USER_COLLECTION_PID_NOISE = envcfg.USER_COLLECTION_PID_NOISE
+USER_COLLECTION_STEER_NOISE_STD = envcfg.USER_COLLECTION_STEER_NOISE_STD
+USER_COLLECTION_ACCEL_NOISE_STD = envcfg.USER_COLLECTION_ACCEL_NOISE_STD
+USER_COLLECTION_NOISE_DECAY_STEPS = envcfg.USER_COLLECTION_NOISE_DECAY_STEPS
+USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME = envcfg.USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME
+USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = envcfg.USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS
+USER_FORMAL_MAX_STEER = envcfg.USER_FORMAL_MAX_STEER
+USER_FORMAL_MAX_STEER_CONTROL_DELTA = envcfg.USER_FORMAL_MAX_STEER_CONTROL_DELTA
+USER_FORMAL_CURRICULUM_ENABLED = envcfg.USER_FORMAL_CURRICULUM_ENABLED
+USER_FORMAL_CURRICULUM_WARMUP_STEPS = envcfg.USER_FORMAL_CURRICULUM_WARMUP_STEPS
+USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER = (
+    envcfg.USER_FORMAL_CURRICULUM_INITIAL_GRACE_MULTIPLIER
+)
+USER_FORMAL_NPC_CURRICULUM_ENABLED = envcfg.USER_FORMAL_NPC_CURRICULUM_ENABLED
+USER_FORMAL_NPC_WARMUP_VEHICLES = envcfg.USER_FORMAL_NPC_WARMUP_VEHICLES
+USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS = (
+    envcfg.USER_FORMAL_NPC_CURRICULUM_WARMUP_STEPS
+)
+USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP = (
+    envcfg.USER_FORMAL_CURRICULUM_INITIAL_THROTTLE_CAP
+)
+USER_FORMAL_STEER_SATURATION_THROTTLE_CAP = (
+    envcfg.USER_FORMAL_STEER_SATURATION_THROTTLE_CAP
+)
+USER_OFFROAD_TERMINAL_GRACE_STEPS = envcfg.USER_OFFROAD_TERMINAL_GRACE_STEPS
+USER_ROUTE_DEVIATION_GRACE_STEPS = envcfg.USER_ROUTE_DEVIATION_GRACE_STEPS
+USER_MAX_EPISODE_STEPS = envcfg.USER_MAX_EPISODE_STEPS
 
 ROUNDABOUT_START = envcfg.USER_ROUNDABOUT_START
 ROUNDABOUT_DESTINATION = envcfg.USER_ROUNDABOUT_DESTINATION
@@ -160,15 +206,7 @@ def _scenario_names(args):
 
 
 def _make_env_params(args, scenario):
-    locked_params = getattr(args, "environment_params_overrides", None)
-    env_params = envcfg.clone_config_value(locked_params if locked_params else params)
-    algo_overrides = getattr(args, "algo_config_overrides", {}) or {}
-    collection_plan = envcfg.make_collection_curriculum_plan(
-        getattr(args, "initial_collection_steps", 0),
-        algo_overrides.get("collection_explore_fraction"),
-        algo_overrides.get("collection_mixed_fraction"),
-        algo_overrides.get("collection_strict_route_fraction"),
-    )
+    env_params = dict(params)
     scenario_config = dict(SCENARIOS[scenario])
     env_params.update(
         {
@@ -182,17 +220,6 @@ def _make_env_params(args, scenario):
             "show_formal_reward_window": bool(
                 getattr(args, "show_formal_reward_window", False)
             ),
-            "collection_explore_fraction": collection_plan["explore_fraction"],
-            "collection_mixed_fraction": collection_plan["mixed_fraction"],
-            "collection_strict_route_fraction": collection_plan[
-                "strict_route_fraction"
-            ],
-            "collection_explore_end_fraction": collection_plan[
-                "explore_end_fraction"
-            ],
-            "collection_strict_route_start_fraction": collection_plan[
-                "strict_start_fraction"
-            ],
         }
     )
     env_params["env_mode"] = "evaluate" if args.play else "train"
@@ -212,13 +239,7 @@ def _make_config(args):
     config["num_eval_episodes"] = args.num_eval_episodes
     config["seed"] = args.seed
     config["buffer_size"] = args.buffer_size
-    config["max_episode_steps"] = envcfg.USER_MAX_EPISODE_STEPS
-    config["collection_curriculum_plan"] = envcfg.make_collection_curriculum_plan(
-        config["initial_collection_steps"],
-        config.get("collection_explore_fraction"),
-        config.get("collection_mixed_fraction"),
-        config.get("collection_strict_route_fraction"),
-    )
+    config["max_episode_steps"] = args.max_episode_steps
     return config
 
 
@@ -287,6 +308,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "training_phase": str(getattr(args, "training_phase", "full")),
                 "training_start_mode": str(args.training_start_mode),
                 "resume_training": bool(resume_training),
+                "lock_npc_vehicles_to_user_config": bool(
+                    getattr(args, "lock_npc_vehicles_to_user_config", False)
+                ),
                 "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", ""),
                 "required_device": "cuda:0",
                 "venv": "/home/li/桌面/safe_e2e_env",
@@ -295,24 +319,15 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "port": int(env_params["port"]),
                 "town": env_params["town"],
             },
-            "carla_environment_signature_sha256": (
-                envcfg.carla_environment_signature_hash(env_params)
-            ),
-            "carla_environment_signature": envcfg.carla_environment_signature(
-                env_params
-            ),
             "training_schedule": {
                 "initial_collection_steps": int(config["initial_collection_steps"]),
-                "collection_curriculum_plan": config.get(
-                    "collection_curriculum_plan", {}
-                ),
                 "initial_learning_steps": int(config["initial_learning_steps"]),
                 "num_steps": int(config["num_steps"]),
                 "eval_interval": int(config["eval_interval"]),
                 "record_interval": int(config["record_interval"]),
                 "num_eval_episodes": int(config["num_eval_episodes"]),
                 "buffer_size": int(config["buffer_size"]),
-                "max_episode_steps": int(config["max_episode_steps"]),
+                "max_episode_steps": int(config.get("max_episode_steps", 500)),
                 "formal_offline_warmup_updates": int(
                     config.get("formal_offline_warmup_updates", 0)
                 ),
@@ -323,43 +338,6 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "seed": int(config["seed"]),
             },
             "external_training_conditions": {
-                "download_speed_match_mode": str(
-                    env_params["download_speed_match_mode"]
-                ),
-                "kmh_to_mps": float(env_params["kmh_to_mps"]),
-                "download_ego_desired_speed_kmh": float(
-                    env_params["download_ego_desired_speed_kmh"]
-                ),
-                "download_ego_cost_speed_limit_kmh": float(
-                    env_params["download_ego_cost_speed_limit_kmh"]
-                ),
-                "download_npc_speed_policy": str(
-                    env_params["download_npc_speed_policy"]
-                ),
-                "download_npc_tm_speed_difference": float(
-                    env_params["download_npc_tm_speed_difference"]
-                ),
-                "download_npc_tm_target_speed_mps": (
-                    None
-                    if env_params["download_npc_tm_target_speed_mps"] is None
-                    else float(env_params["download_npc_tm_target_speed_mps"])
-                ),
-                "download_npc_tm_ignore_lights_percentage": float(
-                    env_params["download_npc_tm_ignore_lights_percentage"]
-                ),
-                "download_npc_tm_distance_m": float(
-                    env_params["download_npc_tm_distance_m"]
-                ),
-                "desired_speed": float(env_params["desired_speed"]),
-                "pid_target_speed_mps": float(env_params["pid_target_speed_mps"]),
-                "target_speed_mps": float(env_params["target_speed_mps"]),
-                "max_allowed_speed_mps": float(env_params["max_allowed_speed_mps"]),
-                "cost_desired_speed_mps": float(env_params["cost_desired_speed_mps"]),
-                "cost_fast_speed_margin_mps": float(
-                    env_params["cost_fast_speed_margin_mps"]
-                ),
-                "continuous_accel_range": list(env_params["continuous_accel_range"]),
-                "continuous_steer_range": list(env_params["continuous_steer_range"]),
                 "number_of_vehicles": int(env_params["number_of_vehicles"]),
                 "number_of_walkers": int(env_params["number_of_walkers"]),
                 "tm_distance": float(env_params["tm_distance"]),
@@ -422,133 +400,21 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "collection_noise_decay_steps": int(
                     env_params["collection_noise_decay_steps"]
                 ),
-                "collection_use_uniform_noise": bool(
-                    env_params["collection_use_uniform_noise"]
-                ),
-                "collection_accel_noise_uniform": float(
-                    env_params["collection_accel_noise_uniform"]
-                ),
-                "collection_steer_noise_uniform": float(
-                    env_params["collection_steer_noise_uniform"]
-                ),
-                "collection_route_guard_distance_m": float(
-                    env_params["collection_route_guard_distance_m"]
-                ),
-                "collection_route_guard_yaw_rad": float(
-                    env_params["collection_route_guard_yaw_rad"]
-                ),
-                "collection_route_mix_start": float(
-                    env_params["collection_route_mix_start"]
-                ),
-                "collection_route_mix_end": float(
-                    env_params["collection_route_mix_end"]
-                ),
-                "collection_route_mix_warmup_steps": int(
-                    env_params["collection_route_mix_warmup_steps"]
-                ),
-                "collection_explore_fraction": float(
-                    env_params["collection_explore_fraction"]
-                ),
-                "collection_strict_route_fraction": float(
-                    env_params["collection_strict_route_fraction"]
-                ),
-                "collection_mixed_fraction": float(
-                    env_params["collection_mixed_fraction"]
-                ),
-                "collection_explore_end_fraction": float(
-                    env_params["collection_explore_end_fraction"]
-                ),
-                "collection_action_noise_start": float(
-                    env_params["collection_action_noise_start"]
-                ),
-                "collection_action_noise_end": float(
-                    env_params["collection_action_noise_end"]
-                ),
-                "collection_random_burst_prob_start": float(
-                    env_params["collection_random_burst_prob_start"]
-                ),
-                "collection_random_burst_prob_end": float(
-                    env_params["collection_random_burst_prob_end"]
-                ),
-                "collection_strict_route_enabled": bool(
-                    env_params["collection_strict_route_enabled"]
-                ),
-                "collection_strict_route_start_fraction": float(
-                    env_params["collection_strict_route_start_fraction"]
-                ),
-                "collection_route_coverage_required": bool(
-                    env_params["collection_route_coverage_required"]
-                ),
-                "collection_route_coverage_max_extra_fraction": float(
-                    env_params["collection_route_coverage_max_extra_fraction"]
-                ),
-                "collection_route_coverage_min_extra_steps": int(
-                    env_params["collection_route_coverage_min_extra_steps"]
-                ),
-                "collection_recovery_route_deviation_m": float(
-                    env_params["collection_recovery_route_deviation_m"]
-                ),
-                "collection_recovery_yaw_rad": float(
-                    env_params["collection_recovery_yaw_rad"]
-                ),
-                "collection_recovery_min_speed_mps": float(
-                    env_params["collection_recovery_min_speed_mps"]
-                ),
-                "collection_recovery_progress_epsilon_m": float(
-                    env_params["collection_recovery_progress_epsilon_m"]
-                ),
-                "collection_recovery_grace_steps": int(
-                    env_params["collection_recovery_grace_steps"]
-                ),
-                "collection_stalled_terminal_grace_steps": int(
-                    env_params["collection_stalled_terminal_grace_steps"]
-                ),
-                "collection_suppress_random_brake_when_slow": bool(
-                    env_params["collection_suppress_random_brake_when_slow"]
-                ),
-                "collection_min_throttle_when_slow": float(
-                    env_params["collection_min_throttle_when_slow"]
-                ),
-                "collection_min_normalized_accel": float(
-                    env_params["collection_min_normalized_accel"]
-                ),
-                "collection_random_steer_limit": float(
-                    env_params["collection_random_steer_limit"]
-                ),
-                "collection_action_brake_cap": float(
-                    env_params["collection_action_brake_cap"]
-                ),
-                "collection_pid_noise_brake_cap": float(
-                    env_params["collection_pid_noise_brake_cap"]
-                ),
                 "control_smoothing_alpha": float(env_params["control_smoothing_alpha"]),
                 "max_accel_delta": float(env_params["max_accel_delta"]),
                 "max_steer_delta": float(env_params["max_steer_delta"]),
-                "max_steer_control_delta": float(
-                    env_params["max_steer_control_delta"]
-                ),
-                "max_throttle_delta": float(env_params["max_throttle_delta"]),
-                "max_brake_delta": float(env_params["max_brake_delta"]),
                 "formal_max_steer": float(env_params["formal_max_steer"]),
                 "formal_max_steer_control_delta": float(
                     env_params["formal_max_steer_control_delta"]
                 ),
                 "brake_deadband": float(env_params["brake_deadband"]),
                 "max_brake": float(env_params["max_brake"]),
-                "min_ego_speed": float(env_params["min_ego_speed"]),
-                "anti_stall_speed": float(env_params["anti_stall_speed"]),
-                "min_moving_throttle": float(env_params["min_moving_throttle"]),
-                "anti_stall_throttle": float(env_params["anti_stall_throttle"]),
-                "reset_start_speed": float(env_params["reset_start_speed"]),
                 "formal_rl_actor_only": True,
                 "formal_pid_forbidden": bool(
                     env_params.get("formal_pid_forbidden", False)
                 ),
                 "formal_rl_disable_anti_stall": bool(
                     env_params.get("formal_rl_disable_anti_stall", False)
-                ),
-                "formal_speed_limit_control_enabled": bool(
-                    env_params.get("formal_speed_limit_control_enabled", False)
                 ),
                 "anti_stall_pid_free": bool(
                     env_params.get("anti_stall_pid_free", False)
@@ -614,9 +480,11 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "sensor_wait_timeout": float(env_params["sensor_wait_timeout"]),
                 "carla_no_rendering_mode": bool(env_params["carla_no_rendering_mode"]),
                 "enable_display": bool(env_params["enable_display"]),
-                "show_opencv_display": bool(env_params["show_opencv_display"]),
+                "show_opencv_display": bool(
+                    getattr(args, "show_opencv_display", False)
+                ),
                 "show_formal_reward_window": bool(
-                    env_params["show_formal_reward_window"]
+                    getattr(args, "show_formal_reward_window", False)
                 ),
                 "allow_legacy_env_model_contract": bool(
                     env_params.get("allow_legacy_env_model_contract", False)
@@ -779,33 +647,8 @@ def _run_scenario(args, scenario, device):
     env_params = _make_env_params(args, scenario)
     config = _make_config(args)
     _validate_split_training_entrypoint_config(args, config)
-    if int(env_params["max_time_episode"]) != int(config["max_episode_steps"]):
-        raise RuntimeError(
-            "环境回合步数只能在 envparameter.py 配置，禁止入口参数覆盖："
-            f"env={env_params['max_time_episode']} config={config['max_episode_steps']}"
-        )
+    env_params["max_time_episode"] = int(config["max_episode_steps"])
     log_dir, resume_training = _resolve_training_log_dir(args, scenario)
-    runtime_logger = current_run_logger()
-    if runtime_logger is not None:
-        runtime_logger.write_event(
-            "scenario_resolved",
-            {
-                "scenario": scenario,
-                "training_phase": getattr(args, "training_phase", "full"),
-                "training_log_dir": log_dir,
-                "resume_training": resume_training,
-            },
-        )
-        runtime_logger.update_parameters_snapshot(
-            "resolved_training_runtime",
-            {
-                "scenario": scenario,
-                "env_params": env_params,
-                "algo_config": config,
-                "training_log_dir": log_dir,
-                "resume_training": resume_training,
-            },
-        )
 
     env = make_carla(
         env_name=f"{config['domain_name']}-{config['task_name']}",
@@ -819,14 +662,6 @@ def _run_scenario(args, scenario, device):
     training_context = _make_training_context(
         args, env_params, config, scenario, log_dir, resume_training
     )
-    if runtime_logger is not None:
-        runtime_logger.update_parameters_snapshot(
-            "active_training_contract",
-            {
-                "training_contract": training_contract,
-                "training_context": training_context,
-            },
-        )
 
     if not args.play:
         print(
@@ -875,7 +710,6 @@ def _run_scenario(args, scenario, device):
             num_steps=config["num_steps"],
             initial_learning_steps=config["initial_learning_steps"],
             initial_collection_steps=config["initial_collection_steps"],
-            collection_curriculum_plan=config.get("collection_curriculum_plan", {}),
             collect_with_policy=config["collect_with_policy"],
             num_sequences=config["num_sequences"],
             eval_interval=config["eval_interval"],
@@ -883,8 +717,10 @@ def _run_scenario(args, scenario, device):
             action_repeat=config["action_repeat"],
             train_steps_per_iter=config["train_steps_per_iter"],
             env_steps_per_train_step=config["env_steps_per_train_step"],
-            show_opencv_display=bool(env_params["show_opencv_display"]),
-            show_formal_reward_window=bool(env_params["show_formal_reward_window"]),
+            show_opencv_display=bool(getattr(args, "show_opencv_display", False)),
+            show_formal_reward_window=bool(
+                getattr(args, "show_formal_reward_window", False)
+            ),
             resume_training=resume_training and not args.play,
             checkpoint_interval=args.checkpoint_interval,
             checkpoint_keep=args.checkpoint_keep,
@@ -929,11 +765,6 @@ def _run_scenario(args, scenario, device):
         trainer.writer.close()
     if completed_training:
         _export_tensorboard_images_after_training(args, log_dir)
-        if runtime_logger is not None:
-            runtime_logger.write_event(
-                "scenario_training_complete",
-                {"scenario": scenario, "training_log_dir": log_dir},
-            )
 
 
 def main(args):
@@ -945,18 +776,17 @@ def main(args):
     device = _require_gpu_device(args)
     render_offscreen = bool(args.carla_render_offscreen)
     carla_quality_level = envcfg.USER_CARLA_QUALITY_LEVEL
-    locked_params = getattr(args, "environment_params_overrides", None) or params
 
     with managed_carla_server(
         carla_root=envcfg.USER_CARLA_ROOT,
-        port=locked_params["port"],
+        port=params["port"],
         auto_start=envcfg.USER_AUTO_START_CARLA,
         keep_alive=False,
         timeout=envcfg.USER_CARLA_START_TIMEOUT,
         quality_level=carla_quality_level,
-        town=locked_params["town"],
+        town=params["town"],
         render_offscreen=render_offscreen,
-        no_sound=not bool(envcfg.USER_CARLA_SOUND),
+        no_sound=not bool(getattr(args, "carla_sound", False)),
         res_x=envcfg.USER_CARLA_RES_X,
         res_y=envcfg.USER_CARLA_RES_Y,
     ):
@@ -967,6 +797,10 @@ def main(args):
 def build_parser(default_overrides=None):
     default_config = get_default_config()
     parser = argparse.ArgumentParser()
+    lock_npc_vehicles_to_user_config = bool(
+        default_overrides
+        and default_overrides.get("lock_npc_vehicles_to_user_config", False)
+    )
     parser.add_argument(
         "--domain_name",
         type=str,
@@ -993,6 +827,12 @@ def build_parser(default_overrides=None):
     )
     parser.add_argument(
         "--num_steps", type=int, default=USER_NUM_STEPS, help="Number of training steps"
+    )
+    parser.add_argument(
+        "--max-episode-steps",
+        type=int,
+        default=USER_MAX_EPISODE_STEPS,
+        help="Formal RL high-level steps per episode before action repeat is applied",
     )
     parser.add_argument(
         "--eval_interval",
@@ -1130,6 +970,312 @@ def build_parser(default_overrides=None):
         help="Folder name under each training run for exported TensorBoard images",
     )
     parser.add_argument(
+        "--port", type=int, default=params["port"], help="CARLA RPC port"
+    )
+    parser.add_argument("--town", type=str, default=params["town"], help="CARLA town")
+    parser.add_argument(
+        "--num-vehicles",
+        type=int,
+        default=params["number_of_vehicles"],
+        help=argparse.SUPPRESS
+        if lock_npc_vehicles_to_user_config
+        else "NPC vehicles for roundabout training",
+    )
+    parser.add_argument(
+        "--tm-distance",
+        type=float,
+        default=params["tm_distance"],
+        help="Traffic Manager leading-vehicle distance",
+    )
+    parser.add_argument(
+        "--tm-hybrid-physics",
+        action=argparse.BooleanOptionalAction,
+        default=params["tm_hybrid_physics"],
+        help="Use CARLA Traffic Manager hybrid physics",
+    )
+    parser.add_argument(
+        "--tm-hybrid-radius",
+        type=float,
+        default=params["tm_hybrid_radius"],
+        help="Traffic Manager hybrid physics radius around ego",
+    )
+    parser.add_argument(
+        "--tm-speed-difference",
+        type=float,
+        default=params["tm_speed_difference"],
+        help="Traffic Manager speed percentage difference; negative values make NPC vehicles faster",
+    )
+    parser.add_argument(
+        "--desired-speed",
+        type=float,
+        default=params["desired_speed"],
+        help="Ego route-guided PID target speed in m/s",
+    )
+    parser.add_argument(
+        "--cost-desired-speed-mps",
+        type=float,
+        default=params["cost_desired_speed_mps"],
+        help="Overspeed cost threshold in m/s",
+    )
+    parser.add_argument(
+        "--control-smoothing-alpha",
+        type=float,
+        default=params["control_smoothing_alpha"],
+        help="Ego action smoothing alpha; 0 disables smoothing",
+    )
+    parser.add_argument(
+        "--max-accel-delta",
+        type=float,
+        default=params["max_accel_delta"],
+        help="Maximum ego acceleration action change per CARLA tick",
+    )
+    parser.add_argument(
+        "--max-steer-delta",
+        type=float,
+        default=params["max_steer_delta"],
+        help="Maximum ego steering action change per CARLA tick",
+    )
+    parser.add_argument(
+        "--brake-deadband",
+        type=float,
+        default=params["brake_deadband"],
+        help="Raw acceleration deadband before brake is applied",
+    )
+    parser.add_argument(
+        "--max-brake",
+        type=float,
+        default=params["max_brake"],
+        help="Maximum ego brake command during training",
+    )
+    parser.add_argument(
+        "--max-throttle-delta",
+        type=float,
+        default=params["max_throttle_delta"],
+        help="Maximum throttle command change per physics tick",
+    )
+    parser.add_argument(
+        "--max-brake-delta",
+        type=float,
+        default=params["max_brake_delta"],
+        help="Maximum brake command change per physics tick",
+    )
+    parser.add_argument(
+        "--max-steer-control-delta",
+        type=float,
+        default=params["max_steer_control_delta"],
+        help="Maximum steer command change per physics tick",
+    )
+    parser.add_argument(
+        "--formal-max-steer",
+        type=float,
+        default=params["formal_max_steer"],
+        help="Maximum actual VehicleControl steer during formal RL/eval",
+    )
+    parser.add_argument(
+        "--formal-max-steer-control-delta",
+        type=float,
+        default=params["formal_max_steer_control_delta"],
+        help="Maximum actual steer command change per physics tick during formal RL/eval",
+    )
+    parser.add_argument(
+        "--min-ego-speed",
+        type=float,
+        default=params["min_ego_speed"],
+        help="Minimum free-flow ego speed target in m/s",
+    )
+    parser.add_argument(
+        "--anti-stall-speed",
+        type=float,
+        default=params["anti_stall_speed"],
+        help="Speed threshold in m/s that forces anti-stall throttle",
+    )
+    parser.add_argument(
+        "--min-moving-throttle",
+        type=float,
+        default=params["min_moving_throttle"],
+        help="Minimum throttle when ego is below free-flow speed",
+    )
+    parser.add_argument(
+        "--anti-stall-throttle",
+        type=float,
+        default=params["anti_stall_throttle"],
+        help="Throttle forced when ego is near standstill",
+    )
+    parser.add_argument(
+        "--reset-start-speed",
+        type=float,
+        default=params["reset_start_speed"],
+        help="Initial forward speed in m/s applied after reset to avoid spawn-time standstill",
+    )
+    parser.add_argument(
+        "--physics-ticks-per-step",
+        type=int,
+        default=params["physics_ticks_per_step"],
+        help="CARLA physics ticks per environment step",
+    )
+    parser.add_argument(
+        "--sensor-wait-timeout",
+        type=float,
+        default=params["sensor_wait_timeout"],
+        help="Seconds to wait for current-frame camera/LiDAR data",
+    )
+    parser.add_argument(
+        "--carla-no-rendering-mode",
+        action=argparse.BooleanOptionalAction,
+        default=params["carla_no_rendering_mode"],
+        help="Enable CARLA WorldSettings.no_rendering_mode for fastest training; GPU camera sensors return empty images",
+    )
+    parser.add_argument(
+        "--npc-spawn-exclusion-radius",
+        type=float,
+        default=params["npc_spawn_exclusion_radius"],
+        help="Meters around ego start kept free of spawned NPC vehicles",
+    )
+    parser.add_argument(
+        "--route-guided-collection",
+        action=argparse.BooleanOptionalAction,
+        default=params["route_guided_collection"],
+        help="Use the planned start-to-destination route for initial environment collection",
+    )
+    parser.add_argument(
+        "--route-guided-lookahead",
+        type=int,
+        default=params["route_guided_lookahead"],
+        help="Forward waypoint index used by the route-guided collection controller",
+    )
+    parser.add_argument(
+        "--route-guided-target-distance",
+        type=float,
+        default=params["route_guided_target_distance"],
+        help="Target waypoint distance in meters for route-guided PID collection",
+    )
+    parser.add_argument(
+        "--route-guided-replan-interval",
+        type=int,
+        default=params["route_guided_replan_interval"],
+        help="Environment steps between current-position replans during route-guided collection",
+    )
+    parser.add_argument(
+        "--route-guided-replan-distance",
+        type=float,
+        default=params["route_guided_replan_distance"],
+        help="Minimum ego movement in meters before refreshing the current-position route",
+    )
+    parser.add_argument(
+        "--route-guided-max-steer",
+        type=float,
+        default=params["route_guided_max_steer"],
+        help="Maximum actual VehicleControl steer used by route-guided PID collection",
+    )
+    parser.add_argument(
+        "--route-guided-min-start-throttle",
+        type=float,
+        default=params["route_guided_min_start_throttle"],
+        help="Minimum route-guided throttle while ego is starting from near standstill",
+    )
+    parser.add_argument(
+        "--route-guided-reset-warmup-ticks",
+        type=int,
+        default=params["route_guided_reset_warmup_ticks"],
+        help="Route-guided PID ticks applied before returning the initial collection observation",
+    )
+    parser.add_argument(
+        "--route-guided-strict-control",
+        action=argparse.BooleanOptionalAction,
+        default=params["route_guided_strict_control"],
+        help="Apply route-guided PID control directly during initial environment collection",
+    )
+    parser.add_argument(
+        "--force-route-guided-pid-control",
+        action=argparse.BooleanOptionalAction,
+        default=params["force_route_guided_pid_control"],
+        help="Debug only: force route-guided PID while collection_mode is enabled",
+    )
+    parser.add_argument(
+        "--collection-pid-noise",
+        action=argparse.BooleanOptionalAction,
+        default=params["collection_pid_noise"],
+        help="Add small exploration noise to route-guided PID during initial collection",
+    )
+    parser.add_argument(
+        "--collection-steer-noise-std",
+        type=float,
+        default=params["collection_steer_noise_std"],
+        help="Steer noise std for route-guided PID collection control",
+    )
+    parser.add_argument(
+        "--collection-accel-noise-std",
+        type=float,
+        default=params["collection_accel_noise_std"],
+        help="Throttle/brake noise std for route-guided PID collection control",
+    )
+    parser.add_argument(
+        "--collection-noise-decay-steps",
+        type=int,
+        default=params["collection_noise_decay_steps"],
+        help="Linear decay steps for route-guided PID collection noise",
+    )
+    parser.add_argument(
+        "--draw-global-route-blue-line",
+        action=argparse.BooleanOptionalAction,
+        default=params["draw_global_route_blue_line"],
+        help="Draw the live ego-to-destination global route as a blue debug line in CARLA",
+    )
+    parser.add_argument(
+        "--global-route-blue-line-life-time",
+        type=float,
+        default=params["global_route_blue_line_life_time"],
+        help="Seconds each live global-route blue line segment stays visible",
+    )
+    parser.add_argument(
+        "--global-route-blue-line-thickness",
+        type=float,
+        default=params["global_route_blue_line_thickness"],
+        help="CARLA debug thickness for the live global-route blue line",
+    )
+    parser.add_argument(
+        "--terminate-on-offroad",
+        action=argparse.BooleanOptionalAction,
+        default=params["terminate_on_offroad"],
+        help="End the episode as soon as ego leaves drivable road",
+    )
+    parser.add_argument(
+        "--terminate-on-route-deviation",
+        action=argparse.BooleanOptionalAction,
+        default=params["terminate_on_route_deviation"],
+        help="End the episode as soon as ego strays too far from the fixed global route",
+    )
+    parser.add_argument(
+        "--route-deviation-terminal-distance",
+        type=float,
+        default=params["route_deviation_terminal_distance"],
+        help="Maximum allowed XY distance in meters from ego to the fixed global route",
+    )
+    parser.add_argument(
+        "--formal-curriculum-enabled",
+        action=argparse.BooleanOptionalAction,
+        default=params["formal_curriculum_enabled"],
+        help="Use formal RL grace curriculum for offroad and route deviation terminals",
+    )
+    parser.add_argument(
+        "--formal-curriculum-warmup-steps",
+        type=int,
+        default=params["formal_curriculum_warmup_steps"],
+        help="Formal RL env steps used to anneal terminal grace",
+    )
+    parser.add_argument(
+        "--offroad-terminal-grace-steps",
+        type=int,
+        default=params["offroad_terminal_grace_steps"],
+        help="Initial consecutive offroad steps allowed before terminal",
+    )
+    parser.add_argument(
+        "--route-deviation-grace-steps",
+        type=int,
+        default=params["route_deviation_grace_steps"],
+        help="Initial consecutive route-deviation steps allowed before terminal",
+    )
+    parser.add_argument(
         "--show-all-visualization-pages",
         action=argparse.BooleanOptionalAction,
         default=DEFAULT_SHOW_ALL_VISUALIZATION_PAGES,
@@ -1154,10 +1300,55 @@ def build_parser(default_overrides=None):
         help="Show the formal RL per-episode reward/cost curve window",
     )
     parser.add_argument(
+        "--carla-root",
+        type=str,
+        default=envcfg.USER_CARLA_ROOT,
+        help="CARLA 0.9.16 root",
+    )
+    parser.add_argument(
+        "--auto-start-carla",
+        action=argparse.BooleanOptionalAction,
+        default=envcfg.USER_AUTO_START_CARLA,
+        help="Start CARLA server automatically",
+    )
+    parser.add_argument(
+        "--keep-carla-alive",
+        action="store_true",
+        help="Do not stop CARLA if this command started it",
+    )
+    parser.add_argument(
+        "--carla-start-timeout",
+        type=int,
+        default=envcfg.USER_CARLA_START_TIMEOUT,
+        help="Seconds to wait for CARLA startup",
+    )
+    parser.add_argument(
+        "--carla-quality-level",
+        type=str,
+        default=envcfg.USER_CARLA_QUALITY_LEVEL,
+        choices=["Low", "Epic"],
+        help="CARLA graphics quality",
+    )
+    parser.add_argument(
         "--carla-render-offscreen",
         action=argparse.BooleanOptionalAction,
         default=None,
         help="Force CARLA offscreen rendering; defaults to the inverse of --show-all-visualization-pages",
+    )
+    parser.add_argument(
+        "--carla-sound", action="store_true", help="Start CARLA without -nosound"
+    )
+    parser.add_argument(
+        "--carla-res-x",
+        type=int,
+        default=envcfg.USER_CARLA_RES_X,
+        help="Visible CARLA window width",
+    )
+    parser.add_argument(
+        "--carla-res-y",
+        type=int,
+        default=envcfg.USER_CARLA_RES_Y,
+        help="Visible CARLA window height",
     )
     if default_overrides:
         parser.set_defaults(**default_overrides)
@@ -1169,18 +1360,12 @@ def cli(
     training_phase="full",
     default_overrides=None,
     algo_config_overrides=None,
-    environment_params_overrides=None,
 ):
     parser = build_parser(default_overrides=default_overrides)
     args = parser.parse_args(argv)
     args.training_phase = training_phase
     args.env_model_source_dir = args.env_model_dir
     args.algo_config_overrides = algo_config_overrides or {}
-    args.environment_params_overrides = (
-        envcfg.clone_config_value(environment_params_overrides)
-        if environment_params_overrides is not None
-        else None
-    )
     main(args)
 
 

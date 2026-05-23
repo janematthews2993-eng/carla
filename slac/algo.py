@@ -726,7 +726,6 @@ class SafetyCriticSlacAlgorithm:
         self.last_episode_cost_rate = None
         self.last_info = {}
         self.last_episode_summary = None
-        self.last_collection_curriculum_info = {}
         
         self.loss_averages = defaultdict(lambda : 0)
 
@@ -1192,7 +1191,6 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_episode_cost_rate = None
         self.last_info = {}
         self.last_episode_summary = None
-        self.last_collection_curriculum_info = {}
         
         self.loss_averages = defaultdict(lambda : 0)
 
@@ -1277,161 +1275,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             self.random_action[0] = max(self.random_action[0], 0.25)
         return np.clip(self.random_action, env.action_space.low, env.action_space.high)
 
-    @staticmethod
-    def _env_float(env, name, default):
-        try:
-            return float(getattr(env, name, default))
-        except (TypeError, ValueError):
-            return float(default)
-
-    @staticmethod
-    def _env_int(env, name, default):
-        try:
-            return int(getattr(env, name, default))
-        except (TypeError, ValueError):
-            return int(default)
-
-    @staticmethod
-    def _env_bool(env, name, default):
-        return bool(getattr(env, name, default))
-
-    def _collection_progress(self, env):
-        progress = getattr(env, "collection_progress_fraction", None)
-        if progress is not None:
-            try:
-                return float(np.clip(float(progress), 0.0, 1.0))
-            except (TypeError, ValueError):
-                pass
-        step = self._env_int(env, "collection_progress_step", 0)
-        total = self._env_int(env, "collection_progress_total", 1)
-        return float(np.clip(float(step) / float(max(1, total)), 0.0, 1.0))
-
-    def _blend_collection_route_random_action(self, env, route_action):
-        low = np.asarray(env.action_space.low, dtype=np.float32)
-        high = np.asarray(env.action_space.high, dtype=np.float32)
-        progress = self._collection_progress(env)
-        route_start = self._env_float(env, "collection_route_mix_start", 0.10)
-        route_end = self._env_float(env, "collection_route_mix_end", 0.90)
-        noise_start = self._env_float(env, "collection_action_noise_start", 0.85)
-        noise_end = self._env_float(env, "collection_action_noise_end", 0.18)
-        burst_start = self._env_float(env, "collection_random_burst_prob_start", 0.35)
-        burst_end = self._env_float(env, "collection_random_burst_prob_end", 0.06)
-        explore_end = self._env_float(env, "collection_explore_end_fraction", 0.35)
-        strict_enabled = self._env_bool(env, "collection_strict_route_enabled", False)
-        strict_start = self._env_float(env, "collection_strict_route_start_fraction", 1.0)
-        min_accel = float(np.clip(
-            self._env_float(env, "collection_min_normalized_accel", float(low[0])),
-            float(low[0]),
-            float(high[0]),
-        ))
-        random_steer_limit = float(np.clip(
-            self._env_float(env, "collection_random_steer_limit", float(high[1])),
-            0.0,
-            max(abs(float(low[1])), abs(float(high[1]))),
-        ))
-        explore_end = float(np.clip(explore_end, 0.0, 1.0))
-        strict_start = float(np.clip(strict_start, explore_end, 1.0))
-        strict_active = strict_enabled and progress >= strict_start
-        route_action = np.clip(np.asarray(route_action, dtype=np.float32), low, high)
-
-        if strict_active:
-            action = route_action.astype(np.float32, copy=True)
-            random_action = self.random_action.astype(np.float32, copy=True)
-            route_weight = 1.0
-            random_weight = 0.0
-            noise_scale = 0.0
-            burst_prob = 0.0
-            burst = False
-            phase = "strict_route"
-            self.random_action = action.astype(np.float32, copy=True)
-            self.last_collection_curriculum_info = {
-                "collection_progress_fraction": progress,
-                "collection_explore_end_fraction": explore_end,
-                "collection_strict_route_start_fraction": strict_start,
-                "collection_phase": phase,
-                "collection_route_weight": route_weight,
-                "collection_random_weight": random_weight,
-                "collection_action_noise_scale": noise_scale,
-                "collection_random_burst_prob": burst_prob,
-                "collection_random_burst": burst,
-                "collection_strict_route_active": True,
-                "collection_min_normalized_accel": min_accel,
-                "collection_random_steer_limit": random_steer_limit,
-                "collection_route_action_accel": float(route_action[0]),
-                "collection_route_action_steer": float(route_action[1]),
-                "collection_random_action_accel": float(random_action[0]),
-                "collection_random_action_steer": float(random_action[1]),
-            }
-            return action
-
-        route_mid = route_start + 0.20 * (route_end - route_start)
-        noise_mid = noise_start + 0.30 * (noise_end - noise_start)
-        burst_mid = burst_start + 0.35 * (burst_end - burst_start)
-
-        def interpolate(left, right, fraction):
-            return float(np.clip(left + (right - left) * fraction, 0.0, 1.0))
-
-        if explore_end > 0.0 and progress < explore_end:
-            local_progress = float(np.clip(progress / explore_end, 0.0, 1.0))
-            phase = "explore"
-            route_weight = interpolate(route_start, route_mid, local_progress)
-            noise_scale = interpolate(noise_start, noise_mid, local_progress)
-            burst_prob = interpolate(burst_start, burst_mid, local_progress)
-        else:
-            denominator = max(1e-9, strict_start - explore_end)
-            local_progress = float(
-                np.clip((progress - explore_end) / denominator, 0.0, 1.0)
-            )
-            phase = "mixed"
-            route_weight = interpolate(route_mid, route_end, local_progress)
-            noise_scale = interpolate(noise_mid, noise_end, local_progress)
-            burst_prob = interpolate(burst_mid, burst_end, local_progress)
-        random_weight = 1.0 - route_weight
-
-        burst = bool(self.rng.random() < burst_prob)
-        target_random = self.rng.uniform(low=low, high=high, size=self.action_shape).astype(np.float32)
-        target_random[0] = max(float(target_random[0]), min_accel)
-        target_random[1] = float(np.clip(target_random[1], -random_steer_limit, random_steer_limit))
-        if burst:
-            random_action = target_random
-        else:
-            self.random_action = 0.55 * self.random_action + 0.45 * target_random
-            random_action = self.random_action.astype(np.float32, copy=True)
-        random_action[0] = max(float(random_action[0]), min_accel)
-        random_action[1] = float(np.clip(random_action[1], -random_steer_limit, random_steer_limit))
-
-        span = high - low
-        noise = self.rng.uniform(
-            low=-0.5 * span * noise_scale,
-            high=0.5 * span * noise_scale,
-            size=self.action_shape,
-        ).astype(np.float32)
-        action = route_weight * route_action + random_weight * random_action + noise
-        action[0] = max(float(action[0]), min_accel)
-        action = np.clip(action, low, high).astype(np.float32)
-        self.random_action = action.astype(np.float32, copy=True)
-        self.last_collection_curriculum_info = {
-            "collection_progress_fraction": progress,
-            "collection_explore_end_fraction": explore_end,
-            "collection_strict_route_start_fraction": strict_start,
-            "collection_phase": phase,
-            "collection_route_weight": route_weight,
-            "collection_random_weight": random_weight,
-            "collection_action_noise_scale": noise_scale,
-            "collection_random_burst_prob": burst_prob,
-            "collection_random_burst": burst,
-            "collection_strict_route_active": False,
-            "collection_min_normalized_accel": min_accel,
-            "collection_random_steer_limit": random_steer_limit,
-            "collection_route_action_accel": float(route_action[0]),
-            "collection_route_action_steer": float(route_action[1]),
-            "collection_random_action_accel": float(random_action[0]),
-            "collection_random_action_steer": float(random_action[1]),
-        }
-        return action
-
     def _sample_collection_action(self, env):
-        self.last_collection_curriculum_info = {}
         route_guided = getattr(env, "sample_route_guided_action", None)
         if route_guided is None:
             route_guided = getattr(env, "route_guided_action", None)
@@ -1443,11 +1287,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
                 raise RuntimeError("Route-guided collection is enabled but no route action provider exists.")
             action = route_guided()
             if action is not None:
-                action = self._blend_collection_route_random_action(env, action)
-                setter = getattr(env, "set_collection_curriculum_diagnostics", None)
-                if setter is not None:
-                    setter(self.last_collection_curriculum_info)
-                return action
+                self.random_action = np.asarray(action, dtype=np.float32)
+                return np.clip(self.random_action, env.action_space.low, env.action_space.high)
             raise RuntimeError("Route-guided collection failed to produce an action.")
         return self._sample_smooth_random_action(env)
     
@@ -1498,24 +1339,6 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_scaled_policy_action = scaled_action
         return scaled_action
 
-    @staticmethod
-    def _assert_formal_collection_guards_disabled(info):
-        active = []
-        for name in (
-            "route_guided_used",
-            "collection_recovery_active",
-            "collection_strict_route_active",
-            "collection_low_speed_no_progress_active",
-            "collection_low_speed_brake_suppressed",
-        ):
-            if bool(info.get(name, False)):
-                active.append(name)
-        if active:
-            raise RuntimeError(
-                "Formal RL collection guard triggered: %s. Formal RL must remain actor-only."
-                % ", ".join(active)
-            )
-
     def step(self, env, ob, t, is_random, writer=None):
         del writer
         
@@ -1530,10 +1353,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             action = self.explore(ob)
 
         state, reward, done, _, info = env.step(action)
-        if is_random and self.last_collection_curriculum_info:
-            info.update(self.last_collection_curriculum_info)
-        if not is_random:
-            self._assert_formal_collection_guards_disabled(info)
+        if not is_random and info.get("route_guided_used", False):
+            raise RuntimeError("Formal RL step used route-guided PID despite actor-only mode.")
         replay_action = self._executed_action_from_info(info, action)
         self._attach_action_info(info, action, replay_action)
         self.last_info = dict(info)

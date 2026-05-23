@@ -15,7 +15,6 @@ import numpy as np
 import pandas as pd
 from tensorboardX import SummaryWriter
 from tqdm import tqdm
-from runtime_logging import current_run_logger
 from slac.utils import sample_reproduction_sensors
 
 
@@ -81,7 +80,6 @@ class TrainerSettings:
     seed: int = 0
     num_steps: int = 3 * 10 ** 6
     initial_collection_steps: int = 2 * 10 ** 4
-    collection_curriculum_plan: object = None
     initial_learning_steps: int = 10 ** 4
     collect_with_policy: bool = False
     num_sequences: int = 8
@@ -164,7 +162,6 @@ class Trainer:
         self.freeze_latent_during_formal_rl = bool(
             settings.freeze_latent_during_formal_rl
         )
-        self.runtime_logger = current_run_logger()
         self.checkpoint_dir = os.path.join(log_dir, "checkpoints")
         self.checkpoint_archive_dir = os.path.join(self.checkpoint_dir, "archive")
         self.replay_buffer_dir = os.path.join(log_dir, "replay_buffer")
@@ -206,12 +203,6 @@ class Trainer:
         self.action_repeat = settings.action_repeat
         self.num_steps = settings.num_steps
         self.initial_collection_steps = settings.initial_collection_steps
-        self.collection_curriculum_plan = self._json_ready(
-            settings.collection_curriculum_plan or {}
-        )
-        self.collection_route_coverage_success_seen = False
-        self.collection_route_coverage_extra_steps = 0
-        self.collection_route_coverage_failed = False
         self.initial_learning_steps = settings.initial_learning_steps
         self.eval_interval = settings.eval_interval
         self.num_eval_episodes = settings.num_eval_episodes
@@ -295,87 +286,11 @@ class Trainer:
         if self.env_test is not self.env and hasattr(self.env_test, "set_collection_mode"):
             self.env_test.set_collection_mode(enabled)
 
-    def _set_collection_progress(self, step, total_steps):
-        if hasattr(self.env, "set_collection_progress"):
-            self.env.set_collection_progress(step, total_steps)
-        if self.env_test is not self.env and hasattr(self.env_test, "set_collection_progress"):
-            self.env_test.set_collection_progress(step, total_steps)
-
-    def _collection_plan_value(self, key, default=0):
-        try:
-            return self.collection_curriculum_plan.get(key, default)
-        except AttributeError:
-            return default
-
-    def _collection_coverage_required(self):
-        return bool(self._collection_plan_value("route_coverage_required", False))
-
-    def _collection_max_extra_strict_steps(self):
-        return max(0, int(self._collection_plan_value("max_extra_strict_steps", 0)))
-
-    @staticmethod
-    def _strict_route_success_info(info):
-        if str(info.get("terminal_reason", "")) != "success":
-            return False
-        return bool(
-            info.get("collection_strict_route_active", False)
-            or str(info.get("collection_phase", "")) == "strict_route"
-        )
-
     def _set_formal_curriculum_step(self, total_steps):
         if hasattr(self.env, "set_formal_curriculum_step"):
             self.env.set_formal_curriculum_step(total_steps)
         if self.env_test is not self.env and hasattr(self.env_test, "set_formal_curriculum_step"):
             self.env_test.set_formal_curriculum_step(total_steps)
-
-    def _runtime_event(self, event, payload=None):
-        logger = current_run_logger() or self.runtime_logger
-        if logger is None:
-            return
-        try:
-            logger.write_event(
-                event,
-                {
-                    "training_phase": self.training_phase,
-                    "training_log_dir": self.log_dir,
-                    **(payload or {}),
-                },
-            )
-        except Exception as exc:
-            print(f"Runtime trainer event logging failed: {exc}", file=sys.stderr)
-
-    def _runtime_training_step(self, phase, payload=None):
-        logger = current_run_logger() or self.runtime_logger
-        if logger is None:
-            return
-        record = {
-            "phase": phase,
-            "training_phase": self.training_phase,
-            "training_log_dir": self.log_dir,
-        }
-        if payload:
-            record.update(payload)
-        try:
-            logger.write_training_step(record)
-        except Exception as exc:
-            print(f"Runtime training step logging failed: {exc}", file=sys.stderr)
-
-    def _runtime_exception(self, event, exc):
-        logger = current_run_logger() or self.runtime_logger
-        if logger is None:
-            return
-        try:
-            logger.write_event(
-                event,
-                {
-                    "training_phase": self.training_phase,
-                    "training_log_dir": self.log_dir,
-                    "exception_type": type(exc).__name__,
-                    "exception": str(exc),
-                },
-            )
-        except Exception as log_exc:
-            print(f"Runtime trainer exception logging failed: {log_exc}", file=sys.stderr)
 
     def _format_console_duration(self, seconds):
         seconds = max(0, int(seconds))
@@ -398,7 +313,7 @@ class Trainer:
         else:
             remaining = 0.0
         percent = 100.0 * step_env / total_env_steps
-        stream = sys.stdout
+        stream = getattr(sys, "__stdout__", sys.stdout)
         stream.write(
             "\r"
             f"训练进度 {step_env}/{total_env_steps} ({percent:.2f}%) "
@@ -999,25 +914,6 @@ class Trainer:
         self._restore_algo_state(payload["algo"])
         self._restore_random_state(payload)
         self.log = payload.get("log", self.log)
-        progress = payload.get("progress", {}) or {}
-        self.collection_route_coverage_success_seen = bool(
-            progress.get(
-                "collection_route_coverage_success_seen",
-                self.collection_route_coverage_success_seen,
-            )
-        )
-        self.collection_route_coverage_extra_steps = int(
-            progress.get(
-                "collection_route_coverage_extra_steps",
-                self.collection_route_coverage_extra_steps,
-            )
-        )
-        self.collection_route_coverage_failed = bool(
-            progress.get(
-                "collection_route_coverage_failed",
-                self.collection_route_coverage_failed,
-            )
-        )
         print(
             "Resume checkpoint: "
             f"phase={payload.get('phase')} "
@@ -1127,16 +1023,6 @@ class Trainer:
             "phase": phase,
             "collection_step": int(collection_step),
             "initial_collection_steps": int(self.initial_collection_steps),
-            "collection_curriculum_plan": self.collection_curriculum_plan,
-            "collection_route_coverage_success_seen": bool(
-                self.collection_route_coverage_success_seen
-            ),
-            "collection_route_coverage_extra_steps": int(
-                self.collection_route_coverage_extra_steps
-            ),
-            "collection_route_coverage_failed": bool(
-                self.collection_route_coverage_failed
-            ),
             "latent_pretrain_step": int(latent_pretrain_step),
             "initial_learning_steps": int(self.initial_learning_steps),
             "train_step": int(train_step),
@@ -1203,11 +1089,6 @@ class Trainer:
             "train_step": int(train_step),
             "source_log_dir": self.log_dir,
             "training_contract_hash": self.training_contract_hash,
-            "carla_environment_signature_sha256": (
-                self.training_context.get("carla_environment_signature_sha256")
-                if isinstance(self.training_context, dict)
-                else None
-            ),
             "trained_components": ["latent"],
             "checkpoint_extra_components": [
                 "actor_untrained_in_env_model_phase",
@@ -1219,20 +1100,6 @@ class Trainer:
         print(
             "Environment model saved: "
             f"name={model_name} dir={model_dir} replay_samples={replay_samples}"
-        )
-        self._runtime_event(
-            "environment_model_saved",
-            {
-                "phase": phase,
-                "model_dir": model_dir,
-                "model_path": model_path,
-                "replay_buffer_path": replay_buffer_path,
-                "metadata_path": metadata_path,
-                "replay_samples": replay_samples,
-                "collection_step": int(collection_step),
-                "latent_pretrain_step": int(latent_pretrain_step),
-                "train_step": int(train_step),
-            },
         )
 
     def _announce_formal_rl_environment_model(self):
@@ -1299,18 +1166,6 @@ class Trainer:
                 "# Loaded formal RL environment model: "
                 f"name={model_name} dir={model_dir} replay_samples={replay_samples}"
             )
-        self._runtime_event(
-            "environment_model_loaded",
-            {
-                "model_dir": model_dir,
-                "model_path": model_path,
-                "replay_buffer_path": replay_buffer_path,
-                "metadata_path": metadata_path,
-                "replay_samples": replay_samples,
-                "collection_step": collection_step,
-                "latent_pretrain_step": latent_pretrain_step,
-            },
-        )
         return collection_step, latent_pretrain_step
 
     def _prune_model_snapshots(self, phase):
@@ -1378,22 +1233,6 @@ class Trainer:
         )
         self.algo.save_model(snapshot_dir)
         self._prune_model_snapshots(phase)
-        self._runtime_event(
-            "checkpoint_saved",
-            {
-                "phase": phase,
-                "checkpoint_path": self.checkpoint_path,
-                "checkpoint_archive_path": archive_path,
-                "model_dir": self.model_dir,
-                "model_snapshot_dir": snapshot_dir,
-                "replay_buffer_path": replay_buffer_path,
-                "collection_step": int(collection_step),
-                "latent_pretrain_step": int(latent_pretrain_step),
-                "train_step": int(train_step),
-                "episode_t": int(episode_t),
-                "progress": progress,
-            },
-        )
 
     def _remember_progress(self, phase, collection_step, latent_pretrain_step, train_step, episode_t):
         self._runtime_progress = {
@@ -1432,7 +1271,7 @@ class Trainer:
         return collection_step, latent_pretrain_step, train_step
 
     def _collection_policy_name(self):
-        collection_policy = "policy" if self.collect_with_policy else "route-guided curriculum policy"
+        collection_policy = "policy" if self.collect_with_policy else "route-guided policy"
         if not self.collect_with_policy and not getattr(self.env, "route_guided_collection", False):
             collection_policy = "random policy"
         return collection_policy
@@ -1443,58 +1282,20 @@ class Trainer:
                 "formal_rl 入口禁止进入环境采集阶段；请确认运行的是 train_ego_rl.py，"
                 "不是 train_env_model.py。"
             )
-        planned_total = max(0, int(self.initial_collection_steps))
-        coverage_required = self._collection_coverage_required()
-        max_extra_strict_steps = (
-            self._collection_max_extra_strict_steps() if coverage_required else 0
-        )
-        final_limit = planned_total + max_extra_strict_steps
-        if collection_step >= planned_total:
-            if not coverage_required or self.collection_route_coverage_success_seen:
-                return collection_step, t
-            if collection_step >= final_limit:
-                self.collection_route_coverage_failed = True
-                raise RuntimeError(
-                    "collection_route_coverage_failed: strict route PID did not reach "
-                    f"destination within planned={planned_total} "
-                    f"extra={max_extra_strict_steps} collection steps."
-                )
+        if collection_step >= self.initial_collection_steps:
+            return collection_step, t
         self._set_collection_mode(True)
         collection_policy = self._collection_policy_name()
         print(f"# Collect trajectories using {collection_policy}.")
-        if self.collection_curriculum_plan:
-            print(
-                "Collection curriculum: "
-                f"explore={self.collection_curriculum_plan.get('explore_steps', 0)} "
-                f"mixed={self.collection_curriculum_plan.get('mixed_steps', 0)} "
-                f"strict={self.collection_curriculum_plan.get('strict_route_steps', 0)} "
-                f"extra_strict_max={max_extra_strict_steps}"
-            )
         bar = tqdm(
-            range(collection_step + 1, final_limit + 1),
+            range(collection_step + 1, self.initial_collection_steps + 1),
             desc=f"Collect trajectories using {collection_policy}.",
             initial=collection_step,
-            total=final_limit,
+            total=self.initial_collection_steps,
         )
-        extra_announced = False
         for step in bar:
-            if step > planned_total:
-                if not coverage_required or self.collection_route_coverage_success_seen:
-                    break
-                if not extra_announced:
-                    extra_announced = True
-                    print(
-                        "Strict route coverage not completed at planned limit; "
-                        f"extend strict collection by up to {max_extra_strict_steps} steps."
-                    )
-                phase = "environment_collection_strict_extra"
-                progress_step = planned_total
-            else:
-                phase = "environment_collection"
-                progress_step = step - 1
-            self._set_collection_progress(progress_step, planned_total)
             self._remember_progress(
-                phase,
+                "environment_collection",
                 collection_step,
                 latent_pretrain_step,
                 train_step,
@@ -1504,72 +1305,26 @@ class Trainer:
                 self.env,
                 self.ob,
                 t,
-                not self.collect_with_policy,
+                (not self.collect_with_policy) and step <= self.initial_collection_steps,
                 self.writer,
             )
             collection_step = step
-            info = getattr(self.algo, "last_info", {}) or {}
-            if self._strict_route_success_info(info):
-                self.collection_route_coverage_success_seen = True
-            self.collection_route_coverage_extra_steps = max(
-                0,
-                collection_step - planned_total,
-            )
             self._record_collection_step_info(collection_step)
-            self._runtime_training_step(
-                phase,
-                {
-                    "collection_step": int(collection_step),
-                    "latent_pretrain_step": int(latent_pretrain_step),
-                    "train_step": int(train_step),
-                    "episode_t": int(t),
-                    "collection_curriculum_plan": self.collection_curriculum_plan,
-                    "collection_route_coverage_success_seen": bool(
-                        self.collection_route_coverage_success_seen
-                    ),
-                    "collection_route_coverage_extra_steps": int(
-                        self.collection_route_coverage_extra_steps
-                    ),
-                    "info": info,
-                    "episode_summary": getattr(
-                        self.algo, "last_episode_summary", None
-                    ),
-                },
-            )
             self._remember_progress(
-                phase,
+                "environment_collection",
                 collection_step,
                 latent_pretrain_step,
                 train_step,
                 t,
             )
-            if self._checkpoint_due(collection_step, final_limit):
+            if self._checkpoint_due(collection_step, self.initial_collection_steps):
                 self._save_checkpoint(
-                    phase,
+                    "environment_collection",
                     collection_step,
                     latent_pretrain_step,
                     train_step,
                     t,
                 )
-            if (
-                collection_step >= planned_total
-                and (not coverage_required or self.collection_route_coverage_success_seen)
-            ):
-                break
-        if coverage_required and not self.collection_route_coverage_success_seen:
-            self.collection_route_coverage_failed = True
-            self._save_checkpoint(
-                "collection_route_coverage_failed",
-                collection_step,
-                latent_pretrain_step,
-                train_step,
-                t,
-            )
-            raise RuntimeError(
-                "collection_route_coverage_failed: strict route PID did not reach "
-                f"destination within planned={planned_total} "
-                f"extra={max_extra_strict_steps} collection steps."
-            )
         self._save_checkpoint(
             "environment_collection_complete",
             collection_step,
@@ -1631,19 +1386,6 @@ class Trainer:
             )
             self.algo.update_latent(self.writer)
             latent_pretrain_step = step
-            self._runtime_training_step(
-                "latent_pretraining",
-                {
-                    "collection_step": int(collection_step),
-                    "latent_pretrain_step": int(latent_pretrain_step),
-                    "train_step": int(train_step),
-                    "episode_t": int(t),
-                    "learning_steps_latent": int(
-                        getattr(self.algo, "learning_steps_latent", 0)
-                    ),
-                    "replay_buffer_samples": self._current_replay_samples(),
-                },
-            )
             self._remember_progress(
                 "latent_pretraining",
                 collection_step,
@@ -1694,31 +1436,6 @@ class Trainer:
         info = getattr(self.algo, "last_info", {}) or {}
         if not info:
             return
-        phase_code = {
-            "explore": 0.0,
-            "mixed": 1.0,
-            "route_dominant": 2.0,
-            "recovery": 3.0,
-            "strict_route": 4.0,
-        }.get(str(info.get("collection_phase", "")), -1.0)
-        recovery_reason_code = {
-            "": 0.0,
-            "route_deviation": 1.0,
-            "yaw_error": 2.0,
-            "low_speed_no_progress": 3.0,
-        }.get(str(info.get("collection_recovery_reason", "")), -1.0)
-        terminal_reason_code = {
-            "": 0.0,
-            "success": 1.0,
-            "collision": 2.0,
-            "route_deviation": 3.0,
-            "solid_or_offroad_wheel": 4.0,
-            "off_drivable_road": 5.0,
-            "timeout": 6.0,
-            "collection_stalled": 7.0,
-            "carla_timeout": 8.0,
-            "env_step_error": 9.0,
-        }.get(str(info.get("terminal_reason", "")), -1.0)
         scalars = {
             "collection/route_guided_used": float(info.get("route_guided_used", False)),
             "collection/actor_used": float(info.get("actor_used", False)),
@@ -1738,54 +1455,6 @@ class Trainer:
             "collection/executed_accel": info.get("executed_action_accel"),
             "collection/executed_steer": info.get("executed_action_steer"),
             "collection/anti_stall_forced": float(info.get("anti_stall_forced", False)),
-            "collection/curriculum_progress": info.get("collection_progress_fraction"),
-            "collection/progress_total": info.get("collection_progress_total"),
-            "collection/explore_steps": self._collection_plan_value("explore_steps", 0),
-            "collection/mixed_steps": self._collection_plan_value("mixed_steps", 0),
-            "collection/strict_route_steps": self._collection_plan_value(
-                "strict_route_steps", 0
-            ),
-            "collection/strict_start_step": self._collection_plan_value(
-                "strict_start_step", 0
-            ),
-            "collection/route_weight": info.get("collection_route_weight"),
-            "collection/random_weight": info.get("collection_random_weight"),
-            "collection/action_noise_scale": info.get("collection_action_noise_scale"),
-            "collection/random_burst": float(info.get("collection_random_burst", False)),
-            "collection/phase_code": phase_code,
-            "collection/route_coverage_success_seen": float(
-                self.collection_route_coverage_success_seen
-            ),
-            "collection/route_coverage_extra_steps": float(
-                self.collection_route_coverage_extra_steps
-            ),
-            "collection/route_coverage_failed": float(
-                self.collection_route_coverage_failed
-            ),
-            "collection/strict_route_active": float(
-                info.get("collection_strict_route_active", False)
-            ),
-            "collection/recovery_active": float(
-                info.get("collection_recovery_active", False)
-            ),
-            "collection/stalled_steps": info.get("collection_stalled_consecutive_steps"),
-            "collection/low_speed_no_progress": float(
-                info.get("collection_low_speed_no_progress_active", False)
-            ),
-            "collection/low_speed_brake_suppressed": float(
-                info.get("collection_low_speed_brake_suppressed", False)
-            ),
-            "collection/recovery_reason_code": recovery_reason_code,
-            "collection/route_deviation_active": float(
-                info.get("route_deviation", False)
-            ),
-            "collection/route_deviation_distance": info.get(
-                "route_deviation_distance"
-            ),
-            "collection/terminal_reason_code": terminal_reason_code,
-            "collection/boundary_terminal_active": float(
-                info.get("boundary_terminal_active", False)
-            ),
         }
         for tag, value in scalars.items():
             if value is not None:
@@ -2173,10 +1842,6 @@ class Trainer:
                 "# Formal offline warmup: "
                 f"updates={updates} replay_samples={replay_samples}"
             )
-        self._runtime_event(
-            "formal_offline_warmup_start",
-            {"updates": updates, "replay_samples": replay_samples},
-        )
         if self.console_progress_only:
             warmup_steps = range(1, updates + 1)
             bar = None
@@ -2192,15 +1857,6 @@ class Trainer:
             warmup_steps = bar
         for update in warmup_steps:
             self.algo.update_sac(self.writer)
-            self._runtime_training_step(
-                "formal_offline_warmup",
-                {
-                    "warmup_update": int(update),
-                    "warmup_updates": int(updates),
-                    "learning_steps_sac": int(getattr(self.algo, "learning_steps_sac", 0)),
-                    "replay_buffer_samples": replay_samples,
-                },
-            )
             if bar is not None:
                 bar.set_postfix_str(
                     f"sac_step={self.algo.learning_steps_sac}",
@@ -2213,10 +1869,6 @@ class Trainer:
                     self.algo.learning_steps_sac,
                 )
         self.writer.flush()
-        self._runtime_event(
-            "formal_offline_warmup_complete",
-            {"updates": updates, "learning_steps_sac": int(self.algo.learning_steps_sac)},
-        )
 
     def _run_formal_rl_phase(
         self,
@@ -2278,24 +1930,6 @@ class Trainer:
             )
             step_env = step * self.action_repeat
             self._record_train_step_info(step_env)
-            self._runtime_training_step(
-                "formal_rl_training",
-                {
-                    "formal_rl_step": int(train_step),
-                    "formal_rl_env_step": int(step_env),
-                    "collection_step": int(collection_step),
-                    "latent_pretrain_step": int(latent_pretrain_step),
-                    "episode_t": int(t),
-                    "learning_steps_sac": int(getattr(self.algo, "learning_steps_sac", 0)),
-                    "learning_steps_latent": int(
-                        getattr(self.algo, "learning_steps_latent", 0)
-                    ),
-                    "info": getattr(self.algo, "last_info", {}) or {},
-                    "episode_summary": getattr(
-                        self.algo, "last_episode_summary", None
-                    ),
-                },
-            )
             global_env_step = (collection_step + step) * self.action_repeat
             if bar is not None:
                 bar.set_postfix_str(
@@ -2333,7 +1967,6 @@ class Trainer:
         progress = getattr(self, "_runtime_progress", None)
         if progress is None:
             return
-        self._runtime_event("emergency_checkpoint_start", dict(progress))
         self._save_checkpoint(
             f"{progress['phase']}_exception",
             progress["collection_step"],
@@ -2341,31 +1974,8 @@ class Trainer:
             progress["train_step"],
             progress["episode_t"],
         )
-        self._runtime_event("emergency_checkpoint_complete", dict(progress))
 
     def train(self):
-        self._runtime_event(
-            "trainer_train_start",
-            {
-                "num_steps": int(self.num_steps),
-                "initial_collection_steps": int(self.initial_collection_steps),
-                "collection_curriculum_plan": self.collection_curriculum_plan,
-                "initial_learning_steps": int(self.initial_learning_steps),
-                "action_repeat": int(self.action_repeat),
-            },
-        )
-        try:
-            self._train_impl()
-            self._runtime_event("trainer_train_complete")
-        except BaseException as exc:
-            self._runtime_exception("trainer_train_exception", exc)
-            raise
-        finally:
-            logger = current_run_logger() or self.runtime_logger
-            if logger is not None:
-                logger.flush()
-
-    def _train_impl(self):
         self.start_time = time()
         self._last_env_speed_time = self.start_time
         self._last_env_speed_step = 0

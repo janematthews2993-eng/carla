@@ -15,7 +15,6 @@ DEFAULT_HOST = "127.0.0.1"
 EXPECTED_CARLA_VERSION = "0.9.16"
 NVIDIA_VULKAN_ICD = Path("/usr/share/vulkan/icd.d/nvidia_icd.json")
 CARLA_READY_POLL_SECONDS = 0.5
-RUNTIME_LOG_DIR_ENV = "SAFE_E2E_RUNTIME_LOG_DIR"
 
 
 @dataclass(frozen=True)
@@ -406,9 +405,8 @@ def start_carla_server(
     if _port_is_open(host, stream_port):
         raise RuntimeError(f"CARLA streaming port is already in use: {host}:{stream_port}")
 
-    runtime_log_dir = os.environ.get(RUNTIME_LOG_DIR_ENV)
-    log_dir = Path(runtime_log_dir) / "carla_server" if runtime_log_dir else Path("logs")
-    log_dir.mkdir(parents=True, exist_ok=True)
+    log_dir = Path("logs")
+    log_dir.mkdir(exist_ok=True)
     log_path = log_dir / f"carla_server_{port}.log"
     log_path.write_text("", encoding="utf-8")
     _, gpu_env, native_offscreen_env, xvfb_offscreen_env = _build_carla_launch_envs(
