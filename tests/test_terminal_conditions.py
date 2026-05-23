@@ -4,6 +4,7 @@ import sys
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
@@ -49,6 +50,52 @@ def _base_terminal_env(collection_mode=True):
     return env
 
 
+def _base_control_env(collection_mode=True, speed=0.0):
+    env = object.__new__(CarlaEnv)
+    env.action_space = SimpleNamespace(
+        low=np.array([-3.0, -1.0], dtype=np.float32),
+        high=np.array([3.0, 1.0], dtype=np.float32),
+    )
+    env.collection_mode = collection_mode
+    env.brake_deadband = 0.05
+    env.max_brake = 0.14
+    env.applied_control = np.array([0.0, 0.0, 0.0], dtype=np.float32)
+    env.anti_stall_forced = False
+    env.anti_stall_active = False
+    env.min_moving_forced = False
+    env.throttle_before_envelope = 0.0
+    env.throttle_after_envelope = 0.0
+    env.steer_safety_clamped = False
+    env.steer_safety_speed_limited = False
+    env.collection_low_speed_brake_suppressed = False
+    env.low_speed_steps = 0
+    env.adaptive_control_enabled = False
+    env.front_vehicle = False
+    env.anti_stall_speed = 0.65
+    env.collection_recovery_min_speed_mps = 1.00
+    env.collection_suppress_random_brake_when_slow = True
+    env.collection_min_throttle_when_slow = 0.40
+    env.collection_action_brake_cap = 0.06
+    env.min_moving_throttle = 0.20
+    env.anti_stall_throttle = 0.30
+    env.formal_rl_disable_anti_stall = True
+    env.formal_speed_limit_control_enabled = False
+    env.formal_curriculum_enabled = False
+    env.max_allowed_speed_mps = 0.0
+    env.formal_throttle_cap = 1.0
+    env.formal_max_steer = 1.0
+    env.route_guided_max_steer = 0.85
+    env.max_throttle_delta = 1.0
+    env.max_brake_delta = 1.0
+    env.max_steer_control_delta = 1.0
+    env.formal_max_steer_control_delta = 1.0
+    env.ego = SimpleNamespace(
+        get_velocity=lambda: SimpleNamespace(x=float(speed), y=0.0, z=0.0)
+    )
+    env._adaptive_control_context = lambda speed: {"front_vehicle_blocked": False}
+    return env
+
+
 def test_route_deviation_grace_zero_terminates_same_step():
     env = _base_terminal_env(collection_mode=True)
 
@@ -85,45 +132,107 @@ def test_collection_stalled_terminal_is_collection_only():
 
 
 def test_collection_low_speed_random_brake_gets_min_throttle():
-    env = object.__new__(CarlaEnv)
-    env.action_space = SimpleNamespace(
-        low=np.array([-3.0, -1.0], dtype=np.float32),
-        high=np.array([3.0, 1.0], dtype=np.float32),
-    )
-    env.collection_mode = True
-    env.brake_deadband = 0.05
-    env.max_brake = 0.14
-    env.applied_control = np.array([0.0, 0.0, 0.0], dtype=np.float32)
-    env.anti_stall_forced = False
-    env.anti_stall_active = False
-    env.min_moving_forced = False
-    env.throttle_before_envelope = 0.0
-    env.throttle_after_envelope = 0.0
-    env.steer_safety_clamped = False
-    env.steer_safety_speed_limited = False
-    env.low_speed_steps = 0
-    env.adaptive_control_enabled = False
-    env.front_vehicle = False
-    env.anti_stall_speed = 0.65
-    env.collection_recovery_min_speed_mps = 0.65
-    env.collection_suppress_random_brake_when_slow = True
-    env.collection_min_throttle_when_slow = 0.36
-    env.min_moving_throttle = 0.20
-    env.anti_stall_throttle = 0.30
-    env.formal_speed_limit_control_enabled = False
-    env.max_allowed_speed_mps = 0.0
-    env.formal_throttle_cap = 1.0
-    env.max_throttle_delta = 1.0
-    env.max_brake_delta = 1.0
-    env.max_steer_control_delta = 1.0
-    env.formal_max_steer_control_delta = 1.0
-    env.ego = SimpleNamespace(
-        get_velocity=lambda: SimpleNamespace(x=0.0, y=0.0, z=0.0)
-    )
-    env._adaptive_control_context = lambda speed: {"front_vehicle_blocked": False}
+    env = _base_control_env(collection_mode=True, speed=0.0)
 
     control = env._action_to_control(np.array([-3.0, 0.0], dtype=np.float32))
 
     assert control.brake == 0.0
     assert control.throttle >= env.collection_min_throttle_when_slow
+    assert env.collection_low_speed_brake_suppressed is True
+
+
+def test_collection_random_brake_is_capped_when_moving():
+    env = _base_control_env(collection_mode=True, speed=5.0)
+
+    control = env._action_to_control(np.array([-3.0, 0.0], dtype=np.float32))
+
+    assert control.brake <= env.collection_action_brake_cap
+    assert env.collection_low_speed_brake_suppressed is False
+
+
+def test_formal_random_brake_is_not_collection_capped():
+    env = _base_control_env(collection_mode=False, speed=5.0)
+
+    control = env._action_to_control(np.array([-3.0, 0.0], dtype=np.float32))
+
+    assert control.brake == pytest.approx(env.max_brake)
+
+
+def test_collection_pid_noise_brake_is_capped():
+    class FixedRng:
+        def __init__(self):
+            self.values = iter([-1.0, 0.0])
+
+        def uniform(self, low, high):
+            return next(self.values)
+
+    env = _base_control_env(collection_mode=True, speed=5.0)
+    env.route_guided_collection = True
+    env.collection_pid_noise = True
+    env.collection_strict_route_active = False
+    env.collection_recovery_active = False
+    env.collection_steer_noise_std = 0.0
+    env.collection_accel_noise_std = 0.0
+    env.collection_noise_decay_steps = 0
+    env.collection_noise_step = 0
+    env.collection_use_uniform_noise = True
+    env.collection_accel_noise_uniform = 1.0
+    env.collection_steer_noise_uniform = 1.0
+    env.collection_route_guard_distance_m = 999.0
+    env.collection_route_guard_yaw_rad = 999.0
+    env.collection_pid_noise_brake_cap = 0.06
+    env.collection_suppress_random_brake_when_slow = False
+    env.rng = FixedRng()
+    env.ego = SimpleNamespace(
+        get_location=lambda: SimpleNamespace(),
+        get_velocity=lambda: SimpleNamespace(x=5.0, y=0.0, z=0.0),
+    )
+    env._last_route_progress = 0.0
+    env._route_progress_and_deviation = lambda location, reference_progress: (0.0, 0.0)
+    env._get_state = lambda: np.array([0.0, 0.0, 5.0], dtype=np.float32)
+    control = SimpleNamespace(throttle=0.4, brake=0.0, steer=0.0)
+
+    result = env._apply_collection_pid_noise(control)
+
+    assert result.brake == env.collection_pid_noise_brake_cap
+    assert result.brake <= env.max_brake
+
+
+def test_collection_pid_noise_low_speed_gets_min_throttle():
+    class FixedRng:
+        def __init__(self):
+            self.values = iter([-1.0, 0.0])
+
+        def uniform(self, low, high):
+            return next(self.values)
+
+    env = _base_control_env(collection_mode=True, speed=0.0)
+    env.route_guided_collection = True
+    env.collection_pid_noise = True
+    env.collection_strict_route_active = False
+    env.collection_recovery_active = False
+    env.collection_steer_noise_std = 0.0
+    env.collection_accel_noise_std = 0.0
+    env.collection_noise_decay_steps = 0
+    env.collection_noise_step = 0
+    env.collection_use_uniform_noise = True
+    env.collection_accel_noise_uniform = 1.0
+    env.collection_steer_noise_uniform = 1.0
+    env.collection_route_guard_distance_m = 999.0
+    env.collection_route_guard_yaw_rad = 999.0
+    env.collection_pid_noise_brake_cap = 0.06
+    env.rng = FixedRng()
+    env.ego = SimpleNamespace(
+        get_location=lambda: SimpleNamespace(),
+        get_velocity=lambda: SimpleNamespace(x=0.0, y=0.0, z=0.0),
+    )
+    env._last_route_progress = 0.0
+    env._route_progress_and_deviation = lambda location, reference_progress: (0.0, 0.0)
+    env._get_state = lambda: np.array([0.0, 0.0, 0.0], dtype=np.float32)
+    control = SimpleNamespace(throttle=0.2, brake=0.0, steer=0.0)
+
+    result = env._apply_collection_pid_noise(control)
+
+    assert result.brake == 0.0
+    assert result.throttle >= env.collection_min_throttle_when_slow
     assert env.collection_low_speed_brake_suppressed is True

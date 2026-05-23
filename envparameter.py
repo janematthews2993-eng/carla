@@ -518,26 +518,26 @@ USER_FORCE_ROUTE_GUIDED_PID_CONTROL = False
 # 路线参考是否固定为 start 到 destination：True 表示按配置路线采集。
 USER_ROUTE_REFERENCE_START_TO_DESTINATION = True
 
-# 采集阶段是否给 PID 动作加噪声：True 表示沿全局路线同时大幅探索动作。
+# 采集阶段是否给 PID 动作加噪声：True 表示沿全局路线保留小幅探索动作。
 USER_COLLECTION_PID_NOISE = True
 
-# 采集阶段转向噪声标准差：大幅扩大 ego 转向探索范围。
-USER_COLLECTION_STEER_NOISE_STD = 0.55
+# 采集阶段转向噪声标准差：限制 ego 随机横摆，防止采集时冲出路线。
+USER_COLLECTION_STEER_NOISE_STD = 0.12
 
-# 采集阶段加速度噪声标准差：大幅探索油门/刹车动作。
-USER_COLLECTION_ACCEL_NOISE_STD = 0.95
+# 采集阶段加速度噪声标准差：限制随机刹停。
+USER_COLLECTION_ACCEL_NOISE_STD = 0.20
 
 # 采集噪声衰减步数：0 表示全采集阶段保持大探索。
 USER_COLLECTION_NOISE_DECAY_STEPS = 0
 
-# 采集阶段是否使用均匀噪声：True 比高斯噪声更稳定覆盖全动作范围。
+# 采集阶段是否使用均匀噪声：True 表示用有界扰动覆盖动作范围。
 USER_COLLECTION_USE_UNIFORM_NOISE = True
 
 # 采集阶段油门/刹车控制噪声幅度。
-USER_COLLECTION_ACCEL_NOISE_UNIFORM = 1.20
+USER_COLLECTION_ACCEL_NOISE_UNIFORM = 0.20
 
 # 采集阶段转向控制噪声幅度。
-USER_COLLECTION_STEER_NOISE_UNIFORM = 0.75
+USER_COLLECTION_STEER_NOISE_UNIFORM = 0.16
 
 # 采集阶段路线偏差安全护栏，单位米，超过后暂时减小探索噪声。
 USER_COLLECTION_ROUTE_GUARD_DISTANCE_M = 3.5
@@ -546,23 +546,23 @@ USER_COLLECTION_ROUTE_GUARD_DISTANCE_M = 3.5
 USER_COLLECTION_ROUTE_GUARD_YAW_RAD = 0.85
 
 # 采集课程：路线权重从低到高，随机探索保留残差。
-USER_COLLECTION_ROUTE_MIX_START = 0.10
-USER_COLLECTION_ROUTE_MIX_END = 0.90
+USER_COLLECTION_ROUTE_MIX_START = 0.55
+USER_COLLECTION_ROUTE_MIX_END = 1.00
 USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS = 40000
 
-# 采集三阶段比例：早期强随机、中期混合、末期 strict route PID。
+# 采集三阶段比例：早期路线主导探索、中期混合、末期 strict route PID。
 # 真实步数由 train_env_model.py 的 USER_INITIAL_COLLECTION_STEPS 自动计算。
-USER_COLLECTION_EXPLORE_FRACTION = 0.35
+USER_COLLECTION_EXPLORE_FRACTION = 0.15
 USER_COLLECTION_MIXED_FRACTION = 0.45
-USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.20
+USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.40
 
-# 采集动作噪声：早期大噪声，后期保留少量探索。
-USER_COLLECTION_ACTION_NOISE_START = 0.85
-USER_COLLECTION_ACTION_NOISE_END = 0.18
+# 采集动作噪声：只保留小扰动，避免随机强刹车和强转向。
+USER_COLLECTION_ACTION_NOISE_START = 0.20
+USER_COLLECTION_ACTION_NOISE_END = 0.04
 
-# 采集随机 burst：早期频繁完整随机动作，后期少量随机扰动。
-USER_COLLECTION_RANDOM_BURST_PROB_START = 0.35
-USER_COLLECTION_RANDOM_BURST_PROB_END = 0.06
+# 采集随机 burst：极低概率，避免采集车突然反向制动。
+USER_COLLECTION_RANDOM_BURST_PROB_START = 0.04
+USER_COLLECTION_RANDOM_BURST_PROB_END = 0.00
 
 # 采集末期是否强制执行 route-guided PID：True 表示末期忽略随机动作，保证完整路线采集。
 USER_COLLECTION_STRICT_ROUTE_ENABLED = True
@@ -588,13 +588,13 @@ USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M = 3.5
 USER_COLLECTION_RECOVERY_YAW_RAD = 0.85
 
 # 采集低速恢复阈值：低于该速度且路线进展不足时认为可能停滞，单位 m/s。
-USER_COLLECTION_RECOVERY_MIN_SPEED_MPS = 0.65
+USER_COLLECTION_RECOVERY_MIN_SPEED_MPS = 1.00
 
 # 采集停滞进展阈值：单步路线进展小于该值且低速时计入停滞，单位米。
 USER_COLLECTION_RECOVERY_PROGRESS_EPSILON_M = 0.03
 
 # 采集停滞恢复宽限步数：连续低速无进展超过该值后 route PID 接管；0 表示立即接管。
-USER_COLLECTION_RECOVERY_GRACE_STEPS = 2
+USER_COLLECTION_RECOVERY_GRACE_STEPS = 0
 
 # 采集卡停终止宽限步数：连续低速无路线进展超过该值后终止本回合并写 collection_stalled；只在采集阶段生效。
 USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS = 24
@@ -603,7 +603,19 @@ USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS = 24
 USER_COLLECTION_SUPPRESS_RANDOM_BRAKE_WHEN_SLOW = True
 
 # 采集低速防停最小油门：随机动作导致低速刹停时至少给到该油门。
-USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW = 0.36
+USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW = 0.40
+
+# 采集随机动作允许的最小归一化加速度：限制随机动作直接打成强刹车。
+USER_COLLECTION_MIN_NORMALIZED_ACCEL = -0.05
+
+# 采集随机动作转向上限：只限制随机分量，不限制 strict route PID。
+USER_COLLECTION_RANDOM_STEER_LIMIT = 0.45
+
+# 采集 actor 动作刹车上限：非障碍场景只允许轻刹。
+USER_COLLECTION_ACTION_BRAKE_CAP = 0.06
+
+# 采集 PID 噪声额外刹车上限：保留原 PID 障碍刹车，不允许噪声制造强刹。
+USER_COLLECTION_PID_NOISE_BRAKE_CAP = 0.06
 
 # ------------------------------------------------------------------------------
 # 调试路线显示参数
@@ -703,7 +715,7 @@ def make_collection_curriculum_plan(
     mixed_fraction=None,
     strict_route_fraction=None,
 ):
-    """按采集总步数生成早期强随机/中期混合/末期 strict route 三阶段计划。"""
+    """按采集总步数生成路线主导探索/中期混合/末期 strict route 三阶段计划。"""
     try:
         total_steps = int(total_steps)
     except (TypeError, ValueError):
@@ -714,7 +726,7 @@ def make_collection_curriculum_plan(
         USER_COLLECTION_EXPLORE_FRACTION
         if explore_fraction is None
         else explore_fraction,
-        0.35,
+        0.15,
     )
     mixed_fraction = _clamped_fraction(
         USER_COLLECTION_MIXED_FRACTION if mixed_fraction is None else mixed_fraction,
@@ -724,13 +736,13 @@ def make_collection_curriculum_plan(
         USER_COLLECTION_STRICT_ROUTE_FRACTION
         if strict_route_fraction is None
         else strict_route_fraction,
-        0.20,
+        0.40,
     )
     fraction_sum = explore_fraction + mixed_fraction + strict_fraction
     if fraction_sum <= 0.0:
-        explore_fraction = 0.35
+        explore_fraction = 0.15
         mixed_fraction = 0.45
-        strict_fraction = 0.20
+        strict_fraction = 0.40
         fraction_sum = 1.0
     explore_fraction /= fraction_sum
     mixed_fraction /= fraction_sum
@@ -985,6 +997,10 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "collection_stalled_terminal_grace_steps",
     "collection_suppress_random_brake_when_slow",
     "collection_min_throttle_when_slow",
+    "collection_min_normalized_accel",
+    "collection_random_steer_limit",
+    "collection_action_brake_cap",
+    "collection_pid_noise_brake_cap",
     "terminate_on_offroad",
     "formal_terminate_on_solid_or_offroad",
     "solid_or_offroad_terminal_grace_steps",
@@ -1463,6 +1479,12 @@ def _base_environment_params(runtime_config=None):
             ),
             "collection_min_throttle_when_slow": (
                 USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW
+            ),
+            "collection_min_normalized_accel": USER_COLLECTION_MIN_NORMALIZED_ACCEL,
+            "collection_random_steer_limit": USER_COLLECTION_RANDOM_STEER_LIMIT,
+            "collection_action_brake_cap": USER_COLLECTION_ACTION_BRAKE_CAP,
+            "collection_pid_noise_brake_cap": (
+                USER_COLLECTION_PID_NOISE_BRAKE_CAP
             ),
             "draw_global_route_blue_line": USER_DRAW_GLOBAL_ROUTE_BLUE_LINE,
             "global_route_blue_line_life_time": (USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME),
@@ -2004,6 +2026,10 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "collection_stalled_terminal_grace_steps",
         "collection_suppress_random_brake_when_slow",
         "collection_min_throttle_when_slow",
+        "collection_min_normalized_accel",
+        "collection_random_steer_limit",
+        "collection_action_brake_cap",
+        "collection_pid_noise_brake_cap",
         "control_smoothing_alpha",
         "max_accel_delta",
         "max_steer_delta",

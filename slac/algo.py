@@ -1319,6 +1319,16 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         explore_end = self._env_float(env, "collection_explore_end_fraction", 0.35)
         strict_enabled = self._env_bool(env, "collection_strict_route_enabled", False)
         strict_start = self._env_float(env, "collection_strict_route_start_fraction", 1.0)
+        min_accel = float(np.clip(
+            self._env_float(env, "collection_min_normalized_accel", float(low[0])),
+            float(low[0]),
+            float(high[0]),
+        ))
+        random_steer_limit = float(np.clip(
+            self._env_float(env, "collection_random_steer_limit", float(high[1])),
+            0.0,
+            max(abs(float(low[1])), abs(float(high[1]))),
+        ))
         explore_end = float(np.clip(explore_end, 0.0, 1.0))
         strict_start = float(np.clip(strict_start, explore_end, 1.0))
         strict_active = strict_enabled and progress >= strict_start
@@ -1345,6 +1355,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
                 "collection_random_burst_prob": burst_prob,
                 "collection_random_burst": burst,
                 "collection_strict_route_active": True,
+                "collection_min_normalized_accel": min_accel,
+                "collection_random_steer_limit": random_steer_limit,
                 "collection_route_action_accel": float(route_action[0]),
                 "collection_route_action_steer": float(route_action[1]),
                 "collection_random_action_accel": float(random_action[0]),
@@ -1378,11 +1390,15 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
 
         burst = bool(self.rng.random() < burst_prob)
         target_random = self.rng.uniform(low=low, high=high, size=self.action_shape).astype(np.float32)
+        target_random[0] = max(float(target_random[0]), min_accel)
+        target_random[1] = float(np.clip(target_random[1], -random_steer_limit, random_steer_limit))
         if burst:
             random_action = target_random
         else:
             self.random_action = 0.55 * self.random_action + 0.45 * target_random
             random_action = self.random_action.astype(np.float32, copy=True)
+        random_action[0] = max(float(random_action[0]), min_accel)
+        random_action[1] = float(np.clip(random_action[1], -random_steer_limit, random_steer_limit))
 
         span = high - low
         noise = self.rng.uniform(
@@ -1391,6 +1407,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             size=self.action_shape,
         ).astype(np.float32)
         action = route_weight * route_action + random_weight * random_action + noise
+        action[0] = max(float(action[0]), min_accel)
         action = np.clip(action, low, high).astype(np.float32)
         self.random_action = action.astype(np.float32, copy=True)
         self.last_collection_curriculum_info = {
@@ -1404,6 +1421,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             "collection_random_burst_prob": burst_prob,
             "collection_random_burst": burst,
             "collection_strict_route_active": False,
+            "collection_min_normalized_accel": min_accel,
+            "collection_random_steer_limit": random_steer_limit,
             "collection_route_action_accel": float(route_action[0]),
             "collection_route_action_steer": float(route_action[1]),
             "collection_random_action_accel": float(random_action[0]),

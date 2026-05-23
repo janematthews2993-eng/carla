@@ -509,6 +509,18 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "collection_min_throttle_when_slow": float(
                     env_params["collection_min_throttle_when_slow"]
                 ),
+                "collection_min_normalized_accel": float(
+                    env_params["collection_min_normalized_accel"]
+                ),
+                "collection_random_steer_limit": float(
+                    env_params["collection_random_steer_limit"]
+                ),
+                "collection_action_brake_cap": float(
+                    env_params["collection_action_brake_cap"]
+                ),
+                "collection_pid_noise_brake_cap": float(
+                    env_params["collection_pid_noise_brake_cap"]
+                ),
                 "control_smoothing_alpha": float(env_params["control_smoothing_alpha"]),
                 "max_accel_delta": float(env_params["max_accel_delta"]),
                 "max_steer_delta": float(env_params["max_steer_delta"]),

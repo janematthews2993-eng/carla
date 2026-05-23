@@ -320,6 +320,18 @@ class CarlaEnv(gym.Env):
         self.collection_min_throttle_when_slow = float(
             np.clip(params['collection_min_throttle_when_slow'], 0.0, 1.0)
         )
+        self.collection_min_normalized_accel = float(
+            np.clip(params.get('collection_min_normalized_accel', -0.05), -1.0, 1.0)
+        )
+        self.collection_random_steer_limit = float(
+            np.clip(params.get('collection_random_steer_limit', 0.45), 0.0, 1.0)
+        )
+        self.collection_action_brake_cap = float(
+            np.clip(params.get('collection_action_brake_cap', 0.06), 0.0, 1.0)
+        )
+        self.collection_pid_noise_brake_cap = float(
+            np.clip(params.get('collection_pid_noise_brake_cap', 0.06), 0.0, 1.0)
+        )
         self.collection_progress_step = 0
         self.collection_progress_total = self.collection_route_mix_warmup_steps
         self.collection_progress_fraction = 0.0
@@ -2781,6 +2793,11 @@ class CarlaEnv(gym.Env):
             target_control[1] = 0.0
         if target_control[0] > 0 and self.applied_control[1] > 0.02:
             target_control[0] = 0.0
+        if self.collection_mode:
+            target_control[1] = min(
+                target_control[1],
+                float(getattr(self, "collection_action_brake_cap", self.max_brake)),
+            )
 
         if formal_mode and self.adaptive_control_enabled and adaptive_context is not None:
             route_error_active = bool(adaptive_context["route_error_active"]) or self.steer_safety_clamped
@@ -2951,7 +2968,6 @@ class CarlaEnv(gym.Env):
         current_action = np.clip(np.asarray(action, dtype=np.float32), self.action_space.low, self.action_space.high)
         self.anti_stall_forced = False
         self.min_moving_forced = False
-        self.collection_low_speed_brake_suppressed = False
         self.applied_action = current_action.copy()
         self.current_action = current_action.copy()
         self.applied_control = np.array(
@@ -3047,6 +3063,7 @@ class CarlaEnv(gym.Env):
         target_waypoint = self._route_guided_target_waypoint()
         if not self._route_guided_pid_enabled() or self.controller is None or target_waypoint is None:
             return None
+        self.collection_low_speed_brake_suppressed = False
         control = self.controller.run_step(self.pid_target_speed_mps, target_waypoint)
         control.reverse = False
         control.hand_brake = False
@@ -3107,6 +3124,11 @@ class CarlaEnv(gym.Env):
         if scale <= 0.0:
             return control
 
+        try:
+            speed_mps = float(get_speed(self.ego))
+        except Exception:
+            speed_mps = 0.0
+
         guard_scale = 1.0
         try:
             _, route_deviation = self._route_progress_and_deviation(
@@ -3123,6 +3145,7 @@ class CarlaEnv(gym.Env):
             guard_scale = 1.0
 
         scale *= guard_scale
+        base_brake = float(control.brake)
         if self.collection_use_uniform_noise:
             accel_noise = float(
                 self.rng.uniform(
@@ -3152,11 +3175,30 @@ class CarlaEnv(gym.Env):
             control.throttle = max(0.0, float(control.throttle) + accel_noise)
             control.brake = float(control.brake) - accel_noise
         control.throttle = float(np.clip(control.throttle, 0.0, 1.0))
-        control.brake = float(np.clip(control.brake, 0.0, 1.0))
+        brake_cap = float(self.max_brake)
+        noise_brake_cap = float(
+            getattr(self, "collection_pid_noise_brake_cap", self.max_brake)
+        )
+        if noise_brake_cap >= 0.0:
+            brake_cap = min(brake_cap, max(base_brake, noise_brake_cap))
+        control.brake = float(np.clip(control.brake, 0.0, brake_cap))
         control.steer = float(np.clip(
             float(control.steer) + steer_noise,
             -self.route_guided_max_steer,
             self.route_guided_max_steer))
+        if (
+            self.collection_suppress_random_brake_when_slow
+            and speed_mps < max(self.collection_recovery_min_speed_mps, self.anti_stall_speed)
+        ):
+            control.brake = 0.0
+            control.throttle = max(
+                float(control.throttle),
+                self._steer_aware_throttle_floor(
+                    max(self.collection_min_throttle_when_slow, self.min_moving_throttle),
+                    control.steer,
+                ),
+            )
+            self.collection_low_speed_brake_suppressed = True
         return control
 
     def route_guided_action(self, force_pending=False):
