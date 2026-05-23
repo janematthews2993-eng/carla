@@ -528,6 +528,9 @@ USER_COLLECTION_RECOVERY_PROGRESS_EPSILON_M = 0.03
 # 采集停滞恢复宽限步数：连续低速无进展超过该值后 route PID 接管；0 表示立即接管。
 USER_COLLECTION_RECOVERY_GRACE_STEPS = 2
 
+# 采集卡停终止宽限步数：连续低速无路线进展超过该值后终止本回合并写 collection_stalled；只在采集阶段生效。
+USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS = 24
+
 # 采集低速时是否抑制随机刹车：True 表示低速随机刹车不会让 ego 持续停在路中间。
 USER_COLLECTION_SUPPRESS_RANDOM_BRAKE_WHEN_SLOW = True
 
@@ -766,6 +769,7 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "collection_recovery_min_speed_mps",
     "collection_recovery_progress_epsilon_m",
     "collection_recovery_grace_steps",
+    "collection_stalled_terminal_grace_steps",
     "collection_suppress_random_brake_when_slow",
     "collection_min_throttle_when_slow",
     "terminate_on_offroad",
@@ -1165,6 +1169,9 @@ def _base_environment_params(runtime_config=None):
             ),
             "collection_recovery_grace_steps": (
                 USER_COLLECTION_RECOVERY_GRACE_STEPS
+            ),
+            "collection_stalled_terminal_grace_steps": (
+                USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS
             ),
             "collection_suppress_random_brake_when_slow": (
                 USER_COLLECTION_SUPPRESS_RANDOM_BRAKE_WHEN_SLOW
@@ -1658,6 +1665,7 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "collection_recovery_min_speed_mps",
         "collection_recovery_progress_epsilon_m",
         "collection_recovery_grace_steps",
+        "collection_stalled_terminal_grace_steps",
         "collection_suppress_random_brake_when_slow",
         "collection_min_throttle_when_slow",
         "control_smoothing_alpha",

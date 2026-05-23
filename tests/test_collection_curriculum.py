@@ -86,3 +86,10 @@ def test_collection_curriculum_strict_route_overrides_randomness():
     assert algo.last_collection_curriculum_info["collection_random_weight"] == pytest.approx(0.0)
     assert algo.last_collection_curriculum_info["collection_action_noise_scale"] == pytest.approx(0.0)
     assert algo.last_collection_curriculum_info["collection_strict_route_active"] is True
+
+
+def test_formal_guard_rejects_collection_recovery_leak():
+    with pytest.raises(RuntimeError, match="actor-only"):
+        LatentPolicySafetyCriticSlac._assert_formal_collection_guards_disabled(
+            {"collection_recovery_active": True}
+        )

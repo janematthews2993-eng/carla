@@ -3,6 +3,8 @@ import os
 import sys
 from types import SimpleNamespace
 
+import numpy as np
+
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
@@ -10,12 +12,12 @@ if ROOT_DIR not in sys.path:
 from gym_carla.envs.carla_env import CarlaEnv
 
 
-def test_route_deviation_grace_zero_terminates_same_step():
+def _base_terminal_env(collection_mode=True):
     env = object.__new__(CarlaEnv)
     env.collision_sensor = SimpleNamespace(history=[])
     env.reset_step = 1
     env.time_step = 5
-    env.collection_mode = True
+    env.collection_mode = collection_mode
     env.formal_terminate_on_solid_or_offroad = False
     env._last_solid_or_offroad_active = False
     env.solid_or_offroad_consecutive_steps = 0
@@ -31,11 +33,24 @@ def test_route_deviation_grace_zero_terminates_same_step():
     env.empty_control_consecutive_steps = 0
     env.progress_stall_consecutive_steps = 0
     env.stuck_consecutive_steps = 0
+    env.isStuck = False
+    env.isIdleStuck = False
     env.stuck_terminal_grace_steps = 40
     env.dest = None
     env.max_time_episode = 999
     env.isOutOfRoute = False
+    env.isOutOfLane = False
+    env.isSolidOrOffroad = False
     env.terminal_reason = ""
+    env.collection_low_speed_no_progress_active = False
+    env.collection_stalled_consecutive_steps = 0
+    env.collection_stalled_terminal_grace_steps = 24
+    env._last_route_progress_delta = 0.0
+    return env
+
+
+def test_route_deviation_grace_zero_terminates_same_step():
+    env = _base_terminal_env(collection_mode=True)
 
     def refresh_violation_counters():
         env._last_route_deviation_active = True
@@ -46,3 +61,69 @@ def test_route_deviation_grace_zero_terminates_same_step():
     assert env._terminal() is True
     assert env.isOutOfRoute is True
     assert env.terminal_reason == "route_deviation"
+
+
+def test_collection_stalled_terminal_is_collection_only():
+    env = _base_terminal_env(collection_mode=True)
+    env.collection_low_speed_no_progress_active = True
+    env.collection_stalled_consecutive_steps = 3
+    env.collection_stalled_terminal_grace_steps = 2
+    env._refresh_violation_counters = lambda: None
+
+    assert env._terminal() is True
+    assert env.isStuck is True
+    assert env.terminal_reason == "collection_stalled"
+
+    formal_env = _base_terminal_env(collection_mode=False)
+    formal_env.collection_low_speed_no_progress_active = True
+    formal_env.collection_stalled_consecutive_steps = 3
+    formal_env.collection_stalled_terminal_grace_steps = 2
+    formal_env._refresh_violation_counters = lambda: None
+
+    assert formal_env._terminal() is False
+    assert formal_env.terminal_reason == ""
+
+
+def test_collection_low_speed_random_brake_gets_min_throttle():
+    env = object.__new__(CarlaEnv)
+    env.action_space = SimpleNamespace(
+        low=np.array([-3.0, -1.0], dtype=np.float32),
+        high=np.array([3.0, 1.0], dtype=np.float32),
+    )
+    env.collection_mode = True
+    env.brake_deadband = 0.05
+    env.max_brake = 0.14
+    env.applied_control = np.array([0.0, 0.0, 0.0], dtype=np.float32)
+    env.anti_stall_forced = False
+    env.anti_stall_active = False
+    env.min_moving_forced = False
+    env.throttle_before_envelope = 0.0
+    env.throttle_after_envelope = 0.0
+    env.steer_safety_clamped = False
+    env.steer_safety_speed_limited = False
+    env.low_speed_steps = 0
+    env.adaptive_control_enabled = False
+    env.front_vehicle = False
+    env.anti_stall_speed = 0.65
+    env.collection_recovery_min_speed_mps = 0.65
+    env.collection_suppress_random_brake_when_slow = True
+    env.collection_min_throttle_when_slow = 0.36
+    env.min_moving_throttle = 0.20
+    env.anti_stall_throttle = 0.30
+    env.formal_speed_limit_control_enabled = False
+    env.max_allowed_speed_mps = 0.0
+    env.formal_throttle_cap = 1.0
+    env.max_throttle_delta = 1.0
+    env.max_brake_delta = 1.0
+    env.max_steer_control_delta = 1.0
+    env.formal_max_steer_control_delta = 1.0
+    env.ego = SimpleNamespace(
+        get_velocity=lambda: SimpleNamespace(x=0.0, y=0.0, z=0.0)
+    )
+    env._adaptive_control_context = lambda speed: {"front_vehicle_blocked": False}
+
+    control = env._action_to_control(np.array([-3.0, 0.0], dtype=np.float32))
+
+    assert control.brake == 0.0
+    assert control.throttle >= env.collection_min_throttle_when_slow
+    assert env.collection_low_speed_brake_suppressed is True

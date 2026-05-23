@@ -282,6 +282,10 @@ class CarlaEnv(gym.Env):
             0,
             int(params['collection_recovery_grace_steps']),
         )
+        self.collection_stalled_terminal_grace_steps = max(
+            0,
+            int(params['collection_stalled_terminal_grace_steps']),
+        )
         self.collection_suppress_random_brake_when_slow = bool(
             params['collection_suppress_random_brake_when_slow']
         )
@@ -459,6 +463,7 @@ class CarlaEnv(gym.Env):
         self.throttle_after_envelope = 0.0
         self.steer_safety_clamped = False
         self.steer_safety_speed_limited = False
+        self.collection_low_speed_brake_suppressed = False
         self.low_speed_steps = 0
         self.stuck_consecutive_steps = 0
         self.progress_stall_consecutive_steps = 0
@@ -468,6 +473,9 @@ class CarlaEnv(gym.Env):
         self.collection_recovery_active = False
         self.collection_recovery_reason = ""
         self.collection_strict_route_active = False
+        self.collection_stalled_consecutive_steps = 0
+        self.collection_low_speed_no_progress_active = False
+        self.collection_low_speed_brake_suppressed = False
         self.episode_control_steps = 0
         self.zero_throttle_steps = 0
         self.empty_control_steps = 0
@@ -510,6 +518,13 @@ class CarlaEnv(gym.Env):
             self._route_guided_control_pending = None
             self._last_route_guided_diagnostics = {}
             self.controller = None
+            self.collection_recovery_consecutive_steps = 0
+            self.collection_recovery_active = False
+            self.collection_recovery_reason = ""
+            self.collection_strict_route_active = False
+            self.collection_stalled_consecutive_steps = 0
+            self.collection_low_speed_no_progress_active = False
+            self.collection_low_speed_brake_suppressed = False
 
     def set_collection_progress(self, step, total_steps=None):
         try:
@@ -653,6 +668,9 @@ class CarlaEnv(gym.Env):
                 self.collection_recovery_active = False
                 self.collection_recovery_reason = ""
                 self.collection_strict_route_active = False
+                self.collection_stalled_consecutive_steps = 0
+                self.collection_low_speed_no_progress_active = False
+                self.collection_low_speed_brake_suppressed = False
                 self.episode_control_steps = 0
                 self.zero_throttle_steps = 0
                 self.empty_control_steps = 0
@@ -2378,6 +2396,8 @@ class CarlaEnv(gym.Env):
         self.collection_recovery_reason = ""
         if not self.collection_mode or not self._route_guided_pid_enabled() or self.ego is None:
             self.collection_recovery_consecutive_steps = 0
+            self.collection_stalled_consecutive_steps = 0
+            self.collection_low_speed_no_progress_active = False
             return False
 
         progress_delta = 0.0
@@ -2403,6 +2423,7 @@ class CarlaEnv(gym.Env):
         except Exception:
             speed_mps = 0.0
 
+        front_blocked = bool(getattr(self, 'front_vehicle', False))
         deviation_trigger = (
             self.collection_recovery_route_deviation_m > 0.0
             and deviation > self.collection_recovery_route_deviation_m
@@ -2415,11 +2436,15 @@ class CarlaEnv(gym.Env):
             self.collection_recovery_min_speed_mps > 0.0
             and speed_mps <= self.collection_recovery_min_speed_mps
             and progress_delta <= self.collection_recovery_progress_epsilon_m
+            and not front_blocked
         )
+        self.collection_low_speed_no_progress_active = bool(stall_candidate)
         if stall_candidate:
             self.collection_recovery_consecutive_steps += 1
+            self.collection_stalled_consecutive_steps += 1
         else:
             self.collection_recovery_consecutive_steps = 0
+            self.collection_stalled_consecutive_steps = 0
         stall_trigger = (
             stall_candidate
             and self.collection_recovery_consecutive_steps
@@ -2564,6 +2589,7 @@ class CarlaEnv(gym.Env):
             force_drive = True
             self.min_moving_forced = True
             self.anti_stall_active = True
+            self.collection_low_speed_brake_suppressed = True
         elif self._anti_stall_enabled() and target_control[1] <= 1e-6:
             if speed < self.anti_stall_speed or self.low_speed_steps >= 2:
                 throttle_floor = self._steer_aware_throttle_floor(
@@ -2655,6 +2681,7 @@ class CarlaEnv(gym.Env):
         current_action = np.clip(np.asarray(action, dtype=np.float32), self.action_space.low, self.action_space.high)
         self.anti_stall_forced = False
         self.min_moving_forced = False
+        self.collection_low_speed_brake_suppressed = False
         self.applied_action = current_action.copy()
         self.current_action = current_action.copy()
         self.applied_control = np.array(
@@ -2788,6 +2815,8 @@ class CarlaEnv(gym.Env):
         if (
             not self.collection_pid_noise
             or not self._route_guided_pid_enabled()
+            or self.collection_strict_route_active
+            or self.collection_recovery_active
             or (
                 self.collection_steer_noise_std <= 0.0
                 and self.collection_accel_noise_std <= 0.0
@@ -2864,6 +2893,7 @@ class CarlaEnv(gym.Env):
         if not self._route_guided_pid_enabled():
             self._route_guided_control_pending = None
             return None
+        self.collection_strict_route_active = self._collection_strict_route_should_control()
         force_refresh = self.local_route_planer is None or not getattr(self, "local_waypoints", None)
         self._refresh_route_from_current_position(force=force_refresh)
         self._draw_global_route_blue_line()
@@ -2879,6 +2909,82 @@ class CarlaEnv(gym.Env):
 
     def sample_route_guided_action(self):
         return self.route_guided_action()
+
+    def _assert_formal_collection_guards_inactive(self, route_guided_used):
+        if self.collection_mode:
+            return
+        active = []
+        if route_guided_used:
+            active.append("route_guided_used")
+        for name in (
+            "collection_recovery_active",
+            "collection_strict_route_active",
+            "collection_low_speed_no_progress_active",
+            "collection_low_speed_brake_suppressed",
+        ):
+            if bool(getattr(self, name, False)):
+                active.append(name)
+        if active:
+            raise RuntimeError(
+                "Formal RL collection guard triggered: %s. Formal RL must remain actor-only."
+                % ", ".join(active)
+            )
+
+    def _print_step_failure_diagnostics(self, label, exc=None):
+        try:
+            location = self.ego.get_location() if self.ego is not None else None
+            loc_text = (
+                "x={:.2f},y={:.2f},z={:.2f}".format(
+                    float(location.x),
+                    float(location.y),
+                    float(location.z),
+                )
+                if location is not None
+                else "none"
+            )
+        except Exception:
+            loc_text = "unknown"
+        try:
+            speed_mps = float(get_speed(self.ego)) if self.ego is not None else 0.0
+        except Exception:
+            speed_mps = 0.0
+        control = getattr(self, "applied_control", np.zeros(3, dtype=np.float32))
+        try:
+            throttle = float(control[0])
+            brake = float(control[1])
+            steer = float(control[2])
+        except Exception:
+            throttle = 0.0
+            brake = 0.0
+            steer = 0.0
+        exc_text = "" if exc is None else " exc={}".format(exc)
+        print(
+            "{}: episode={} step={} loc={} speed={:.3f} "
+            "throttle={:.3f} brake={:.3f} steer={:.3f} "
+            "progress_delta={:.3f} route_deviation={:.3f} "
+            "collection_mode={} phase={} recovery={} reason={} strict={} "
+            "low_speed_no_progress={} stalled_steps={} terminal_reason={}{}.".format(
+                label,
+                int(getattr(self, "reset_step", -1)),
+                int(getattr(self, "time_step", -1)),
+                loc_text,
+                speed_mps,
+                throttle,
+                brake,
+                steer,
+                float(getattr(self, "_last_route_progress_delta", 0.0)),
+                float(getattr(self, "_last_route_deviation", 0.0)),
+                bool(getattr(self, "collection_mode", False)),
+                self._collection_phase(),
+                bool(getattr(self, "collection_recovery_active", False)),
+                str(getattr(self, "collection_recovery_reason", "")),
+                bool(getattr(self, "collection_strict_route_active", False)),
+                bool(getattr(self, "collection_low_speed_no_progress_active", False)),
+                int(getattr(self, "collection_stalled_consecutive_steps", 0)),
+                str(getattr(self, "terminal_reason", "")),
+                exc_text,
+            )
+        )
 
     def _wait_for_sensor_frame(self, frame):
         sensor_managers = [
@@ -3001,8 +3107,7 @@ class CarlaEnv(gym.Env):
                 self.action_space.low,
                 self.action_space.high)
             current_action, act, route_guided_used = self._step_control_from_action(action)
-            if route_guided_used and not self.collection_mode:
-                raise RuntimeError("Formal/eval step used route-guided PID despite actor-only mode.")
+            self._assert_formal_collection_guards_inactive(route_guided_used)
             if route_guided_used and self.formal_pid_forbidden and not self.collection_mode:
                 raise RuntimeError("Formal RL PID guard triggered: route-guided PID is forbidden.")
             self.current_action = current_action
@@ -3041,9 +3146,10 @@ class CarlaEnv(gym.Env):
             self._set_spectator()
 
             return (obs, current_reward, is_done, False, copy.deepcopy(self.info))
-        except carla.TimeoutException:
+        except carla.TimeoutException as exc:
             self.carla_timeout_count += 1
-            print('Env step() CARLA timeout')
+            self.terminal_reason = "carla_timeout"
+            self._print_step_failure_diagnostics('Env step() CARLA timeout', exc)
             if not self.collection_mode:
                 raise
             time.sleep(self.env_step_error_sleep)
@@ -3052,14 +3158,16 @@ class CarlaEnv(gym.Env):
         except RuntimeError as exc:
             if "route-guided PID" in str(exc) or not self.collection_mode:
                 raise
-            print('Env step() error')
+            self.terminal_reason = "env_step_error"
+            self._print_step_failure_diagnostics('Env step() error', exc)
             time.sleep(self.env_step_error_sleep)
             self.info.update(self._get_step_info(False))
             return (self._get_obs(), 0.0, True, True, copy.deepcopy(self.info))
-        except Exception:
+        except Exception as exc:
             if not self.collection_mode:
                 raise
-            print('Env step() error')
+            self.terminal_reason = "env_step_error"
+            self._print_step_failure_diagnostics('Env step() error', exc)
             time.sleep(self.env_step_error_sleep)
             self.info.update(self._get_step_info(False))
             return (self._get_obs(), 0.0, True, True, copy.deepcopy(self.info))
@@ -3189,8 +3297,9 @@ class CarlaEnv(gym.Env):
                 commands = [carla.command.DestroyActor(actor_id) for actor_id in batch_ids]
                 try:
                     self.client.apply_batch_sync(commands, False)
-                except carla.TimeoutException:
+                except carla.TimeoutException as exc:
                     self.destroy_timeout_count += 1
+                    self._print_step_failure_diagnostics('CARLA actor destroy timeout', exc)
                     try:
                         self.client.apply_batch(commands)
                     except Exception:
@@ -3330,6 +3439,28 @@ class CarlaEnv(gym.Env):
             self.terminal_reason = "off_drivable_road"
             return True
 
+        collection_stalled_grace = max(0, int(self.collection_stalled_terminal_grace_steps))
+        if (
+            self.collection_mode
+            and self.collection_low_speed_no_progress_active
+            and self.collection_stalled_consecutive_steps > collection_stalled_grace
+        ):
+            print(
+                'Collection stalled! Episode %d cost %d steps '
+                'low_speed_no_progress %d grace %d progress_delta %.3f '
+                'route_deviation %.3f .' % (
+                    self.reset_step,
+                    self.time_step,
+                    self.collection_stalled_consecutive_steps,
+                    collection_stalled_grace,
+                    self._last_route_progress_delta,
+                    self._last_route_deviation,
+                )
+            )
+            self.isStuck = True
+            self.terminal_reason = "collection_stalled"
+            return True
+
         idle_stuck_threshold = max(1, int(self.stuck_terminal_grace_steps))
         if (
             formal_mode
@@ -3449,6 +3580,10 @@ class CarlaEnv(gym.Env):
                 "solid_or_offroad_terminal_grace_steps": int(
                     self.solid_or_offroad_terminal_grace_steps
                 ),
+                "collection_stalled": "collection_mode_only",
+                "collection_stalled_terminal_grace_steps": int(
+                    self.collection_stalled_terminal_grace_steps
+                ),
                 "destination_distance_m": self.destination_success_distance_m,
                 "max_time_episode": int(self.max_time_episode),
             },
@@ -3504,6 +3639,9 @@ class CarlaEnv(gym.Env):
                 ),
                 "collection_recovery_grace_steps": int(
                     self.collection_recovery_grace_steps
+                ),
+                "collection_stalled_terminal_grace_steps": int(
+                    self.collection_stalled_terminal_grace_steps
                 ),
                 "collection_suppress_random_brake_when_slow": bool(
                     self.collection_suppress_random_brake_when_slow
@@ -3690,6 +3828,18 @@ class CarlaEnv(gym.Env):
             "collection_recovery_reason": str(self.collection_recovery_reason),
             "collection_recovery_consecutive_steps": int(
                 self.collection_recovery_consecutive_steps
+            ),
+            "collection_stalled_consecutive_steps": int(
+                self.collection_stalled_consecutive_steps
+            ),
+            "collection_low_speed_no_progress_active": bool(
+                self.collection_low_speed_no_progress_active
+            ),
+            "collection_low_speed_brake_suppressed": bool(
+                self.collection_low_speed_brake_suppressed
+            ),
+            "collection_stalled_terminal_grace_steps": int(
+                self.collection_stalled_terminal_grace_steps
             ),
             "yaw_error": yaw_error,
             "distance_to_destination": distance_to_destination,

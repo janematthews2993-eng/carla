@@ -413,6 +413,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "collection_recovery_grace_steps": int(
                     env_params["collection_recovery_grace_steps"]
                 ),
+                "collection_stalled_terminal_grace_steps": int(
+                    env_params["collection_stalled_terminal_grace_steps"]
+                ),
                 "collection_suppress_random_brake_when_slow": bool(
                     env_params["collection_suppress_random_brake_when_slow"]
                 ),

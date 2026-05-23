@@ -106,6 +106,14 @@ class CarlaWrapper(gym.Wrapper):
     def collection_recovery_reason(self):
         return str(getattr(self.env, "collection_recovery_reason", ""))
 
+    @property
+    def collection_low_speed_no_progress_active(self):
+        return bool(getattr(self.env, "collection_low_speed_no_progress_active", False))
+
+    @property
+    def collection_low_speed_brake_suppressed(self):
+        return bool(getattr(self.env, "collection_low_speed_brake_suppressed", False))
+
     def set_collection_mode(self, enabled: bool):
         if hasattr(self.env, "set_collection_mode"):
             self.env.set_collection_mode(enabled)

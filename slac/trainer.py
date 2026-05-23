@@ -1469,6 +1469,9 @@ class Trainer:
             "solid_or_offroad_wheel": 4.0,
             "off_drivable_road": 5.0,
             "timeout": 6.0,
+            "collection_stalled": 7.0,
+            "carla_timeout": 8.0,
+            "env_step_error": 9.0,
         }.get(str(info.get("terminal_reason", "")), -1.0)
         scalars = {
             "collection/route_guided_used": float(info.get("route_guided_used", False)),
@@ -1500,6 +1503,13 @@ class Trainer:
             ),
             "collection/recovery_active": float(
                 info.get("collection_recovery_active", False)
+            ),
+            "collection/stalled_steps": info.get("collection_stalled_consecutive_steps"),
+            "collection/low_speed_no_progress": float(
+                info.get("collection_low_speed_no_progress_active", False)
+            ),
+            "collection/low_speed_brake_suppressed": float(
+                info.get("collection_low_speed_brake_suppressed", False)
             ),
             "collection/recovery_reason_code": recovery_reason_code,
             "collection/route_deviation_active": float(

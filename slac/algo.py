@@ -1459,6 +1459,24 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_scaled_policy_action = scaled_action
         return scaled_action
 
+    @staticmethod
+    def _assert_formal_collection_guards_disabled(info):
+        active = []
+        for name in (
+            "route_guided_used",
+            "collection_recovery_active",
+            "collection_strict_route_active",
+            "collection_low_speed_no_progress_active",
+            "collection_low_speed_brake_suppressed",
+        ):
+            if bool(info.get(name, False)):
+                active.append(name)
+        if active:
+            raise RuntimeError(
+                "Formal RL collection guard triggered: %s. Formal RL must remain actor-only."
+                % ", ".join(active)
+            )
+
     def step(self, env, ob, t, is_random, writer=None):
         del writer
         
@@ -1475,8 +1493,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         state, reward, done, _, info = env.step(action)
         if is_random and self.last_collection_curriculum_info:
             info.update(self.last_collection_curriculum_info)
-        if not is_random and info.get("route_guided_used", False):
-            raise RuntimeError("Formal RL step used route-guided PID despite actor-only mode.")
+        if not is_random:
+            self._assert_formal_collection_guards_disabled(info)
         replay_action = self._executed_action_from_info(info, action)
         self._attach_action_info(info, action, replay_action)
         self.last_info = dict(info)
