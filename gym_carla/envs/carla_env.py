@@ -18,7 +18,6 @@ import numpy as np
 import random
 import sys
 import time
-from types import SimpleNamespace
 
 np.bool8 = np.bool_  # type: ignore[attr-defined]
 
@@ -333,59 +332,6 @@ class CarlaEnv(gym.Env):
         self.collection_pid_noise_brake_cap = float(
             np.clip(params.get('collection_pid_noise_brake_cap', 0.06), 0.0, 1.0)
         )
-        self.collection_corridor_exploration = bool(
-            params.get('collection_corridor_exploration', True)
-        )
-        self.collection_corridor_lateral_offset_max_m = max(
-            0.0,
-            float(params.get('collection_corridor_lateral_offset_max_m', 1.40)),
-        )
-        self.collection_corridor_lateral_offset_lane_fraction = float(
-            np.clip(
-                params.get('collection_corridor_lateral_offset_lane_fraction', 0.35),
-                0.0,
-                1.0,
-            )
-        )
-        self.collection_corridor_lookahead_jitter_m = max(
-            0.0,
-            float(params.get('collection_corridor_lookahead_jitter_m', 3.0)),
-        )
-        self.collection_corridor_target_speed_min_mps = max(
-            0.0,
-            float(params.get('collection_corridor_target_speed_min_mps', 3.5)),
-        )
-        self.collection_corridor_target_speed_max_mps = max(
-            self.collection_corridor_target_speed_min_mps,
-            float(params.get('collection_corridor_target_speed_max_mps', 7.0)),
-        )
-        self.collection_corridor_resample_steps = max(
-            1,
-            int(params.get('collection_corridor_resample_steps', 8)),
-        )
-        self.collection_solid_or_offroad_grace_steps = max(
-            0,
-            int(params.get('collection_solid_or_offroad_grace_steps', 0)),
-        )
-        self.collection_offroad_grace_steps = max(
-            0,
-            int(params.get('collection_offroad_grace_steps', 0)),
-        )
-        self.collection_route_deviation_grace_steps = max(
-            0,
-            int(params.get('collection_route_deviation_grace_steps', 0)),
-        )
-        self.collection_boundary_recovery_hold_steps = max(
-            0,
-            int(params.get('collection_boundary_recovery_hold_steps', 0)),
-        )
-        self.collection_boundary_recovery_remaining_steps = 0
-        self.collection_corridor_offset_unit = 0.0
-        self.collection_corridor_lookahead_delta_m = 0.0
-        self.collection_corridor_target_speed_mps = float(self.target_speed_mps)
-        self.collection_corridor_lateral_offset_m = 0.0
-        self.collection_corridor_scale = 0.0
-        self.collection_corridor_last_sample_step = -1
         self.collection_progress_step = 0
         self.collection_progress_total = self.collection_route_mix_warmup_steps
         self.collection_progress_fraction = 0.0
@@ -571,13 +517,6 @@ class CarlaEnv(gym.Env):
         self.collection_stalled_consecutive_steps = 0
         self.collection_low_speed_no_progress_active = False
         self.collection_low_speed_brake_suppressed = False
-        self.collection_boundary_recovery_remaining_steps = 0
-        self.collection_corridor_offset_unit = 0.0
-        self.collection_corridor_lookahead_delta_m = 0.0
-        self.collection_corridor_target_speed_mps = float(self.target_speed_mps)
-        self.collection_corridor_lateral_offset_m = 0.0
-        self.collection_corridor_scale = 0.0
-        self.collection_corridor_last_sample_step = -1
         self.episode_control_steps = 0
         self.zero_throttle_steps = 0
         self.empty_control_steps = 0
@@ -627,7 +566,6 @@ class CarlaEnv(gym.Env):
             self.collection_stalled_consecutive_steps = 0
             self.collection_low_speed_no_progress_active = False
             self.collection_low_speed_brake_suppressed = False
-            self.collection_boundary_recovery_remaining_steps = 0
 
     def set_collection_progress(self, step, total_steps=None):
         try:
@@ -973,13 +911,6 @@ class CarlaEnv(gym.Env):
                 self.collection_stalled_consecutive_steps = 0
                 self.collection_low_speed_no_progress_active = False
                 self.collection_low_speed_brake_suppressed = False
-                self.collection_boundary_recovery_remaining_steps = 0
-                self.collection_corridor_offset_unit = 0.0
-                self.collection_corridor_lookahead_delta_m = 0.0
-                self.collection_corridor_target_speed_mps = float(self.target_speed_mps)
-                self.collection_corridor_lateral_offset_m = 0.0
-                self.collection_corridor_scale = 0.0
-                self.collection_corridor_last_sample_step = -1
                 self.episode_control_steps = 0
                 self.zero_throttle_steps = 0
                 self.empty_control_steps = 0
@@ -2223,13 +2154,6 @@ class CarlaEnv(gym.Env):
         self._last_route_deviation_active = route_deviation_active
         self._last_solid_or_offroad_active = boundary_active
         self._last_offroad_active = offroad_active or boundary_active
-        if self.collection_mode and (
-            route_deviation_active or offroad_active or boundary_active
-        ):
-            self.collection_boundary_recovery_remaining_steps = max(
-                self.collection_boundary_recovery_remaining_steps,
-                self.collection_boundary_recovery_hold_steps,
-            )
         if route_deviation_active:
             self.route_deviation_consecutive_steps += 1
         else:
@@ -2242,28 +2166,17 @@ class CarlaEnv(gym.Env):
             self.solid_or_offroad_consecutive_steps += 1
         else:
             self.solid_or_offroad_consecutive_steps = 0
-        if self.collection_mode:
-            self._effective_route_deviation_grace_steps = (
-                self.collection_route_deviation_grace_steps
+        self._effective_route_deviation_grace_steps = (
+            self._effective_terminal_grace(self.route_deviation_grace_steps)
+        )
+        self._effective_offroad_terminal_grace_steps = (
+            self._effective_terminal_grace(self.offroad_terminal_grace_steps)
+        )
+        self._effective_solid_or_offroad_terminal_grace_steps = (
+            self._effective_terminal_grace(
+                self.solid_or_offroad_terminal_grace_steps
             )
-            self._effective_offroad_terminal_grace_steps = (
-                self.collection_offroad_grace_steps
-            )
-            self._effective_solid_or_offroad_terminal_grace_steps = (
-                self.collection_solid_or_offroad_grace_steps
-            )
-        else:
-            self._effective_route_deviation_grace_steps = (
-                self._effective_terminal_grace(self.route_deviation_grace_steps)
-            )
-            self._effective_offroad_terminal_grace_steps = (
-                self._effective_terminal_grace(self.offroad_terminal_grace_steps)
-            )
-            self._effective_solid_or_offroad_terminal_grace_steps = (
-                self._effective_terminal_grace(
-                    self.solid_or_offroad_terminal_grace_steps
-                )
-            )
+        )
 
     def _refresh_route_from_current_position(self, force=False):
         if not self._route_guided_pid_enabled() or self.ego is None or self.dest is None:
@@ -2793,12 +2706,6 @@ class CarlaEnv(gym.Env):
             speed_mps = 0.0
 
         front_blocked = bool(getattr(self, 'front_vehicle', False))
-        boundary_hold_active = self.collection_boundary_recovery_remaining_steps > 0
-        if boundary_hold_active:
-            self.collection_boundary_recovery_remaining_steps = max(
-                0,
-                self.collection_boundary_recovery_remaining_steps - 1,
-            )
         deviation_trigger = (
             self.collection_recovery_route_deviation_m > 0.0
             and deviation > self.collection_recovery_route_deviation_m
@@ -2830,8 +2737,6 @@ class CarlaEnv(gym.Env):
             self.collection_recovery_reason = "route_deviation"
         elif yaw_trigger:
             self.collection_recovery_reason = "yaw_error"
-        elif boundary_hold_active:
-            self.collection_recovery_reason = "boundary_recovery"
         elif stall_trigger:
             self.collection_recovery_reason = "low_speed_no_progress"
 
@@ -3095,107 +3000,10 @@ class CarlaEnv(gym.Env):
         current_action = self._smooth_action(action)
         return current_action, self._action_to_control(current_action), False
 
-    def _collection_exploration_scale(self):
-        if (
-            not self.collection_mode
-            or not self.collection_corridor_exploration
-            or self.collection_strict_route_active
-            or self.collection_recovery_active
-            or self.collection_boundary_recovery_remaining_steps > 0
-        ):
-            return 0.0
-        progress = float(np.clip(self.collection_progress_fraction, 0.0, 1.0))
-        explore_end = float(np.clip(self.collection_explore_end_fraction, 0.0, 1.0))
-        strict_start = float(
-            np.clip(self.collection_strict_route_start_fraction, explore_end, 1.0)
-        )
-        if progress < explore_end:
-            return 1.0
-        if progress >= strict_start:
-            return 0.0
-        denominator = max(1e-6, strict_start - explore_end)
-        return float(np.clip(1.0 - (progress - explore_end) / denominator, 0.0, 1.0))
-
-    def _refresh_collection_corridor_target(self):
-        scale = self._collection_exploration_scale()
-        self.collection_corridor_scale = scale
-        if scale <= 0.0:
-            self.collection_corridor_offset_unit = 0.0
-            self.collection_corridor_lookahead_delta_m = 0.0
-            self.collection_corridor_target_speed_mps = float(self.pid_target_speed_mps)
-            self.collection_corridor_lateral_offset_m = 0.0
-            return
-        resample_due = (
-            self.collection_corridor_last_sample_step < 0
-            or self.time_step - self.collection_corridor_last_sample_step
-            >= self.collection_corridor_resample_steps
-        )
-        if resample_due:
-            self.collection_corridor_offset_unit = float(self.rng.uniform(-1.0, 1.0))
-            self.collection_corridor_lookahead_delta_m = float(
-                self.rng.uniform(
-                    -self.collection_corridor_lookahead_jitter_m,
-                    self.collection_corridor_lookahead_jitter_m,
-                )
-            )
-            self.collection_corridor_target_speed_mps = float(
-                self.rng.uniform(
-                    self.collection_corridor_target_speed_min_mps,
-                    self.collection_corridor_target_speed_max_mps,
-                )
-            )
-            self.collection_corridor_last_sample_step = int(self.time_step)
-
-    def _collection_effective_target_distance(self):
-        self._refresh_collection_corridor_target()
-        target_distance = float(self.route_guided_target_distance)
-        target_distance += (
-            self.collection_corridor_scale
-            * float(self.collection_corridor_lookahead_delta_m)
-        )
-        return max(4.0, target_distance)
-
-    def _collection_effective_target_speed(self):
-        base_speed = float(self.pid_target_speed_mps)
-        scale = float(np.clip(self.collection_corridor_scale, 0.0, 1.0))
-        if scale <= 0.0:
-            return base_speed
-        random_speed = float(self.collection_corridor_target_speed_mps)
-        return float(max(0.0, (1.0 - scale) * base_speed + scale * random_speed))
-
-    def _collection_offset_route_waypoint(self, waypoint):
-        scale = float(np.clip(self.collection_corridor_scale, 0.0, 1.0))
-        self.collection_corridor_lateral_offset_m = 0.0
-        if scale <= 0.0 or waypoint is None:
-            return waypoint
-        transform = getattr(waypoint, "transform", None)
-        if transform is None:
-            return waypoint
-        lane_width = float(getattr(waypoint, "lane_width", 4.0) or 4.0)
-        if not math.isfinite(lane_width) or lane_width <= 0.0:
-            lane_width = 4.0
-        max_offset = min(
-            self.collection_corridor_lateral_offset_max_m,
-            lane_width * self.collection_corridor_lateral_offset_lane_fraction,
-        )
-        offset_m = float(self.collection_corridor_offset_unit) * max_offset * scale
-        self.collection_corridor_lateral_offset_m = offset_m
-        if abs(offset_m) <= 1e-6:
-            return waypoint
-        yaw_rad = math.radians(float(transform.rotation.yaw) + 90.0)
-        location = transform.location
-        offset_location = carla.Location(
-            x=float(location.x) + math.cos(yaw_rad) * offset_m,
-            y=float(location.y) + math.sin(yaw_rad) * offset_m,
-            z=float(location.z),
-        )
-        offset_transform = carla.Transform(offset_location, transform.rotation)
-        return SimpleNamespace(transform=offset_transform, lane_width=lane_width)
-
     def _state_reference_waypoint(self):
         if not self.local_waypoints:
             return self.target_waypoint
-        target_distance = self._collection_effective_target_distance()
+        target_distance = max(4.0, float(self.route_guided_target_distance))
         if self.ego is not None and self.route_guided_target_distance > 0.0:
             last_location = self.ego.get_location()
             path_distance = 0.0
@@ -3249,22 +3057,6 @@ class CarlaEnv(gym.Env):
             "route_guided_control_throttle": float(control.throttle),
             "route_guided_control_brake": float(control.brake),
             "route_guided_control_steer": float(control.steer),
-            "collection_corridor_exploration_active": bool(
-                self.collection_mode and self.collection_corridor_scale > 0.0
-            ),
-            "collection_corridor_scale": float(self.collection_corridor_scale),
-            "collection_corridor_lateral_offset_m": float(
-                self.collection_corridor_lateral_offset_m
-            ),
-            "collection_corridor_lookahead_delta_m": float(
-                self.collection_corridor_lookahead_delta_m
-            ),
-            "collection_corridor_target_speed_mps": float(
-                self.collection_corridor_target_speed_mps
-            ),
-            "collection_boundary_recovery_remaining_steps": int(
-                self.collection_boundary_recovery_remaining_steps
-            ),
         }
 
     def _route_guided_control(self):
@@ -3272,9 +3064,7 @@ class CarlaEnv(gym.Env):
         if not self._route_guided_pid_enabled() or self.controller is None or target_waypoint is None:
             return None
         self.collection_low_speed_brake_suppressed = False
-        target_waypoint = self._collection_offset_route_waypoint(target_waypoint)
-        target_speed_mps = self._collection_effective_target_speed()
-        control = self.controller.run_step(target_speed_mps, target_waypoint)
+        control = self.controller.run_step(self.pid_target_speed_mps, target_waypoint)
         control.reverse = False
         control.hand_brake = False
         control.manual_gear_shift = False
@@ -4159,21 +3949,12 @@ class CarlaEnv(gym.Env):
                 "route_deviation_terminal_grace_steps": int(
                     self.route_deviation_grace_steps
                 ),
-                "collection_route_deviation_grace_steps": int(
-                    self.collection_route_deviation_grace_steps
-                ),
                 "solid_or_offroad_wheel": bool(
                     self.formal_terminate_on_solid_or_offroad
                 ),
                 "solid_or_offroad_wheel_phase": "all_modes",
                 "solid_or_offroad_terminal_grace_steps": int(
                     self.solid_or_offroad_terminal_grace_steps
-                ),
-                "collection_solid_or_offroad_grace_steps": int(
-                    self.collection_solid_or_offroad_grace_steps
-                ),
-                "collection_offroad_grace_steps": int(
-                    self.collection_offroad_grace_steps
                 ),
                 "collection_stalled": "collection_mode_only",
                 "collection_stalled_terminal_grace_steps": int(
@@ -4260,30 +4041,6 @@ class CarlaEnv(gym.Env):
                 ),
                 "collection_min_throttle_when_slow": float(
                     self.collection_min_throttle_when_slow
-                ),
-                "collection_corridor_exploration": bool(
-                    self.collection_corridor_exploration
-                ),
-                "collection_corridor_lateral_offset_max_m": float(
-                    self.collection_corridor_lateral_offset_max_m
-                ),
-                "collection_corridor_lateral_offset_lane_fraction": float(
-                    self.collection_corridor_lateral_offset_lane_fraction
-                ),
-                "collection_corridor_lookahead_jitter_m": float(
-                    self.collection_corridor_lookahead_jitter_m
-                ),
-                "collection_corridor_target_speed_min_mps": float(
-                    self.collection_corridor_target_speed_min_mps
-                ),
-                "collection_corridor_target_speed_max_mps": float(
-                    self.collection_corridor_target_speed_max_mps
-                ),
-                "collection_corridor_resample_steps": int(
-                    self.collection_corridor_resample_steps
-                ),
-                "collection_boundary_recovery_hold_steps": int(
-                    self.collection_boundary_recovery_hold_steps
                 ),
                 "force_route_guided_pid_guarded_by_collection_mode": True,
                 "raw_action_input": "CarlaWrapper maps normalized agent action to raw env action space",
@@ -4480,22 +4237,6 @@ class CarlaEnv(gym.Env):
             ),
             "collection_stalled_terminal_grace_steps": int(
                 self.collection_stalled_terminal_grace_steps
-            ),
-            "collection_boundary_recovery_remaining_steps": int(
-                self.collection_boundary_recovery_remaining_steps
-            ),
-            "collection_corridor_exploration_active": bool(
-                self.collection_mode and self.collection_corridor_scale > 0.0
-            ),
-            "collection_corridor_scale": float(self.collection_corridor_scale),
-            "collection_corridor_lateral_offset_m": float(
-                self.collection_corridor_lateral_offset_m
-            ),
-            "collection_corridor_lookahead_delta_m": float(
-                self.collection_corridor_lookahead_delta_m
-            ),
-            "collection_corridor_target_speed_mps": float(
-                self.collection_corridor_target_speed_mps
             ),
             "yaw_error": yaw_error,
             "distance_to_destination": distance_to_destination,

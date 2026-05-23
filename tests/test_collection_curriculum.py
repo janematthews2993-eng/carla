@@ -24,17 +24,17 @@ class _CollectionEnv:
     action_space = _ActionSpace()
     collection_mode = True
     route_guided_collection = True
-    collection_route_mix_start = 0.45
+    collection_route_mix_start = 0.55
     collection_route_mix_end = 1.00
-    collection_explore_end_fraction = 0.25
+    collection_explore_end_fraction = 0.15
     collection_action_noise_start = 0.0
     collection_action_noise_end = 0.0
     collection_random_burst_prob_start = 0.0
     collection_random_burst_prob_end = 0.0
     collection_strict_route_enabled = True
-    collection_strict_route_start_fraction = 0.70
+    collection_strict_route_start_fraction = 0.60
     collection_min_normalized_accel = -0.05
-    collection_random_steer_limit = 0.70
+    collection_random_steer_limit = 0.45
 
     def __init__(self):
         self.collection_progress_fraction = 0.0
@@ -60,16 +60,16 @@ def test_collection_curriculum_plan_scales_from_total_steps():
     plan_40000 = make_collection_curriculum_plan(40000)
     plan_5000 = make_collection_curriculum_plan(5000)
 
-    assert plan_40000["explore_steps"] == 10000
+    assert plan_40000["explore_steps"] == 6000
     assert plan_40000["mixed_steps"] == 18000
-    assert plan_40000["strict_route_steps"] == 12000
-    assert plan_40000["strict_start_step"] == 28000
+    assert plan_40000["strict_route_steps"] == 16000
+    assert plan_40000["strict_start_step"] == 24000
     assert plan_40000["max_extra_strict_steps"] == 4000
 
-    assert plan_5000["explore_steps"] == 1250
+    assert plan_5000["explore_steps"] == 750
     assert plan_5000["mixed_steps"] == 2250
-    assert plan_5000["strict_route_steps"] == 1500
-    assert plan_5000["strict_start_step"] == 3500
+    assert plan_5000["strict_route_steps"] == 2000
+    assert plan_5000["strict_start_step"] == 3000
     assert plan_5000["max_extra_strict_steps"] == 1000
 
 
@@ -95,7 +95,7 @@ def test_collection_curriculum_weights_grow_and_actions_stay_bounded():
     late = algo._sample_collection_action(env)
     late_weight = algo.last_collection_curriculum_info["collection_route_weight"]
 
-    assert early_weight == pytest.approx(0.45)
+    assert early_weight == pytest.approx(0.55)
     assert late_weight == pytest.approx(1.00)
     assert late_weight > early_weight
     assert np.all(early >= env.action_space.low)
@@ -107,22 +107,22 @@ def test_collection_curriculum_weights_grow_and_actions_stay_bounded():
 
 def test_collection_curriculum_piecewise_explore_mixed_strict():
     env = _CollectionEnv()
-    env.collection_action_noise_start = 0.35
-    env.collection_action_noise_end = 0.03
-    env.collection_random_burst_prob_start = 0.08
+    env.collection_action_noise_start = 0.20
+    env.collection_action_noise_end = 0.04
+    env.collection_random_burst_prob_start = 0.04
     env.collection_random_burst_prob_end = 0.00
     algo = _algo()
 
     env.collection_progress_fraction = 0.0
     algo._sample_collection_action(env)
     assert algo.last_collection_curriculum_info["collection_phase"] == "explore"
-    assert algo.last_collection_curriculum_info["collection_route_weight"] == pytest.approx(0.45)
-    assert algo.last_collection_curriculum_info["collection_action_noise_scale"] == pytest.approx(0.35)
+    assert algo.last_collection_curriculum_info["collection_route_weight"] == pytest.approx(0.55)
+    assert algo.last_collection_curriculum_info["collection_action_noise_scale"] == pytest.approx(0.20)
 
-    env.collection_progress_fraction = 0.25
+    env.collection_progress_fraction = 0.15
     algo._sample_collection_action(env)
     assert algo.last_collection_curriculum_info["collection_phase"] == "mixed"
-    assert algo.last_collection_curriculum_info["collection_route_weight"] == pytest.approx(0.56)
+    assert algo.last_collection_curriculum_info["collection_route_weight"] == pytest.approx(0.64)
 
     env.collection_progress_fraction = 1.0
     action = algo._sample_collection_action(env)

@@ -521,11 +521,11 @@ USER_ROUTE_REFERENCE_START_TO_DESTINATION = True
 # 采集阶段是否给 PID 动作加噪声：True 表示沿全局路线保留小幅探索动作。
 USER_COLLECTION_PID_NOISE = True
 
-# 采集阶段转向噪声标准差：只作为路线走廊探索的残差扰动。
-USER_COLLECTION_STEER_NOISE_STD = 0.18
+# 采集阶段转向噪声标准差：限制 ego 随机横摆，防止采集时冲出路线。
+USER_COLLECTION_STEER_NOISE_STD = 0.12
 
-# 采集阶段加速度噪声标准差：保留油门探索，但刹车会被 collection cap 限制。
-USER_COLLECTION_ACCEL_NOISE_STD = 0.30
+# 采集阶段加速度噪声标准差：限制随机刹停。
+USER_COLLECTION_ACCEL_NOISE_STD = 0.20
 
 # 采集噪声衰减步数：0 表示全采集阶段保持大探索。
 USER_COLLECTION_NOISE_DECAY_STEPS = 0
@@ -534,10 +534,10 @@ USER_COLLECTION_NOISE_DECAY_STEPS = 0
 USER_COLLECTION_USE_UNIFORM_NOISE = True
 
 # 采集阶段油门/刹车控制噪声幅度。
-USER_COLLECTION_ACCEL_NOISE_UNIFORM = 0.30
+USER_COLLECTION_ACCEL_NOISE_UNIFORM = 0.20
 
 # 采集阶段转向控制噪声幅度。
-USER_COLLECTION_STEER_NOISE_UNIFORM = 0.24
+USER_COLLECTION_STEER_NOISE_UNIFORM = 0.16
 
 # 采集阶段路线偏差安全护栏，单位米，超过后暂时减小探索噪声。
 USER_COLLECTION_ROUTE_GUARD_DISTANCE_M = 3.5
@@ -546,22 +546,22 @@ USER_COLLECTION_ROUTE_GUARD_DISTANCE_M = 3.5
 USER_COLLECTION_ROUTE_GUARD_YAW_RAD = 0.85
 
 # 采集课程：路线权重从低到高，随机探索保留残差。
-USER_COLLECTION_ROUTE_MIX_START = 0.45
+USER_COLLECTION_ROUTE_MIX_START = 0.55
 USER_COLLECTION_ROUTE_MIX_END = 1.00
 USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS = 40000
 
-# 采集三阶段比例：0-25% 大探索、25-70% 收敛、70-100% strict route。
+# 采集三阶段比例：早期路线主导探索、中期混合、末期 strict route PID。
 # 真实步数由 train_env_model.py 的 USER_INITIAL_COLLECTION_STEPS 自动计算。
-USER_COLLECTION_EXPLORE_FRACTION = 0.25
+USER_COLLECTION_EXPLORE_FRACTION = 0.15
 USER_COLLECTION_MIXED_FRACTION = 0.45
-USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.30
+USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.40
 
-# 采集动作噪声：大探索由路线走廊约束，末期逐渐收敛。
-USER_COLLECTION_ACTION_NOISE_START = 0.35
-USER_COLLECTION_ACTION_NOISE_END = 0.03
+# 采集动作噪声：只保留小扰动，避免随机强刹车和强转向。
+USER_COLLECTION_ACTION_NOISE_START = 0.20
+USER_COLLECTION_ACTION_NOISE_END = 0.04
 
-# 采集随机 burst：只作为轻微动作扰动，刹车仍受 cap 限制。
-USER_COLLECTION_RANDOM_BURST_PROB_START = 0.08
+# 采集随机 burst：极低概率，避免采集车突然反向制动。
+USER_COLLECTION_RANDOM_BURST_PROB_START = 0.04
 USER_COLLECTION_RANDOM_BURST_PROB_END = 0.00
 
 # 采集末期是否强制执行 route-guided PID：True 表示末期忽略随机动作，保证完整路线采集。
@@ -609,36 +609,13 @@ USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW = 0.40
 USER_COLLECTION_MIN_NORMALIZED_ACCEL = -0.05
 
 # 采集随机动作转向上限：只限制随机分量，不限制 strict route PID。
-USER_COLLECTION_RANDOM_STEER_LIMIT = 0.70
+USER_COLLECTION_RANDOM_STEER_LIMIT = 0.45
 
 # 采集 actor 动作刹车上限：非障碍场景只允许轻刹。
-USER_COLLECTION_ACTION_BRAKE_CAP = 0.04
+USER_COLLECTION_ACTION_BRAKE_CAP = 0.06
 
 # 采集 PID 噪声额外刹车上限：保留原 PID 障碍刹车，不允许噪声制造强刹。
 USER_COLLECTION_PID_NOISE_BRAKE_CAP = 0.06
-
-# 采集路线走廊探索：随机目标仍绑定全局路线，避免纯 action 乱打导致出界。
-USER_COLLECTION_CORRIDOR_EXPLORATION = True
-
-# 采集横向偏移最大值：实际值取 min(该值, lane_width * fraction)。
-USER_COLLECTION_CORRIDOR_LATERAL_OFFSET_MAX_M = 1.40
-USER_COLLECTION_CORRIDOR_LATERAL_OFFSET_LANE_FRACTION = 0.35
-
-# 采集前视距离随机扰动，单位米，随课程进度衰减到 0。
-USER_COLLECTION_CORRIDOR_LOOKAHEAD_JITTER_M = 3.00
-
-# 采集随机目标速度范围，单位 m/s，随课程进度收敛到 PID 巡航速度。
-USER_COLLECTION_CORRIDOR_TARGET_SPEED_MIN_MPS = 3.50
-USER_COLLECTION_CORRIDOR_TARGET_SPEED_MAX_MPS = 7.00
-
-# 采集路线走廊目标重采样周期，单位环境 step。
-USER_COLLECTION_CORRIDOR_RESAMPLE_STEPS = 8
-
-# collection-only 边界宽限：首次触边先 route PID 拉回，不影响 formal RL。
-USER_COLLECTION_SOLID_OR_OFFROAD_GRACE_STEPS = 3
-USER_COLLECTION_OFFROAD_GRACE_STEPS = 3
-USER_COLLECTION_ROUTE_DEVIATION_GRACE_STEPS = 2
-USER_COLLECTION_BOUNDARY_RECOVERY_HOLD_STEPS = 12
 
 # ------------------------------------------------------------------------------
 # 调试路线显示参数
@@ -749,7 +726,7 @@ def make_collection_curriculum_plan(
         USER_COLLECTION_EXPLORE_FRACTION
         if explore_fraction is None
         else explore_fraction,
-        0.25,
+        0.15,
     )
     mixed_fraction = _clamped_fraction(
         USER_COLLECTION_MIXED_FRACTION if mixed_fraction is None else mixed_fraction,
@@ -759,13 +736,13 @@ def make_collection_curriculum_plan(
         USER_COLLECTION_STRICT_ROUTE_FRACTION
         if strict_route_fraction is None
         else strict_route_fraction,
-        0.30,
+        0.40,
     )
     fraction_sum = explore_fraction + mixed_fraction + strict_fraction
     if fraction_sum <= 0.0:
-        explore_fraction = 0.25
+        explore_fraction = 0.15
         mixed_fraction = 0.45
-        strict_fraction = 0.30
+        strict_fraction = 0.40
         fraction_sum = 1.0
     explore_fraction /= fraction_sum
     mixed_fraction /= fraction_sum
@@ -1508,37 +1485,6 @@ def _base_environment_params(runtime_config=None):
             "collection_action_brake_cap": USER_COLLECTION_ACTION_BRAKE_CAP,
             "collection_pid_noise_brake_cap": (
                 USER_COLLECTION_PID_NOISE_BRAKE_CAP
-            ),
-            "collection_corridor_exploration": (
-                USER_COLLECTION_CORRIDOR_EXPLORATION
-            ),
-            "collection_corridor_lateral_offset_max_m": (
-                USER_COLLECTION_CORRIDOR_LATERAL_OFFSET_MAX_M
-            ),
-            "collection_corridor_lateral_offset_lane_fraction": (
-                USER_COLLECTION_CORRIDOR_LATERAL_OFFSET_LANE_FRACTION
-            ),
-            "collection_corridor_lookahead_jitter_m": (
-                USER_COLLECTION_CORRIDOR_LOOKAHEAD_JITTER_M
-            ),
-            "collection_corridor_target_speed_min_mps": (
-                USER_COLLECTION_CORRIDOR_TARGET_SPEED_MIN_MPS
-            ),
-            "collection_corridor_target_speed_max_mps": (
-                USER_COLLECTION_CORRIDOR_TARGET_SPEED_MAX_MPS
-            ),
-            "collection_corridor_resample_steps": (
-                USER_COLLECTION_CORRIDOR_RESAMPLE_STEPS
-            ),
-            "collection_solid_or_offroad_grace_steps": (
-                USER_COLLECTION_SOLID_OR_OFFROAD_GRACE_STEPS
-            ),
-            "collection_offroad_grace_steps": USER_COLLECTION_OFFROAD_GRACE_STEPS,
-            "collection_route_deviation_grace_steps": (
-                USER_COLLECTION_ROUTE_DEVIATION_GRACE_STEPS
-            ),
-            "collection_boundary_recovery_hold_steps": (
-                USER_COLLECTION_BOUNDARY_RECOVERY_HOLD_STEPS
             ),
             "draw_global_route_blue_line": USER_DRAW_GLOBAL_ROUTE_BLUE_LINE,
             "global_route_blue_line_life_time": (USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME),
