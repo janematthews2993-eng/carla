@@ -33,7 +33,16 @@ USER_RUN_NAME = "envmodel"
 # envmodel 采集与 latent 训练步数
 # ------------------------------------------------------------------------------
 # 初始环境采集步数：只采集真实 CARLA 交互数据，不更新策略。
-USER_INITIAL_COLLECTION_STEPS = 40000
+USER_INITIAL_COLLECTION_STEPS = 2000
+
+# 早期强随机采集比例：提高动作随机性，扩大状态/动作覆盖范围。
+USER_COLLECTION_EXPLORE_FRACTION = 0.35
+
+# 中期混合采集比例：随机动作逐步减少，route-guided PID 权重逐步升高。
+USER_COLLECTION_MIXED_FRACTION = 0.45
+
+# 末期 strict route PID 采集比例：强制沿起点到终点全局路线采完覆盖数据。
+USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.20
 
 # 初始 latent/envmodel 学习步数：使用已采集 replay 预训练环境模型。
 USER_INITIAL_LEARNING_STEPS = 80000
@@ -142,6 +151,9 @@ USER_RUNTIME_CONFIG = {
     "output_root": USER_OUTPUT_ROOT,
     "run_name": USER_RUN_NAME,
     "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
+    "collection_explore_fraction": USER_COLLECTION_EXPLORE_FRACTION,
+    "collection_mixed_fraction": USER_COLLECTION_MIXED_FRACTION,
+    "collection_strict_route_fraction": USER_COLLECTION_STRICT_ROUTE_FRACTION,
     "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
     "num_steps": ENV_MODEL_INTERNAL_PROGRESS_STEPS,
     "show_carla_ue4_window": USER_SHOW_CARLA_UE4_WINDOW,

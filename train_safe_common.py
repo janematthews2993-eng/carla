@@ -161,6 +161,13 @@ def _scenario_names(args):
 
 def _make_env_params(args, scenario):
     env_params = envcfg.clone_config_value(params)
+    algo_overrides = getattr(args, "algo_config_overrides", {}) or {}
+    collection_plan = envcfg.make_collection_curriculum_plan(
+        getattr(args, "initial_collection_steps", 0),
+        algo_overrides.get("collection_explore_fraction"),
+        algo_overrides.get("collection_mixed_fraction"),
+        algo_overrides.get("collection_strict_route_fraction"),
+    )
     scenario_config = dict(SCENARIOS[scenario])
     env_params.update(
         {
@@ -174,6 +181,17 @@ def _make_env_params(args, scenario):
             "show_formal_reward_window": bool(
                 getattr(args, "show_formal_reward_window", False)
             ),
+            "collection_explore_fraction": collection_plan["explore_fraction"],
+            "collection_mixed_fraction": collection_plan["mixed_fraction"],
+            "collection_strict_route_fraction": collection_plan[
+                "strict_route_fraction"
+            ],
+            "collection_explore_end_fraction": collection_plan[
+                "explore_end_fraction"
+            ],
+            "collection_strict_route_start_fraction": collection_plan[
+                "strict_start_fraction"
+            ],
         }
     )
     env_params["env_mode"] = "evaluate" if args.play else "train"
@@ -195,7 +213,10 @@ def _make_config(args):
     config["buffer_size"] = args.buffer_size
     config["max_episode_steps"] = envcfg.USER_MAX_EPISODE_STEPS
     config["collection_curriculum_plan"] = envcfg.make_collection_curriculum_plan(
-        config["initial_collection_steps"]
+        config["initial_collection_steps"],
+        config.get("collection_explore_fraction"),
+        config.get("collection_mixed_fraction"),
+        config.get("collection_strict_route_fraction"),
     )
     return config
 
@@ -392,6 +413,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 ),
                 "collection_strict_route_fraction": float(
                     env_params["collection_strict_route_fraction"]
+                ),
+                "collection_mixed_fraction": float(
+                    env_params["collection_mixed_fraction"]
                 ),
                 "collection_explore_end_fraction": float(
                     env_params["collection_explore_end_fraction"]

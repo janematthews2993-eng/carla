@@ -71,6 +71,16 @@ def test_collection_curriculum_plan_scales_from_total_steps():
     assert plan_5000["max_extra_strict_steps"] == 1000
 
 
+def test_collection_curriculum_plan_accepts_entrypoint_fractions():
+    plan = make_collection_curriculum_plan(2000, 0.25, 0.50, 0.25)
+
+    assert plan["explore_steps"] == 500
+    assert plan["mixed_steps"] == 1000
+    assert plan["strict_route_steps"] == 500
+    assert plan["strict_start_step"] == 1500
+    assert plan["strict_start_fraction"] == pytest.approx(0.75)
+
+
 def test_collection_curriculum_weights_grow_and_actions_stay_bounded():
     env = _CollectionEnv()
     env.collection_strict_route_enabled = False

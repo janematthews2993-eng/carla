@@ -503,6 +503,7 @@ USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS = 40000
 # 采集三阶段比例：早期强随机、中期混合、末期 strict route PID。
 # 真实步数由 train_env_model.py 的 USER_INITIAL_COLLECTION_STEPS 自动计算。
 USER_COLLECTION_EXPLORE_FRACTION = 0.35
+USER_COLLECTION_MIXED_FRACTION = 0.45
 USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.20
 
 # 采集动作噪声：早期大噪声，后期保留少量探索。
@@ -646,7 +647,12 @@ def _clamped_fraction(value, default=0.0):
     return max(0.0, min(1.0, fraction))
 
 
-def make_collection_curriculum_plan(total_steps):
+def make_collection_curriculum_plan(
+    total_steps,
+    explore_fraction=None,
+    mixed_fraction=None,
+    strict_route_fraction=None,
+):
     """按采集总步数生成早期强随机/中期混合/末期 strict route 三阶段计划。"""
     try:
         total_steps = int(total_steps)
@@ -654,15 +660,33 @@ def make_collection_curriculum_plan(total_steps):
         total_steps = 0
     total_steps = max(0, total_steps)
 
-    explore_fraction = _clamped_fraction(USER_COLLECTION_EXPLORE_FRACTION, 0.35)
-    strict_fraction = _clamped_fraction(USER_COLLECTION_STRICT_ROUTE_FRACTION, 0.20)
-    if explore_fraction + strict_fraction > 1.0:
-        scale = 1.0 / max(1e-9, explore_fraction + strict_fraction)
-        explore_fraction *= scale
-        strict_fraction *= scale
+    explore_fraction = _clamped_fraction(
+        USER_COLLECTION_EXPLORE_FRACTION
+        if explore_fraction is None
+        else explore_fraction,
+        0.35,
+    )
+    mixed_fraction = _clamped_fraction(
+        USER_COLLECTION_MIXED_FRACTION if mixed_fraction is None else mixed_fraction,
+        0.45,
+    )
+    strict_fraction = _clamped_fraction(
+        USER_COLLECTION_STRICT_ROUTE_FRACTION
+        if strict_route_fraction is None
+        else strict_route_fraction,
+        0.20,
+    )
+    fraction_sum = explore_fraction + mixed_fraction + strict_fraction
+    if fraction_sum <= 0.0:
+        explore_fraction = 0.35
+        mixed_fraction = 0.45
+        strict_fraction = 0.20
+        fraction_sum = 1.0
+    explore_fraction /= fraction_sum
+    mixed_fraction /= fraction_sum
+    strict_fraction /= fraction_sum
 
-    strict_start_fraction = 1.0 - strict_fraction
-    mixed_fraction = max(0.0, strict_start_fraction - explore_fraction)
+    strict_start_fraction = explore_fraction + mixed_fraction
 
     if total_steps <= 0:
         explore_steps = 0
@@ -889,18 +913,11 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "collection_route_mix_start",
     "collection_route_mix_end",
     "collection_route_mix_warmup_steps",
-    "collection_explore_fraction",
-    "collection_strict_route_fraction",
-    "collection_explore_end_fraction",
     "collection_action_noise_start",
     "collection_action_noise_end",
     "collection_random_burst_prob_start",
     "collection_random_burst_prob_end",
     "collection_strict_route_enabled",
-    "collection_strict_route_start_fraction",
-    "collection_route_coverage_required",
-    "collection_route_coverage_max_extra_fraction",
-    "collection_route_coverage_min_extra_steps",
     "collection_recovery_route_deviation_m",
     "collection_recovery_yaw_rad",
     "collection_recovery_min_speed_mps",
@@ -1043,6 +1060,12 @@ def _runtime_value(runtime_config, key):
     return runtime_config[key]
 
 
+def _runtime_optional(runtime_config, key, default=None):
+    if runtime_config is None or key not in runtime_config:
+        return default
+    return runtime_config[key]
+
+
 def _runtime_bool(runtime_config, key, default):
     """从入口脚本运行配置读取布尔值；未传入时使用内部默认值。"""
     if runtime_config is None or key not in runtime_config:
@@ -1081,7 +1104,22 @@ def _base_environment_params(runtime_config=None):
     environment_params = get_base_environment_params()
     visualization_params = _visualization_params(runtime_config)
     collection_curriculum_plan = make_collection_curriculum_plan(
-        USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS
+        USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS,
+        _runtime_optional(
+            runtime_config,
+            "collection_explore_fraction",
+            USER_COLLECTION_EXPLORE_FRACTION,
+        ),
+        _runtime_optional(
+            runtime_config,
+            "collection_mixed_fraction",
+            USER_COLLECTION_MIXED_FRACTION,
+        ),
+        _runtime_optional(
+            runtime_config,
+            "collection_strict_route_fraction",
+            USER_COLLECTION_STRICT_ROUTE_FRACTION,
+        ),
     )
     environment_params.update(
         {
@@ -1288,6 +1326,9 @@ def _base_environment_params(runtime_config=None):
             "collection_explore_fraction": (
                 collection_curriculum_plan["explore_fraction"]
             ),
+            "collection_mixed_fraction": (
+                collection_curriculum_plan["mixed_fraction"]
+            ),
             "collection_strict_route_fraction": (
                 collection_curriculum_plan["strict_route_fraction"]
             ),
@@ -1421,8 +1462,38 @@ def make_algorithm_config(phase, runtime_config):
             {
                 "start_lagrange": _runtime_value(runtime_config, "start_lagrange"),
                 "initial_collection_steps": initial_collection_steps,
+                "collection_explore_fraction": _runtime_optional(
+                    runtime_config,
+                    "collection_explore_fraction",
+                    USER_COLLECTION_EXPLORE_FRACTION,
+                ),
+                "collection_mixed_fraction": _runtime_optional(
+                    runtime_config,
+                    "collection_mixed_fraction",
+                    USER_COLLECTION_MIXED_FRACTION,
+                ),
+                "collection_strict_route_fraction": _runtime_optional(
+                    runtime_config,
+                    "collection_strict_route_fraction",
+                    USER_COLLECTION_STRICT_ROUTE_FRACTION,
+                ),
                 "collection_curriculum_plan": make_collection_curriculum_plan(
-                    initial_collection_steps
+                    initial_collection_steps,
+                    _runtime_optional(
+                        runtime_config,
+                        "collection_explore_fraction",
+                        USER_COLLECTION_EXPLORE_FRACTION,
+                    ),
+                    _runtime_optional(
+                        runtime_config,
+                        "collection_mixed_fraction",
+                        USER_COLLECTION_MIXED_FRACTION,
+                    ),
+                    _runtime_optional(
+                        runtime_config,
+                        "collection_strict_route_fraction",
+                        USER_COLLECTION_STRICT_ROUTE_FRACTION,
+                    ),
                 ),
                 "initial_learning_steps": _runtime_value(
                     runtime_config, "initial_learning_steps"
@@ -1817,18 +1888,11 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "collection_route_mix_start",
         "collection_route_mix_end",
         "collection_route_mix_warmup_steps",
-        "collection_explore_fraction",
-        "collection_strict_route_fraction",
-        "collection_explore_end_fraction",
         "collection_action_noise_start",
         "collection_action_noise_end",
         "collection_random_burst_prob_start",
         "collection_random_burst_prob_end",
         "collection_strict_route_enabled",
-        "collection_strict_route_start_fraction",
-        "collection_route_coverage_required",
-        "collection_route_coverage_max_extra_fraction",
-        "collection_route_coverage_min_extra_steps",
         "collection_recovery_route_deviation_m",
         "collection_recovery_yaw_rad",
         "collection_recovery_min_speed_mps",

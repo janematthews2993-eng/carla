@@ -249,6 +249,9 @@ class CarlaEnv(gym.Env):
         self.collection_explore_fraction = float(
             np.clip(params.get('collection_explore_fraction', 0.35), 0.0, 1.0)
         )
+        self.collection_mixed_fraction = float(
+            np.clip(params.get('collection_mixed_fraction', 0.45), 0.0, 1.0)
+        )
         self.collection_strict_route_fraction = float(
             np.clip(params.get('collection_strict_route_fraction', 0.20), 0.0, 1.0)
         )
@@ -3943,6 +3946,7 @@ class CarlaEnv(gym.Env):
                 "collection_route_mix_start": float(self.collection_route_mix_start),
                 "collection_route_mix_end": float(self.collection_route_mix_end),
                 "collection_explore_fraction": float(self.collection_explore_fraction),
+                "collection_mixed_fraction": float(self.collection_mixed_fraction),
                 "collection_strict_route_fraction": float(
                     self.collection_strict_route_fraction
                 ),
