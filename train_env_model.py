@@ -2,6 +2,7 @@
 """训练 envmodel：只执行环境采集和 latent 预训练。"""
 
 import os
+import sys
 
 import envparameter as envcfg
 from runtime_logging import runtime_logging_context
@@ -24,7 +25,7 @@ USER_RUN_NAME = "envmodel"
 # envmodel 采集与 latent 训练步数
 # ------------------------------------------------------------------------------
 # 初始环境采集步数：只采集真实 CARLA 交互数据，不更新策略。
-USER_INITIAL_COLLECTION_STEPS = 2000
+USER_INITIAL_COLLECTION_STEPS = 1000
 
 # 初始 latent/envmodel 学习步数：使用已采集 replay 预训练环境模型。
 USER_INITIAL_LEARNING_STEPS = 80000
@@ -183,9 +184,34 @@ USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(
 # CLI 默认值派生值：保证 train_env_model.py 固定以 env_model 阶段启动。
 USER_CLI_DEFAULTS = envcfg.make_cli_defaults("env_model", USER_RUNTIME_CONFIG)
 
+LOCKED_ENVMODEL_STEP_CLI_OPTIONS = frozenset(
+    {
+        "--initial_collection_steps",
+        "--initial-collection-steps",
+        "--initial_learning_steps",
+        "--initial-learning-steps",
+        "--num_steps",
+        "--num-steps",
+    }
+)
+
+
+def reject_envmodel_step_cli_overrides(argv):
+    """禁止 CLI 覆盖 envmodel 采集/学习步数，步数只能改本文件 USER_* 常量。"""
+    cli_args = sys.argv[1:] if argv is None else list(argv)
+    for arg in cli_args:
+        option = arg.split("=", 1)[0]
+        if option in LOCKED_ENVMODEL_STEP_CLI_OPTIONS:
+            raise RuntimeError(
+                "train_env_model.py 的 envmodel 采集/学习步数只能修改 "
+                "USER_INITIAL_COLLECTION_STEPS 和 USER_INITIAL_LEARNING_STEPS；"
+                f"请删除命令行覆盖：{option}"
+            )
+
 
 def _run(argv=None):
     envcfg.reject_carla_environment_cli_overrides(argv, "train_env_model.py")
+    reject_envmodel_step_cli_overrides(argv)
     cli(
         argv=argv,
         training_phase="env_model",

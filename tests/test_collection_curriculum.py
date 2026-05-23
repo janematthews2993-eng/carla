@@ -168,6 +168,18 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
 
     params = train_env_model.USER_ENVIRONMENT_PARAMS
 
+    assert train_env_model.USER_INITIAL_COLLECTION_STEPS == 1000
+    assert train_env_model.USER_INITIAL_LEARNING_STEPS == 80000
+    assert train_env_model.ENV_MODEL_INTERNAL_PROGRESS_STEPS == 81000
+    assert train_env_model.USER_RUNTIME_CONFIG["initial_collection_steps"] == 1000
+    assert train_env_model.USER_RUNTIME_CONFIG["initial_learning_steps"] == 80000
+    assert train_env_model.USER_RUNTIME_CONFIG["num_steps"] == 81000
+    assert train_env_model.USER_ALGORITHM_CONFIG["initial_collection_steps"] == 1000
+    assert train_env_model.USER_ALGORITHM_CONFIG["initial_learning_steps"] == 80000
+    assert train_env_model.USER_ALGORITHM_CONFIG["num_steps"] == 81000
+    assert train_env_model.USER_CLI_DEFAULTS["initial_collection_steps"] == 1000
+    assert train_env_model.USER_CLI_DEFAULTS["initial_learning_steps"] == 80000
+    assert train_env_model.USER_CLI_DEFAULTS["num_steps"] == 81000
     assert params["minimum_spawned_npc_vehicles"] == 10
     assert params["collection_route_mix_start"] == pytest.approx(0.00)
     assert params["collection_pure_random_fraction"] == pytest.approx(0.12)
@@ -197,6 +209,22 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     assert params["collection_action_brake_cap"] == pytest.approx(0.03)
     assert params["collection_pid_noise_brake_cap"] == pytest.approx(0.03)
     assert params["show_pygame_window"] is True
+
+
+def test_train_env_model_rejects_envmodel_step_cli_overrides():
+    import train_env_model
+
+    locked_options = [
+        "--initial_collection_steps=1",
+        "--initial-collection-steps",
+        "--initial_learning_steps=1",
+        "--initial-learning-steps",
+        "--num_steps=1",
+        "--num-steps",
+    ]
+    for option in locked_options:
+        with pytest.raises(RuntimeError, match="采集/学习步数只能修改"):
+            train_env_model.reject_envmodel_step_cli_overrides([option])
 
 
 def test_train_safe_common_cannot_override_collection_curriculum():
