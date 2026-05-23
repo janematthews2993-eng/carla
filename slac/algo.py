@@ -1446,11 +1446,18 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         def interpolate(left, right, fraction):
             return float(np.clip(left + (right - left) * fraction, 0.0, 1.0))
 
-        pure_random_active = False
-        if explore_end > 0.0 and progress < explore_end:
-            denominator = max(1e-9, explore_end)
+        pure_random_active = bool(
+            pure_random_fraction > 0.0 and progress < pure_random_fraction
+        )
+        if pure_random_active:
+            phase = "pure_random"
+            route_weight = 0.0
+            noise_scale = noise_start
+            burst_prob = burst_start
+        elif explore_end > 0.0 and progress < explore_end:
+            denominator = max(1e-9, explore_end - pure_random_fraction)
             local_progress = float(
-                np.clip(progress / denominator, 0.0, 1.0)
+                np.clip((progress - pure_random_fraction) / denominator, 0.0, 1.0)
             )
             phase = "explore"
             route_weight = interpolate(route_start, route_mid, local_progress)

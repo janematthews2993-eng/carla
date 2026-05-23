@@ -364,10 +364,6 @@ class CarlaEnv(gym.Env):
             0.0,
             float(params.get('collection_safe_random_min_speed_mps', 1.50)),
         )
-        self.collection_safe_random_max_speed_mps = max(
-            self.collection_safe_random_min_speed_mps,
-            float(params.get('collection_safe_random_max_speed_mps', self.target_speed_mps * 1.05)),
-        )
         self.collection_safe_random_steer_limit = float(
             np.clip(params.get('collection_safe_random_steer_limit', 0.60), 0.0, 1.0)
         )
@@ -393,13 +389,6 @@ class CarlaEnv(gym.Env):
         )
         self.collection_pid_noise_brake_cap = float(
             np.clip(params.get('collection_pid_noise_brake_cap', 0.06), 0.0, 1.0)
-        )
-        self.collection_speed_guard_multiplier = max(
-            1.0,
-            float(params.get('collection_speed_guard_multiplier', 1.15)),
-        )
-        self.collection_speed_guard_brake = float(
-            np.clip(params.get('collection_speed_guard_brake', 0.10), 0.0, 1.0)
         )
         self.collection_progress_step = 0
         self.collection_progress_total = self.collection_route_mix_warmup_steps
@@ -2486,30 +2475,6 @@ class CarlaEnv(gym.Env):
             minimum_floor = 0.12 if self.collection_mode else 0.18
         return float(np.clip(max(minimum_floor, throttle_floor), 0.0, 1.0))
 
-    def _collection_speed_guard_threshold(self):
-        target_speed = max(float(self.target_speed_mps), float(self.pid_target_speed_mps))
-        if target_speed <= 0.0:
-            return float("inf")
-        return target_speed * float(self.collection_speed_guard_multiplier)
-
-    def _collection_speed_guard_brake_request(self, speed_mps):
-        threshold = self._collection_speed_guard_threshold()
-        if (
-            not self.collection_mode
-            or not math.isfinite(threshold)
-            or float(speed_mps) <= threshold
-        ):
-            return 0.0
-        overspeed = max(0.0, float(speed_mps) - threshold)
-        return float(
-            np.clip(
-                max(self.collection_action_brake_cap, self.collection_speed_guard_brake)
-                + overspeed * 0.03,
-                0.0,
-                self.max_brake,
-            )
-        )
-
     def _update_motion_counters(self, speed_mps, progress_delta):
         if self.collection_mode:
             return
@@ -2914,7 +2879,6 @@ class CarlaEnv(gym.Env):
             and deviation <= self.collection_safe_random_deviation_m
             and yaw_error <= self.collection_safe_random_yaw_rad
             and speed_mps >= self.collection_safe_random_min_speed_mps
-            and speed_mps <= self.collection_safe_random_max_speed_mps
         )
         self.collection_safe_random_window_active = bool(safe_window)
         return self.collection_safe_random_window_active
@@ -3066,11 +3030,6 @@ class CarlaEnv(gym.Env):
                 target_control[1],
                 float(getattr(self, "collection_action_brake_cap", self.max_brake)),
             )
-            speed_guard_brake = self._collection_speed_guard_brake_request(speed)
-            if speed_guard_brake > 0.0:
-                target_control[0] = 0.0
-                target_control[1] = max(target_control[1], speed_guard_brake)
-                self.steer_safety_speed_limited = True
 
         if formal_mode and self.adaptive_control_enabled and adaptive_context is not None:
             route_error_active = bool(adaptive_context["route_error_active"]) or self.steer_safety_clamped
@@ -3135,11 +3094,7 @@ class CarlaEnv(gym.Env):
             else:
                 target_control[1] = 0.0
             self.steer_safety_speed_limited = True
-        elif (
-            self.collection_mode
-            and self.collection_recovery_active
-            and speed <= max(self.collection_recovery_min_speed_mps, self.min_ego_speed)
-        ):
+        elif self.collection_mode and self.collection_recovery_active:
             throttle_floor = self._steer_aware_throttle_floor(
                 max(
                     self.collection_recovery_throttle_floor,
@@ -3394,15 +3349,10 @@ class CarlaEnv(gym.Env):
         control.manual_gear_shift = False
         speed_mps = get_speed(self.ego)
         ignored_front_vehicle = self._ignore_start_front_vehicle_for_route_guided(speed_mps)
-        front_blocked_for_route = bool(getattr(self, 'front_vehicle', False)) and not ignored_front_vehicle
-        if front_blocked_for_route:
+        if getattr(self, 'front_vehicle', False) and not ignored_front_vehicle:
             control.throttle = 0.0
             control.brake = max(float(control.brake), float(self.max_brake))
-        elif (
-            self.collection_mode
-            and self.collection_recovery_active
-            and speed_mps <= max(self.collection_recovery_min_speed_mps, self.min_ego_speed)
-        ):
+        elif self.collection_mode and self.collection_recovery_active:
             control.throttle = max(
                 float(control.throttle),
                 self._steer_aware_throttle_floor(
@@ -3416,15 +3366,7 @@ class CarlaEnv(gym.Env):
             )
             control.brake = 0.0
             self.collection_low_speed_brake_suppressed = True
-        speed_guard_brake = self._collection_speed_guard_brake_request(speed_mps)
-        if speed_guard_brake > 0.0:
-            control.throttle = 0.0
-            control.brake = max(float(control.brake), speed_guard_brake)
-        elif (
-            not front_blocked_for_route
-            and self.collection_mode
-            and speed_mps < max(self.anti_stall_speed, 0.65)
-        ):
+        elif self.collection_mode and speed_mps < max(self.anti_stall_speed, 0.65):
             control.throttle = max(
                 float(control.throttle),
                 self.route_guided_min_start_throttle,
@@ -4367,9 +4309,6 @@ class CarlaEnv(gym.Env):
                 "collection_random_burst_prob_end": float(
                     self.collection_random_burst_prob_end
                 ),
-                "collection_safe_random_max_speed_mps": float(
-                    self.collection_safe_random_max_speed_mps
-                ),
                 "collection_strict_route_enabled": bool(
                     self.collection_strict_route_enabled
                 ),
@@ -4408,12 +4347,6 @@ class CarlaEnv(gym.Env):
                 ),
                 "collection_min_throttle_when_slow": float(
                     self.collection_min_throttle_when_slow
-                ),
-                "collection_speed_guard_multiplier": float(
-                    self.collection_speed_guard_multiplier
-                ),
-                "collection_speed_guard_brake": float(
-                    self.collection_speed_guard_brake
                 ),
                 "force_route_guided_pid_guarded_by_collection_mode": True,
                 "raw_action_input": "CarlaWrapper maps normalized agent action to raw env action space",
