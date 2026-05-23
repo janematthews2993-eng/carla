@@ -9,6 +9,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
+import envparameter as envcfg
 from slac.algo import LatentPolicySafetyCriticSlac
 from slac.trainer import Trainer
 from envparameter import make_collection_curriculum_plan
@@ -91,26 +92,26 @@ def test_collection_curriculum_plan_scales_from_total_steps():
     plan_40000 = make_collection_curriculum_plan(40000)
     plan_5000 = make_collection_curriculum_plan(5000)
 
-    assert plan_2000["explore_steps"] == 400
-    assert plan_2000["mixed_steps"] == 700
-    assert plan_2000["strict_route_steps"] == 900
-    assert plan_2000["strict_start_step"] == 1100
+    assert plan_2000["explore_steps"] == 900
+    assert plan_2000["mixed_steps"] == 800
+    assert plan_2000["strict_route_steps"] == 300
+    assert plan_2000["strict_start_step"] == 1700
     assert plan_2000["max_extra_strict_steps"] == 1000
 
-    assert plan_40000["explore_steps"] == 8000
-    assert plan_40000["mixed_steps"] == 14000
-    assert plan_40000["strict_route_steps"] == 18000
-    assert plan_40000["strict_start_step"] == 22000
+    assert plan_40000["explore_steps"] == 18000
+    assert plan_40000["mixed_steps"] == 16000
+    assert plan_40000["strict_route_steps"] == 6000
+    assert plan_40000["strict_start_step"] == 34000
     assert plan_40000["max_extra_strict_steps"] == 4000
 
-    assert plan_5000["explore_steps"] == 1000
-    assert plan_5000["mixed_steps"] == 1750
-    assert plan_5000["strict_route_steps"] == 2250
-    assert plan_5000["strict_start_step"] == 2750
+    assert plan_5000["explore_steps"] == 2250
+    assert plan_5000["mixed_steps"] == 2000
+    assert plan_5000["strict_route_steps"] == 750
+    assert plan_5000["strict_start_step"] == 4250
     assert plan_5000["max_extra_strict_steps"] == 1000
 
 
-def test_collection_curriculum_plan_accepts_entrypoint_fractions():
+def test_collection_curriculum_plan_accepts_explicit_fractions():
     plan = make_collection_curriculum_plan(2000, 0.25, 0.50, 0.25)
 
     assert plan["explore_steps"] == 500
@@ -120,46 +121,43 @@ def test_collection_curriculum_plan_accepts_entrypoint_fractions():
     assert plan["strict_start_fraction"] == pytest.approx(0.75)
 
 
-def test_train_env_model_exposes_collection_fraction_config():
+def test_collection_environment_config_lives_in_envparameter():
     import train_env_model
 
-    assert train_env_model.USER_COLLECTION_EXPLORE_FRACTION == pytest.approx(0.45)
-    assert train_env_model.USER_COLLECTION_MIXED_FRACTION == pytest.approx(0.40)
-    assert train_env_model.USER_COLLECTION_STRICT_ROUTE_FRACTION == pytest.approx(0.15)
-    assert train_env_model.USER_RUNTIME_CONFIG["collection_explore_fraction"] == pytest.approx(
-        0.45
+    assert not any(
+        name.startswith("USER_COLLECTION_") for name in vars(train_env_model)
     )
-    assert train_env_model.USER_RUNTIME_CONFIG["collection_mixed_fraction"] == pytest.approx(
-        0.40
+    assert not any(
+        key.startswith("collection_") for key in train_env_model.USER_RUNTIME_CONFIG
     )
-    assert train_env_model.USER_RUNTIME_CONFIG[
-        "collection_strict_route_fraction"
-    ] == pytest.approx(0.15)
-    assert train_env_model.USER_COLLECTION_ROUTE_MIX_START == pytest.approx(0.00)
-    assert train_env_model.USER_COLLECTION_ACTION_NOISE_START == pytest.approx(0.28)
-    assert train_env_model.USER_COLLECTION_ACTION_NOISE_END == pytest.approx(0.03)
-    assert train_env_model.USER_COLLECTION_RANDOM_BURST_PROB_START == pytest.approx(0.08)
-    assert train_env_model.USER_COLLECTION_SAFE_RANDOM_DEVIATION_M == pytest.approx(2.00)
-    assert train_env_model.USER_COLLECTION_SAFE_RANDOM_YAW_RAD == pytest.approx(0.75)
-    assert train_env_model.USER_COLLECTION_SAFE_RANDOM_MIN_SPEED_MPS == pytest.approx(1.00)
-    assert train_env_model.USER_COLLECTION_SAFE_RANDOM_STEER_LIMIT == pytest.approx(0.75)
-    assert train_env_model.USER_COLLECTION_SAFE_ACTION_NOISE_START == pytest.approx(0.30)
-    assert train_env_model.USER_COLLECTION_SAFE_RANDOM_BURST_PROB_START == pytest.approx(0.10)
-    assert train_env_model.USER_COLLECTION_ACCEL_NOISE_UNIFORM == pytest.approx(0.16)
-    assert train_env_model.USER_COLLECTION_STEER_NOISE_UNIFORM == pytest.approx(0.12)
-    assert train_env_model.USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M == pytest.approx(2.20)
-    assert train_env_model.USER_COLLECTION_RECOVERY_YAW_RAD == pytest.approx(0.75)
-    assert train_env_model.USER_COLLECTION_RECOVERY_MIN_SPEED_MPS == pytest.approx(1.20)
-    assert train_env_model.USER_COLLECTION_RECOVERY_PROGRESS_EPSILON_M == pytest.approx(0.06)
-    assert train_env_model.USER_COLLECTION_RECOVERY_LATCH_STEPS == 12
-    assert train_env_model.USER_COLLECTION_RECOVERY_THROTTLE_FLOOR == pytest.approx(0.55)
-    assert train_env_model.USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS == 80
-    assert train_env_model.USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW == pytest.approx(0.52)
-    assert train_env_model.USER_COLLECTION_MIN_NORMALIZED_ACCEL == pytest.approx(0.12)
-    assert train_env_model.USER_COLLECTION_LOW_SPEED_MIN_NORMALIZED_ACCEL == pytest.approx(0.18)
-    assert train_env_model.USER_COLLECTION_RANDOM_STEER_LIMIT == pytest.approx(0.50)
-    assert train_env_model.USER_COLLECTION_ACTION_BRAKE_CAP == pytest.approx(0.03)
-    assert train_env_model.USER_COLLECTION_PID_NOISE_BRAKE_CAP == pytest.approx(0.03)
+    assert envcfg.USER_COLLECTION_EXPLORE_FRACTION == pytest.approx(0.45)
+    assert envcfg.USER_COLLECTION_MIXED_FRACTION == pytest.approx(0.40)
+    assert envcfg.USER_COLLECTION_STRICT_ROUTE_FRACTION == pytest.approx(0.15)
+    assert envcfg.USER_COLLECTION_ROUTE_MIX_START == pytest.approx(0.00)
+    assert envcfg.USER_COLLECTION_ACTION_NOISE_START == pytest.approx(0.28)
+    assert envcfg.USER_COLLECTION_ACTION_NOISE_END == pytest.approx(0.03)
+    assert envcfg.USER_COLLECTION_RANDOM_BURST_PROB_START == pytest.approx(0.08)
+    assert envcfg.USER_COLLECTION_SAFE_RANDOM_DEVIATION_M == pytest.approx(2.00)
+    assert envcfg.USER_COLLECTION_SAFE_RANDOM_YAW_RAD == pytest.approx(0.75)
+    assert envcfg.USER_COLLECTION_SAFE_RANDOM_MIN_SPEED_MPS == pytest.approx(1.00)
+    assert envcfg.USER_COLLECTION_SAFE_RANDOM_STEER_LIMIT == pytest.approx(0.75)
+    assert envcfg.USER_COLLECTION_SAFE_ACTION_NOISE_START == pytest.approx(0.30)
+    assert envcfg.USER_COLLECTION_SAFE_RANDOM_BURST_PROB_START == pytest.approx(0.10)
+    assert envcfg.USER_COLLECTION_ACCEL_NOISE_UNIFORM == pytest.approx(0.16)
+    assert envcfg.USER_COLLECTION_STEER_NOISE_UNIFORM == pytest.approx(0.12)
+    assert envcfg.USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M == pytest.approx(2.20)
+    assert envcfg.USER_COLLECTION_RECOVERY_YAW_RAD == pytest.approx(0.75)
+    assert envcfg.USER_COLLECTION_RECOVERY_MIN_SPEED_MPS == pytest.approx(1.20)
+    assert envcfg.USER_COLLECTION_RECOVERY_PROGRESS_EPSILON_M == pytest.approx(0.06)
+    assert envcfg.USER_COLLECTION_RECOVERY_LATCH_STEPS == 12
+    assert envcfg.USER_COLLECTION_RECOVERY_THROTTLE_FLOOR == pytest.approx(0.55)
+    assert envcfg.USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS == 80
+    assert envcfg.USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW == pytest.approx(0.52)
+    assert envcfg.USER_COLLECTION_MIN_NORMALIZED_ACCEL == pytest.approx(0.12)
+    assert envcfg.USER_COLLECTION_LOW_SPEED_MIN_NORMALIZED_ACCEL == pytest.approx(0.18)
+    assert envcfg.USER_COLLECTION_RANDOM_STEER_LIMIT == pytest.approx(0.50)
+    assert envcfg.USER_COLLECTION_ACTION_BRAKE_CAP == pytest.approx(0.03)
+    assert envcfg.USER_COLLECTION_PID_NOISE_BRAKE_CAP == pytest.approx(0.03)
 
 
 def test_train_env_model_environment_params_apply_smooth_collection_overrides():
@@ -194,6 +192,45 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     assert params["collection_action_brake_cap"] == pytest.approx(0.03)
     assert params["collection_pid_noise_brake_cap"] == pytest.approx(0.03)
     assert params["show_pygame_window"] is True
+
+
+def test_envmodel_and_formal_rl_share_carla_signature_and_download_speed():
+    import train_ego_rl
+    import train_env_model
+
+    envmodel_params = train_env_model.USER_ENVIRONMENT_PARAMS
+    formal_params = train_ego_rl.USER_ENVIRONMENT_PARAMS
+
+    assert envmodel_params["target_speed_mps"] == pytest.approx(20.0 / 3.6)
+    assert envmodel_params["desired_speed"] == pytest.approx(20.0 / 3.6)
+    assert envmodel_params["pid_target_speed_mps"] == pytest.approx(20.0 / 3.6)
+    assert envmodel_params["cost_desired_speed_mps"] == pytest.approx(21.0 / 3.6)
+    assert envmodel_params["tm_speed_difference"] == pytest.approx(0.0)
+    assert envmodel_params["tm_target_speed_mps"] is None
+    assert envmodel_params["tm_npc_ignore_lights_percentage"] == pytest.approx(80.0)
+    assert envmodel_params["tm_distance"] == pytest.approx(2.0)
+    assert envcfg.carla_environment_signature(envmodel_params) == (
+        envcfg.carla_environment_signature(formal_params)
+    )
+
+
+def test_environment_model_contract_helpers_do_not_override_current_params():
+    params = {
+        "target_speed_mps": 20.0 / 3.6,
+        "cost_desired_speed_mps": 21.0 / 3.6,
+    }
+    snapshot = dict(params)
+
+    envcfg.apply_environment_model_contract(
+        params,
+        {"environment": {"environment": {"target_speed_mps": 99.0}}},
+    )
+    envcfg.apply_environment_model_training_context(
+        params,
+        {"external_training_conditions": {"target_speed_mps": 99.0}},
+    )
+
+    assert params == snapshot
 
 
 def test_collection_curriculum_weights_grow_and_actions_stay_bounded():
