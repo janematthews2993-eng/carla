@@ -160,7 +160,8 @@ def _scenario_names(args):
 
 
 def _make_env_params(args, scenario):
-    env_params = envcfg.clone_config_value(params)
+    locked_params = getattr(args, "environment_params_overrides", None)
+    env_params = envcfg.clone_config_value(locked_params if locked_params else params)
     algo_overrides = getattr(args, "algo_config_overrides", {}) or {}
     collection_plan = envcfg.make_collection_curriculum_plan(
         getattr(args, "initial_collection_steps", 0),
@@ -322,6 +323,43 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "seed": int(config["seed"]),
             },
             "external_training_conditions": {
+                "download_speed_match_mode": str(
+                    env_params["download_speed_match_mode"]
+                ),
+                "kmh_to_mps": float(env_params["kmh_to_mps"]),
+                "download_ego_desired_speed_kmh": float(
+                    env_params["download_ego_desired_speed_kmh"]
+                ),
+                "download_ego_cost_speed_limit_kmh": float(
+                    env_params["download_ego_cost_speed_limit_kmh"]
+                ),
+                "download_npc_speed_policy": str(
+                    env_params["download_npc_speed_policy"]
+                ),
+                "download_npc_tm_speed_difference": float(
+                    env_params["download_npc_tm_speed_difference"]
+                ),
+                "download_npc_tm_target_speed_mps": (
+                    None
+                    if env_params["download_npc_tm_target_speed_mps"] is None
+                    else float(env_params["download_npc_tm_target_speed_mps"])
+                ),
+                "download_npc_tm_ignore_lights_percentage": float(
+                    env_params["download_npc_tm_ignore_lights_percentage"]
+                ),
+                "download_npc_tm_distance_m": float(
+                    env_params["download_npc_tm_distance_m"]
+                ),
+                "desired_speed": float(env_params["desired_speed"]),
+                "pid_target_speed_mps": float(env_params["pid_target_speed_mps"]),
+                "target_speed_mps": float(env_params["target_speed_mps"]),
+                "max_allowed_speed_mps": float(env_params["max_allowed_speed_mps"]),
+                "cost_desired_speed_mps": float(env_params["cost_desired_speed_mps"]),
+                "cost_fast_speed_margin_mps": float(
+                    env_params["cost_fast_speed_margin_mps"]
+                ),
+                "continuous_accel_range": list(env_params["continuous_accel_range"]),
+                "continuous_steer_range": list(env_params["continuous_steer_range"]),
                 "number_of_vehicles": int(env_params["number_of_vehicles"]),
                 "number_of_walkers": int(env_params["number_of_walkers"]),
                 "tm_distance": float(env_params["tm_distance"]),
@@ -474,12 +512,22 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "control_smoothing_alpha": float(env_params["control_smoothing_alpha"]),
                 "max_accel_delta": float(env_params["max_accel_delta"]),
                 "max_steer_delta": float(env_params["max_steer_delta"]),
+                "max_steer_control_delta": float(
+                    env_params["max_steer_control_delta"]
+                ),
+                "max_throttle_delta": float(env_params["max_throttle_delta"]),
+                "max_brake_delta": float(env_params["max_brake_delta"]),
                 "formal_max_steer": float(env_params["formal_max_steer"]),
                 "formal_max_steer_control_delta": float(
                     env_params["formal_max_steer_control_delta"]
                 ),
                 "brake_deadband": float(env_params["brake_deadband"]),
                 "max_brake": float(env_params["max_brake"]),
+                "min_ego_speed": float(env_params["min_ego_speed"]),
+                "anti_stall_speed": float(env_params["anti_stall_speed"]),
+                "min_moving_throttle": float(env_params["min_moving_throttle"]),
+                "anti_stall_throttle": float(env_params["anti_stall_throttle"]),
+                "reset_start_speed": float(env_params["reset_start_speed"]),
                 "formal_rl_actor_only": True,
                 "formal_pid_forbidden": bool(
                     env_params.get("formal_pid_forbidden", False)
@@ -554,11 +602,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "sensor_wait_timeout": float(env_params["sensor_wait_timeout"]),
                 "carla_no_rendering_mode": bool(env_params["carla_no_rendering_mode"]),
                 "enable_display": bool(env_params["enable_display"]),
-                "show_opencv_display": bool(
-                    getattr(args, "show_opencv_display", False)
-                ),
+                "show_opencv_display": bool(env_params["show_opencv_display"]),
                 "show_formal_reward_window": bool(
-                    getattr(args, "show_formal_reward_window", False)
+                    env_params["show_formal_reward_window"]
                 ),
                 "allow_legacy_env_model_contract": bool(
                     env_params.get("allow_legacy_env_model_contract", False)
@@ -825,10 +871,8 @@ def _run_scenario(args, scenario, device):
             action_repeat=config["action_repeat"],
             train_steps_per_iter=config["train_steps_per_iter"],
             env_steps_per_train_step=config["env_steps_per_train_step"],
-            show_opencv_display=bool(getattr(args, "show_opencv_display", False)),
-            show_formal_reward_window=bool(
-                getattr(args, "show_formal_reward_window", False)
-            ),
+            show_opencv_display=bool(env_params["show_opencv_display"]),
+            show_formal_reward_window=bool(env_params["show_formal_reward_window"]),
             resume_training=resume_training and not args.play,
             checkpoint_interval=args.checkpoint_interval,
             checkpoint_keep=args.checkpoint_keep,
@@ -889,15 +933,16 @@ def main(args):
     device = _require_gpu_device(args)
     render_offscreen = bool(args.carla_render_offscreen)
     carla_quality_level = envcfg.USER_CARLA_QUALITY_LEVEL
+    locked_params = getattr(args, "environment_params_overrides", None) or params
 
     with managed_carla_server(
         carla_root=envcfg.USER_CARLA_ROOT,
-        port=params["port"],
+        port=locked_params["port"],
         auto_start=envcfg.USER_AUTO_START_CARLA,
         keep_alive=False,
         timeout=envcfg.USER_CARLA_START_TIMEOUT,
         quality_level=carla_quality_level,
-        town=params["town"],
+        town=locked_params["town"],
         render_offscreen=render_offscreen,
         no_sound=not bool(envcfg.USER_CARLA_SOUND),
         res_x=envcfg.USER_CARLA_RES_X,
@@ -1112,12 +1157,18 @@ def cli(
     training_phase="full",
     default_overrides=None,
     algo_config_overrides=None,
+    environment_params_overrides=None,
 ):
     parser = build_parser(default_overrides=default_overrides)
     args = parser.parse_args(argv)
     args.training_phase = training_phase
     args.env_model_source_dir = args.env_model_dir
     args.algo_config_overrides = algo_config_overrides or {}
+    args.environment_params_overrides = (
+        envcfg.clone_config_value(environment_params_overrides)
+        if environment_params_overrides is not None
+        else None
+    )
     main(args)
 
 

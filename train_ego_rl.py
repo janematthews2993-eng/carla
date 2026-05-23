@@ -9,16 +9,8 @@ from runtime_logging import runtime_logging_context
 from train_safe_common import cli
 
 # ==============================================================================
-# 正式 RL 训练用户配置区：窗口按钮和训练流程在本文件配置；CARLA 环境参数在 envparameter.py 配置。
+# 正式 RL 训练用户配置区：只保留训练步数和非 CARLA 训练超参；CARLA 环境参数在 envparameter.py 配置。
 # ==============================================================================
-
-# ------------------------------------------------------------------------------
-# 顶部界面显示按钮
-# ------------------------------------------------------------------------------
-USER_SHOW_CARLA_UE4_WINDOW = False  # True：打开 CARLA UE4 主界面；False：使用离屏渲染。
-USER_SHOW_PYGAME_WINDOW = False  # True：打开 pygame 传感器界面；False：关闭该界面。
-USER_SHOW_OPENCV_PLAYBACK_WINDOW = False  # True：打开 OpenCV 训练图像回放窗口；False：关闭该窗口。
-USER_SHOW_FORMAL_REWARD_COST_IMAGE_WINDOW = True  # True：打开每回合 reward/cost 实时曲线图像窗口；False：关闭该窗口。
 
 # ------------------------------------------------------------------------------
 # 输出目录与运行身份
@@ -153,10 +145,10 @@ USER_RUNTIME_CONFIG = {
     "num_steps": USER_NUM_STEPS,
     "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
     "freeze_latent_during_formal_rl": USER_FREEZE_LATENT_DURING_FORMAL_RL,
-    "show_carla_ue4_window": USER_SHOW_CARLA_UE4_WINDOW,
-    "show_pygame_window": USER_SHOW_PYGAME_WINDOW,
-    "show_opencv_display": USER_SHOW_OPENCV_PLAYBACK_WINDOW,
-    "show_reward_cost_window": USER_SHOW_FORMAL_REWARD_COST_IMAGE_WINDOW,
+    "show_carla_ue4_window": envcfg.USER_FORMAL_RL_SHOW_CARLA_UE4_WINDOW,
+    "show_pygame_window": envcfg.USER_FORMAL_RL_SHOW_PYGAME_WINDOW,
+    "show_opencv_display": envcfg.USER_FORMAL_RL_SHOW_OPENCV_DISPLAY,
+    "show_reward_cost_window": envcfg.USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW,
     "eval_interval": USER_EVAL_INTERVAL,
     "record_interval": USER_RECORD_INTERVAL,
     "num_eval_episodes": USER_NUM_EVAL_EPISODES,
@@ -245,7 +237,7 @@ def _print_formal_rl_startup_banner(metadata):
     print("FORMAL_RL_CONTROL=actor_only_no_pid_no_anti_stall_no_steer_clamp")
     print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")
     print(f"FREEZE_LATENT_DURING_FORMAL_RL={USER_FREEZE_LATENT_DURING_FORMAL_RL}")
-    print(f"REWARD_COST_WINDOW={USER_SHOW_FORMAL_REWARD_COST_IMAGE_WINDOW}")
+    print(f"REWARD_COST_WINDOW={envcfg.USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW}")
     print("=" * 72)
 
 
@@ -259,6 +251,7 @@ def _run(argv=None):
         training_phase=FORMAL_RL_TRAINING_PHASE,
         default_overrides=USER_CLI_DEFAULTS,
         algo_config_overrides=USER_ALGORITHM_CONFIG,
+        environment_params_overrides=USER_ENVIRONMENT_PARAMS,
     )
 
 

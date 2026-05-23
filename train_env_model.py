@@ -8,17 +8,8 @@ from runtime_logging import runtime_logging_context
 from train_safe_common import cli
 
 # ==============================================================================
-# envmodel 采集和训练用户配置区：窗口按钮和训练流程在本文件配置；CARLA 环境参数在 envparameter.py 配置。
+# envmodel 采集和训练用户配置区：只保留训练步数和非 CARLA 训练超参；CARLA 环境参数在 envparameter.py 配置。
 # ==============================================================================
-
-# ------------------------------------------------------------------------------
-# 顶部界面显示按钮
-# ------------------------------------------------------------------------------
-USER_SHOW_CARLA_UE4_WINDOW = False  # True：打开 CARLA UE4 主界面；False：使用离屏渲染。
-USER_SHOW_PYGAME_WINDOW = True  # True：打开 pygame 传感器界面；False：关闭该界面。
-USER_SHOW_OPENCV_PLAYBACK_WINDOW = (
-    False  # True：打开 OpenCV 训练图像回放窗口；False：关闭该窗口。
-)
 
 # ------------------------------------------------------------------------------
 # 输出目录与运行身份
@@ -34,15 +25,6 @@ USER_RUN_NAME = "envmodel"
 # ------------------------------------------------------------------------------
 # 初始环境采集步数：只采集真实 CARLA 交互数据，不更新策略。
 USER_INITIAL_COLLECTION_STEPS = 2000
-
-# 早期强随机采集比例：提高动作随机性，扩大状态/动作覆盖范围。
-USER_COLLECTION_EXPLORE_FRACTION = 0.35
-
-# 中期混合采集比例：随机动作逐步减少，route-guided PID 权重逐步升高。
-USER_COLLECTION_MIXED_FRACTION = 0.45
-
-# 末期 strict route PID 采集比例：强制沿起点到终点全局路线采完覆盖数据。
-USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.20
 
 # 初始 latent/envmodel 学习步数：使用已采集 replay 预训练环境模型。
 USER_INITIAL_LEARNING_STEPS = 80000
@@ -151,15 +133,15 @@ USER_RUNTIME_CONFIG = {
     "output_root": USER_OUTPUT_ROOT,
     "run_name": USER_RUN_NAME,
     "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
-    "collection_explore_fraction": USER_COLLECTION_EXPLORE_FRACTION,
-    "collection_mixed_fraction": USER_COLLECTION_MIXED_FRACTION,
-    "collection_strict_route_fraction": USER_COLLECTION_STRICT_ROUTE_FRACTION,
+    "collection_explore_fraction": envcfg.USER_COLLECTION_EXPLORE_FRACTION,
+    "collection_mixed_fraction": envcfg.USER_COLLECTION_MIXED_FRACTION,
+    "collection_strict_route_fraction": envcfg.USER_COLLECTION_STRICT_ROUTE_FRACTION,
     "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
     "num_steps": ENV_MODEL_INTERNAL_PROGRESS_STEPS,
-    "show_carla_ue4_window": USER_SHOW_CARLA_UE4_WINDOW,
-    "show_pygame_window": USER_SHOW_PYGAME_WINDOW,
-    "show_opencv_display": USER_SHOW_OPENCV_PLAYBACK_WINDOW,
-    "show_reward_cost_window": False,
+    "show_carla_ue4_window": envcfg.USER_ENV_MODEL_SHOW_CARLA_UE4_WINDOW,
+    "show_pygame_window": envcfg.USER_ENV_MODEL_SHOW_PYGAME_WINDOW,
+    "show_opencv_display": envcfg.USER_ENV_MODEL_SHOW_OPENCV_DISPLAY,
+    "show_reward_cost_window": envcfg.USER_ENV_MODEL_SHOW_FORMAL_REWARD_WINDOW,
     "eval_interval": USER_EVAL_INTERVAL,
     "record_interval": USER_RECORD_INTERVAL,
     "num_eval_episodes": USER_NUM_EVAL_EPISODES,
@@ -212,6 +194,7 @@ def _run(argv=None):
         training_phase="env_model",
         default_overrides=USER_CLI_DEFAULTS,
         algo_config_overrides=USER_ALGORITHM_CONFIG,
+        environment_params_overrides=USER_ENVIRONMENT_PARAMS,
     )
 
 

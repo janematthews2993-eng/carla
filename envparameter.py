@@ -2,7 +2,7 @@
 """统一管理 CARLA 环境参数。
 
 本文件是项目唯一的 CARLA 环境参数入口。
-训练步数、启动模式、保存节奏和窗口显示按钮留在入口脚本；其余环境值都应从这里读取。
+训练步数、启动模式和保存节奏留在入口脚本；CARLA 环境、车辆速度和显示窗口都应从这里读取。
 """
 
 import hashlib
@@ -45,7 +45,7 @@ USER_EGO_DESTINATION = [
 ]
 
 # ------------------------------------------------------------------------------
-# 内部窗口默认值：用户不要在这里改窗口按钮，窗口按钮分别在三个训练入口脚本顶部配置。
+# 窗口显示参数：CARLA/pygame/OpenCV/正式 RL 曲线窗口只允许在本文件修改。
 # ------------------------------------------------------------------------------
 DEFAULT_SHOW_CARLA_UE4_WINDOW = False  # 内部默认：关闭 CARLA UE4 主界面。
 DEFAULT_SHOW_PYGAME_WINDOW = False  # 内部默认：关闭 pygame 传感器界面。
@@ -63,6 +63,30 @@ DEFAULT_SHOW_ALL_VISUALIZATION_PAGES = (
 
 # pygame 显示内部兼容名：CARLA 环境实际读取 enable_display。
 DEFAULT_ENABLE_DISPLAY = DEFAULT_SHOW_PYGAME_WINDOW
+
+# envmodel 采集阶段 CARLA UE4 主界面显示开关。
+USER_ENV_MODEL_SHOW_CARLA_UE4_WINDOW = False
+
+# envmodel 采集阶段 pygame 传感器界面显示开关。
+USER_ENV_MODEL_SHOW_PYGAME_WINDOW = True
+
+# envmodel 采集阶段 OpenCV 训练图像回放窗口显示开关。
+USER_ENV_MODEL_SHOW_OPENCV_DISPLAY = False
+
+# envmodel 阶段不显示正式 RL reward/cost 曲线窗口。
+USER_ENV_MODEL_SHOW_FORMAL_REWARD_WINDOW = False
+
+# 正式 RL 阶段 CARLA UE4 主界面显示开关。
+USER_FORMAL_RL_SHOW_CARLA_UE4_WINDOW = False
+
+# 正式 RL 阶段 pygame 传感器界面显示开关。
+USER_FORMAL_RL_SHOW_PYGAME_WINDOW = False
+
+# 正式 RL 阶段 OpenCV 训练图像回放窗口显示开关。
+USER_FORMAL_RL_SHOW_OPENCV_DISPLAY = False
+
+# 正式 RL 阶段每回合 reward/cost 实时曲线窗口显示开关。
+USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW = True
 
 # ------------------------------------------------------------------------------
 # CARLA 服务与同步仿真参数
@@ -140,6 +164,36 @@ USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 2
 USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
 
 # ------------------------------------------------------------------------------
+# 下载目录车辆速度基线参数
+# ------------------------------------------------------------------------------
+# 速度匹配口径：按物理等价匹配下载目录；下载目录 get_speed 返回 km/h，本项目内部统一使用 m/s。
+USER_DOWNLOAD_SPEED_MATCH_MODE = "physical_equivalent_mps"
+
+# 速度单位换算：下载目录 km/h 数值换算到本项目统一的 m/s。
+USER_KMH_TO_MPS = 1.0 / 3.6
+
+# 下载目录 ego 目标速度原始值：desired_speed=20，旧控制链按 km/h 解释。
+USER_DOWNLOAD_EGO_DESIRED_SPEED_KMH = 20.0
+
+# 下载目录超速 cost 阈值原始值：(desired_speed + 1) km/h = 21 km/h。
+USER_DOWNLOAD_EGO_COST_SPEED_LIMIT_KMH = 21.0
+
+# 下载目录 NPC 速度策略：使用 Traffic Manager 默认速度，不调用单车 set_desired_speed。
+USER_DOWNLOAD_NPC_SPEED_POLICY = "traffic_manager_default_speed"
+
+# 下载目录 NPC 速度差百分比：未显式设置额外提速或降速，等价为 0。
+USER_DOWNLOAD_NPC_TM_SPEED_DIFFERENCE = 0.0
+
+# 下载目录 NPC 绝对目标速度：None 表示不覆盖 Traffic Manager 默认速度。
+USER_DOWNLOAD_NPC_TM_TARGET_SPEED_MPS = None
+
+# 下载目录 NPC 忽略红灯比例：生成 NPC 后设置 80%。
+USER_DOWNLOAD_NPC_TM_IGNORE_LIGHTS_PERCENTAGE = 80.0
+
+# 下载目录 Traffic Manager 全局跟车距离：2.0m。
+USER_DOWNLOAD_NPC_TM_DISTANCE_M = 2.0
+
+# ------------------------------------------------------------------------------
 # NPC 车辆与 Traffic Manager 参数
 # ------------------------------------------------------------------------------
 # 交通流参数：按下载目录基线对齐。
@@ -164,8 +218,8 @@ USER_NPC_RANDOMIZE_EACH_EPISODE = False
 # Traffic Manager 固定随机种子：USER_NPC_RANDOMIZE_EACH_EPISODE=False 时生效。
 USER_TM_RANDOM_SEED = 0
 
-# NPC 跟车距离：Traffic Manager 设置的前车安全距离，单位米。
-USER_TM_DISTANCE = 2.0
+# NPC 跟车距离：Traffic Manager 设置的前车安全距离，单位米，对齐下载目录 2.0m。
+USER_TM_DISTANCE = USER_DOWNLOAD_NPC_TM_DISTANCE_M
 
 # NPC 是否在 Traffic Manager 中启用 dormant respawn，对齐下载目录。
 USER_TM_RESPAWN_DORMANT_VEHICLES = True
@@ -177,16 +231,16 @@ USER_TM_HYBRID_PHYSICS = False
 USER_TM_HYBRID_RADIUS = 70.0
 
 # NPC 速度差百分比：下载目录不做额外提速，保持 0 以贴合基线行为。
-USER_TM_SPEED_DIFFERENCE = 0.0
+USER_TM_SPEED_DIFFERENCE = USER_DOWNLOAD_NPC_TM_SPEED_DIFFERENCE
 
 # 正式 RL 默认 NPC 绝对目标速度：None 表示不在基础配置中强制覆盖 NPC 速度。
-USER_FORMAL_RL_NPC_TARGET_SPEED_MPS = None
+USER_FORMAL_RL_NPC_TARGET_SPEED_MPS = USER_DOWNLOAD_NPC_TM_TARGET_SPEED_MPS
 
 # 是否禁止 NPC 自动变道：下载目录未显式禁用，保持默认变道行为。
 USER_TM_DISABLE_AUTO_LANE_CHANGE = False
 
 # NPC 忽略红灯比例：下载目录为 80%。
-USER_TM_NPC_IGNORE_LIGHTS_PERCENTAGE = 80.0
+USER_TM_NPC_IGNORE_LIGHTS_PERCENTAGE = USER_DOWNLOAD_NPC_TM_IGNORE_LIGHTS_PERCENTAGE
 
 # NPC 忽略交通标志比例：None 表示不调用该 CARLA API，贴近下载目录。
 USER_TM_NPC_IGNORE_SIGNS_PERCENTAGE = None
@@ -226,12 +280,6 @@ USER_NPC_MAP_ROUTE_RADIUS_M = 25.0
 # ------------------------------------------------------------------------------
 # Ego 速度、正式 RL 控制与安全包络参数
 # ------------------------------------------------------------------------------
-# 下载目录 ego 速度原始数值：旧控制器按 km/h 处理，这里统一换算到 m/s。
-USER_DOWNLOAD_EGO_DESIRED_SPEED_KMH = 20.0
-
-# 速度单位换算：下载目录 km/h 数值换算到本项目统一的 m/s。
-USER_KMH_TO_MPS = 1.0 / 3.6
-
 # Ego/PID 目标速度：20 km/h -> 5.5555556 m/s。
 USER_FORMAL_RL_EGO_TARGET_SPEED_MPS = (
     USER_DOWNLOAD_EGO_DESIRED_SPEED_KMH * USER_KMH_TO_MPS
@@ -240,12 +288,14 @@ USER_FORMAL_RL_EGO_TARGET_SPEED_MPS = (
 # Ego 最大允许速度接管：下载目录没有该控制，0 表示禁用额外速度上限。
 USER_FORMAL_RL_EGO_MAX_ALLOWED_SPEED_MPS = 0.0
 
-# 下载目录超速 cost 余量：1 km/h -> 0.2777778 m/s。
-USER_COST_FAST_SPEED_MARGIN_MPS = 1.0 * USER_KMH_TO_MPS
+# 下载目录超速 cost 余量：21 km/h - 20 km/h = 1 km/h -> 0.2777778 m/s。
+USER_COST_FAST_SPEED_MARGIN_MPS = (
+    USER_DOWNLOAD_EGO_COST_SPEED_LIMIT_KMH - USER_DOWNLOAD_EGO_DESIRED_SPEED_KMH
+) * USER_KMH_TO_MPS
 
 # cost 速度阈值：(20 + 1) km/h -> 5.8333333 m/s。
 USER_FORMAL_RL_COST_DESIRED_SPEED_MPS = (
-    USER_FORMAL_RL_EGO_TARGET_SPEED_MPS + USER_COST_FAST_SPEED_MARGIN_MPS
+    USER_DOWNLOAD_EGO_COST_SPEED_LIMIT_KMH * USER_KMH_TO_MPS
 )
 
 # 正式 RL actor-only 控制：禁止 PID、anti-stall 强制油门和转向安全接管。
@@ -783,6 +833,15 @@ def get_locked_environment_params():
 
 
 CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
+    "download_speed_match_mode",
+    "kmh_to_mps",
+    "download_ego_desired_speed_kmh",
+    "download_ego_cost_speed_limit_kmh",
+    "download_npc_speed_policy",
+    "download_npc_tm_speed_difference",
+    "download_npc_tm_target_speed_mps",
+    "download_npc_tm_ignore_lights_percentage",
+    "download_npc_tm_distance_m",
     "port",
     "traffic_manager_port",
     "carla_client_timeout",
@@ -1002,6 +1061,16 @@ REMOVED_CARLA_ENVIRONMENT_CLI_OPTIONS = frozenset(
         "--carla-sound",
         "--carla-res-x",
         "--carla-res-y",
+        "--show-all-visualization-pages",
+        "--no-show-all-visualization-pages",
+        "--enable-display",
+        "--no-enable-display",
+        "--show-opencv-display",
+        "--no-show-opencv-display",
+        "--show-formal-reward-window",
+        "--no-show-formal-reward-window",
+        "--carla-render-offscreen",
+        "--no-carla-render-offscreen",
     }
 )
 
@@ -1074,7 +1143,7 @@ def _runtime_bool(runtime_config, key, default):
 
 
 def _visualization_params(runtime_config=None):
-    """组装入口脚本传入的窗口显示配置，避免 envparameter.py 覆盖入口按钮。"""
+    """组装本文件派生的窗口显示配置，避免 CLI 或共享默认值覆盖。"""
     show_carla_ue4_window = _runtime_bool(
         runtime_config, "show_carla_ue4_window", DEFAULT_SHOW_CARLA_UE4_WINDOW
     )
@@ -1123,6 +1192,23 @@ def _base_environment_params(runtime_config=None):
     )
     environment_params.update(
         {
+            "download_speed_match_mode": USER_DOWNLOAD_SPEED_MATCH_MODE,
+            "kmh_to_mps": USER_KMH_TO_MPS,
+            "download_ego_desired_speed_kmh": USER_DOWNLOAD_EGO_DESIRED_SPEED_KMH,
+            "download_ego_cost_speed_limit_kmh": (
+                USER_DOWNLOAD_EGO_COST_SPEED_LIMIT_KMH
+            ),
+            "download_npc_speed_policy": USER_DOWNLOAD_NPC_SPEED_POLICY,
+            "download_npc_tm_speed_difference": (
+                USER_DOWNLOAD_NPC_TM_SPEED_DIFFERENCE
+            ),
+            "download_npc_tm_target_speed_mps": (
+                USER_DOWNLOAD_NPC_TM_TARGET_SPEED_MPS
+            ),
+            "download_npc_tm_ignore_lights_percentage": (
+                USER_DOWNLOAD_NPC_TM_IGNORE_LIGHTS_PERCENTAGE
+            ),
+            "download_npc_tm_distance_m": USER_DOWNLOAD_NPC_TM_DISTANCE_M,
             "number_of_vehicles": USER_NPC_VEHICLES,
             "minimum_spawned_npc_vehicles": USER_MINIMUM_SPAWNED_NPC_VEHICLES,
             "number_of_walkers": 0,
@@ -1853,6 +1939,23 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
     )
 
     for key in (
+        "download_speed_match_mode",
+        "kmh_to_mps",
+        "download_ego_desired_speed_kmh",
+        "download_ego_cost_speed_limit_kmh",
+        "download_npc_speed_policy",
+        "download_npc_tm_speed_difference",
+        "download_npc_tm_target_speed_mps",
+        "download_npc_tm_ignore_lights_percentage",
+        "download_npc_tm_distance_m",
+        "desired_speed",
+        "pid_target_speed_mps",
+        "target_speed_mps",
+        "max_allowed_speed_mps",
+        "cost_desired_speed_mps",
+        "cost_fast_speed_margin_mps",
+        "continuous_accel_range",
+        "continuous_steer_range",
         "number_of_vehicles",
         "tm_distance",
         "tm_hybrid_physics",
@@ -1904,11 +2007,19 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "control_smoothing_alpha",
         "max_accel_delta",
         "max_steer_delta",
+        "max_steer_control_delta",
+        "max_throttle_delta",
+        "max_brake_delta",
         "formal_max_steer",
         "formal_max_steer_control_delta",
         "formal_speed_limit_control_enabled",
         "brake_deadband",
         "max_brake",
+        "min_ego_speed",
+        "anti_stall_speed",
+        "min_moving_throttle",
+        "anti_stall_throttle",
+        "reset_start_speed",
         "stuck_speed_threshold",
         "stuck_progress_epsilon",
         "emergency_blocked_stuck_grace_steps",
