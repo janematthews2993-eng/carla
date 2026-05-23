@@ -1448,6 +1448,28 @@ class Trainer:
         info = getattr(self.algo, "last_info", {}) or {}
         if not info:
             return
+        phase_code = {
+            "explore": 0.0,
+            "mixed": 1.0,
+            "route_dominant": 2.0,
+            "recovery": 3.0,
+            "strict_route": 4.0,
+        }.get(str(info.get("collection_phase", "")), -1.0)
+        recovery_reason_code = {
+            "": 0.0,
+            "route_deviation": 1.0,
+            "yaw_error": 2.0,
+            "low_speed_no_progress": 3.0,
+        }.get(str(info.get("collection_recovery_reason", "")), -1.0)
+        terminal_reason_code = {
+            "": 0.0,
+            "success": 1.0,
+            "collision": 2.0,
+            "route_deviation": 3.0,
+            "solid_or_offroad_wheel": 4.0,
+            "off_drivable_road": 5.0,
+            "timeout": 6.0,
+        }.get(str(info.get("terminal_reason", "")), -1.0)
         scalars = {
             "collection/route_guided_used": float(info.get("route_guided_used", False)),
             "collection/actor_used": float(info.get("actor_used", False)),
@@ -1472,6 +1494,21 @@ class Trainer:
             "collection/random_weight": info.get("collection_random_weight"),
             "collection/action_noise_scale": info.get("collection_action_noise_scale"),
             "collection/random_burst": float(info.get("collection_random_burst", False)),
+            "collection/phase_code": phase_code,
+            "collection/strict_route_active": float(
+                info.get("collection_strict_route_active", False)
+            ),
+            "collection/recovery_active": float(
+                info.get("collection_recovery_active", False)
+            ),
+            "collection/recovery_reason_code": recovery_reason_code,
+            "collection/route_deviation_active": float(
+                info.get("route_deviation", False)
+            ),
+            "collection/route_deviation_distance": info.get(
+                "route_deviation_distance"
+            ),
+            "collection/terminal_reason_code": terminal_reason_code,
             "collection/boundary_terminal_active": float(
                 info.get("boundary_terminal_active", False)
             ),

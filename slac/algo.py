@@ -1291,6 +1291,10 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         except (TypeError, ValueError):
             return int(default)
 
+    @staticmethod
+    def _env_bool(env, name, default):
+        return bool(getattr(env, name, default))
+
     def _collection_progress(self, env):
         progress = getattr(env, "collection_progress_fraction", None)
         if progress is not None:
@@ -1312,11 +1316,41 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         noise_end = self._env_float(env, "collection_action_noise_end", 0.18)
         burst_start = self._env_float(env, "collection_random_burst_prob_start", 0.35)
         burst_end = self._env_float(env, "collection_random_burst_prob_end", 0.06)
+        strict_enabled = self._env_bool(env, "collection_strict_route_enabled", False)
+        strict_start = self._env_float(env, "collection_strict_route_start_fraction", 1.0)
+        strict_active = strict_enabled and progress >= strict_start
 
         route_weight = float(np.clip(route_start + (route_end - route_start) * progress, 0.0, 1.0))
         random_weight = 1.0 - route_weight
         noise_scale = float(np.clip(noise_start + (noise_end - noise_start) * progress, 0.0, 1.0))
         burst_prob = float(np.clip(burst_start + (burst_end - burst_start) * progress, 0.0, 1.0))
+        route_action = np.clip(np.asarray(route_action, dtype=np.float32), low, high)
+
+        if strict_active:
+            action = route_action.astype(np.float32, copy=True)
+            random_action = self.random_action.astype(np.float32, copy=True)
+            route_weight = 1.0
+            random_weight = 0.0
+            noise_scale = 0.0
+            burst_prob = 0.0
+            burst = False
+            phase = "strict_route"
+            self.random_action = action.astype(np.float32, copy=True)
+            self.last_collection_curriculum_info = {
+                "collection_progress_fraction": progress,
+                "collection_phase": phase,
+                "collection_route_weight": route_weight,
+                "collection_random_weight": random_weight,
+                "collection_action_noise_scale": noise_scale,
+                "collection_random_burst_prob": burst_prob,
+                "collection_random_burst": burst,
+                "collection_strict_route_active": True,
+                "collection_route_action_accel": float(route_action[0]),
+                "collection_route_action_steer": float(route_action[1]),
+                "collection_random_action_accel": float(random_action[0]),
+                "collection_random_action_steer": float(random_action[1]),
+            }
+            return action
 
         burst = bool(self.rng.random() < burst_prob)
         target_random = self.rng.uniform(low=low, high=high, size=self.action_shape).astype(np.float32)
@@ -1326,7 +1360,6 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             self.random_action = 0.55 * self.random_action + 0.45 * target_random
             random_action = self.random_action.astype(np.float32, copy=True)
 
-        route_action = np.clip(np.asarray(route_action, dtype=np.float32), low, high)
         span = high - low
         noise = self.rng.uniform(
             low=-0.5 * span * noise_scale,
@@ -1336,13 +1369,21 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         action = route_weight * route_action + random_weight * random_action + noise
         action = np.clip(action, low, high).astype(np.float32)
         self.random_action = action.astype(np.float32, copy=True)
+        if route_weight >= 0.75:
+            phase = "route_dominant"
+        elif route_weight >= 0.35:
+            phase = "mixed"
+        else:
+            phase = "explore"
         self.last_collection_curriculum_info = {
             "collection_progress_fraction": progress,
+            "collection_phase": phase,
             "collection_route_weight": route_weight,
             "collection_random_weight": random_weight,
             "collection_action_noise_scale": noise_scale,
             "collection_random_burst_prob": burst_prob,
             "collection_random_burst": burst,
+            "collection_strict_route_active": False,
             "collection_route_action_accel": float(route_action[0]),
             "collection_route_action_steer": float(route_action[1]),
             "collection_random_action_accel": float(random_action[0]),

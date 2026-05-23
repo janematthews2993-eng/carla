@@ -412,11 +412,11 @@ USER_TERMINATE_ON_OFFROAD = True
 # 是否启用路线偏离终止：True 表示偏离参考路线过远会终止。
 USER_TERMINATE_ON_ROUTE_DEVIATION = True
 
-# 路线偏离终止距离阈值：超过该距离判定偏离，单位米。
-USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M = 4.8
+# 路线偏离终止距离阈值：超过该距离立即终止当前回合，单位米。
+USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M = 6.0
 
-# 路线偏离终止宽限步数：连续偏离达到该步数才终止。
-USER_ROUTE_DEVIATION_GRACE_STEPS = 16
+# 路线偏离终止宽限步数：0 表示超过阈值的同一个 env step 立即 done。
+USER_ROUTE_DEVIATION_GRACE_STEPS = 0
 
 # 怠速卡住终止宽限步数：连续低速/无进展达到该步数后终止。
 USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 40
@@ -506,6 +506,33 @@ USER_COLLECTION_ACTION_NOISE_END = 0.18
 # 采集随机 burst：早期频繁完整随机动作，后期少量随机扰动。
 USER_COLLECTION_RANDOM_BURST_PROB_START = 0.35
 USER_COLLECTION_RANDOM_BURST_PROB_END = 0.06
+
+# 采集末期是否强制执行 route-guided PID：True 表示末期忽略随机动作，保证完整路线采集。
+USER_COLLECTION_STRICT_ROUTE_ENABLED = True
+
+# 采集进度达到该比例后进入末期强制路线阶段；0.80 表示最后 20% 采集严格沿全局路线跑。
+USER_COLLECTION_STRICT_ROUTE_START_FRACTION = 0.80
+
+# 采集偏离恢复距离阈值：偏离全局路线超过该距离时临时 route PID 接管，单位米。
+USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M = 3.5
+
+# 采集偏航恢复阈值：车头方向偏离路线超过该角度时临时 route PID 接管，单位弧度。
+USER_COLLECTION_RECOVERY_YAW_RAD = 0.85
+
+# 采集低速恢复阈值：低于该速度且路线进展不足时认为可能停滞，单位 m/s。
+USER_COLLECTION_RECOVERY_MIN_SPEED_MPS = 0.65
+
+# 采集停滞进展阈值：单步路线进展小于该值且低速时计入停滞，单位米。
+USER_COLLECTION_RECOVERY_PROGRESS_EPSILON_M = 0.03
+
+# 采集停滞恢复宽限步数：连续低速无进展超过该值后 route PID 接管；0 表示立即接管。
+USER_COLLECTION_RECOVERY_GRACE_STEPS = 2
+
+# 采集低速时是否抑制随机刹车：True 表示低速随机刹车不会让 ego 持续停在路中间。
+USER_COLLECTION_SUPPRESS_RANDOM_BRAKE_WHEN_SLOW = True
+
+# 采集低速防停最小油门：随机动作导致低速刹停时至少给到该油门。
+USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW = 0.36
 
 # ------------------------------------------------------------------------------
 # 调试路线显示参数
@@ -732,6 +759,15 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "collection_action_noise_end",
     "collection_random_burst_prob_start",
     "collection_random_burst_prob_end",
+    "collection_strict_route_enabled",
+    "collection_strict_route_start_fraction",
+    "collection_recovery_route_deviation_m",
+    "collection_recovery_yaw_rad",
+    "collection_recovery_min_speed_mps",
+    "collection_recovery_progress_epsilon_m",
+    "collection_recovery_grace_steps",
+    "collection_suppress_random_brake_when_slow",
+    "collection_min_throttle_when_slow",
     "terminate_on_offroad",
     "formal_terminate_on_solid_or_offroad",
     "solid_or_offroad_terminal_grace_steps",
@@ -1112,6 +1148,29 @@ def _base_environment_params(runtime_config=None):
             ),
             "collection_random_burst_prob_end": (
                 USER_COLLECTION_RANDOM_BURST_PROB_END
+            ),
+            "collection_strict_route_enabled": USER_COLLECTION_STRICT_ROUTE_ENABLED,
+            "collection_strict_route_start_fraction": (
+                USER_COLLECTION_STRICT_ROUTE_START_FRACTION
+            ),
+            "collection_recovery_route_deviation_m": (
+                USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M
+            ),
+            "collection_recovery_yaw_rad": USER_COLLECTION_RECOVERY_YAW_RAD,
+            "collection_recovery_min_speed_mps": (
+                USER_COLLECTION_RECOVERY_MIN_SPEED_MPS
+            ),
+            "collection_recovery_progress_epsilon_m": (
+                USER_COLLECTION_RECOVERY_PROGRESS_EPSILON_M
+            ),
+            "collection_recovery_grace_steps": (
+                USER_COLLECTION_RECOVERY_GRACE_STEPS
+            ),
+            "collection_suppress_random_brake_when_slow": (
+                USER_COLLECTION_SUPPRESS_RANDOM_BRAKE_WHEN_SLOW
+            ),
+            "collection_min_throttle_when_slow": (
+                USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW
             ),
             "draw_global_route_blue_line": USER_DRAW_GLOBAL_ROUTE_BLUE_LINE,
             "global_route_blue_line_life_time": (USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME),
@@ -1592,6 +1651,15 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "collection_action_noise_end",
         "collection_random_burst_prob_start",
         "collection_random_burst_prob_end",
+        "collection_strict_route_enabled",
+        "collection_strict_route_start_fraction",
+        "collection_recovery_route_deviation_m",
+        "collection_recovery_yaw_rad",
+        "collection_recovery_min_speed_mps",
+        "collection_recovery_progress_epsilon_m",
+        "collection_recovery_grace_steps",
+        "collection_suppress_random_brake_when_slow",
+        "collection_min_throttle_when_slow",
         "control_smoothing_alpha",
         "max_accel_delta",
         "max_steer_delta",

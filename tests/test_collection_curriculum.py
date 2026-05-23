@@ -28,6 +28,8 @@ class _CollectionEnv:
     collection_action_noise_end = 0.0
     collection_random_burst_prob_start = 0.0
     collection_random_burst_prob_end = 0.0
+    collection_strict_route_enabled = True
+    collection_strict_route_start_fraction = 0.80
 
     def __init__(self):
         self.collection_progress_fraction = 0.0
@@ -51,6 +53,7 @@ def _algo():
 
 def test_collection_curriculum_weights_grow_and_actions_stay_bounded():
     env = _CollectionEnv()
+    env.collection_strict_route_enabled = False
     algo = _algo()
 
     early = algo._sample_collection_action(env)
@@ -68,3 +71,18 @@ def test_collection_curriculum_weights_grow_and_actions_stay_bounded():
     assert np.all(late >= env.action_space.low)
     assert np.all(late <= env.action_space.high)
     assert env.diagnostics["collection_random_weight"] == pytest.approx(0.10)
+
+
+def test_collection_curriculum_strict_route_overrides_randomness():
+    env = _CollectionEnv()
+    env.collection_progress_fraction = 1.0
+    algo = _algo()
+
+    action = algo._sample_collection_action(env)
+
+    assert action == pytest.approx(np.array([0.25, 0.50], dtype=np.float32))
+    assert algo.last_collection_curriculum_info["collection_phase"] == "strict_route"
+    assert algo.last_collection_curriculum_info["collection_route_weight"] == pytest.approx(1.0)
+    assert algo.last_collection_curriculum_info["collection_random_weight"] == pytest.approx(0.0)
+    assert algo.last_collection_curriculum_info["collection_action_noise_scale"] == pytest.approx(0.0)
+    assert algo.last_collection_curriculum_info["collection_strict_route_active"] is True

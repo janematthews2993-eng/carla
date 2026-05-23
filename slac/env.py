@@ -90,6 +90,22 @@ class CarlaWrapper(gym.Wrapper):
     def collection_mode(self):
         return bool(getattr(self.env, "collection_mode", False))
 
+    @property
+    def collection_strict_route_enabled(self):
+        return bool(getattr(self.env, "collection_strict_route_enabled", False))
+
+    @property
+    def collection_strict_route_start_fraction(self):
+        return float(getattr(self.env, "collection_strict_route_start_fraction", 1.0))
+
+    @property
+    def collection_recovery_active(self):
+        return bool(getattr(self.env, "collection_recovery_active", False))
+
+    @property
+    def collection_recovery_reason(self):
+        return str(getattr(self.env, "collection_recovery_reason", ""))
+
     def set_collection_mode(self, enabled: bool):
         if hasattr(self.env, "set_collection_mode"):
             self.env.set_collection_mode(enabled)

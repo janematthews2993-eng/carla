@@ -392,6 +392,33 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "collection_random_burst_prob_end": float(
                     env_params["collection_random_burst_prob_end"]
                 ),
+                "collection_strict_route_enabled": bool(
+                    env_params["collection_strict_route_enabled"]
+                ),
+                "collection_strict_route_start_fraction": float(
+                    env_params["collection_strict_route_start_fraction"]
+                ),
+                "collection_recovery_route_deviation_m": float(
+                    env_params["collection_recovery_route_deviation_m"]
+                ),
+                "collection_recovery_yaw_rad": float(
+                    env_params["collection_recovery_yaw_rad"]
+                ),
+                "collection_recovery_min_speed_mps": float(
+                    env_params["collection_recovery_min_speed_mps"]
+                ),
+                "collection_recovery_progress_epsilon_m": float(
+                    env_params["collection_recovery_progress_epsilon_m"]
+                ),
+                "collection_recovery_grace_steps": int(
+                    env_params["collection_recovery_grace_steps"]
+                ),
+                "collection_suppress_random_brake_when_slow": bool(
+                    env_params["collection_suppress_random_brake_when_slow"]
+                ),
+                "collection_min_throttle_when_slow": float(
+                    env_params["collection_min_throttle_when_slow"]
+                ),
                 "control_smoothing_alpha": float(env_params["control_smoothing_alpha"]),
                 "max_accel_delta": float(env_params["max_accel_delta"]),
                 "max_steer_delta": float(env_params["max_steer_delta"]),
