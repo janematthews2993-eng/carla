@@ -262,6 +262,9 @@ class CarlaEnv(gym.Env):
             1,
             int(params['collection_route_mix_warmup_steps']),
         )
+        self.collection_pure_random_fraction = float(
+            np.clip(params.get('collection_pure_random_fraction', 0.0), 0.0, 1.0)
+        )
         self.collection_explore_fraction = float(
             np.clip(params.get('collection_explore_fraction', 0.35), 0.0, 1.0)
         )
@@ -2735,6 +2738,8 @@ class CarlaEnv(gym.Env):
         if self.collection_recovery_active:
             return "recovery"
         progress = float(self.collection_progress_fraction)
+        if progress < float(getattr(self, "collection_pure_random_fraction", 0.0)):
+            return "pure_random"
         if progress >= self.collection_strict_route_start_fraction:
             return "route_dominant"
         if progress >= self.collection_explore_end_fraction:
@@ -4191,6 +4196,9 @@ class CarlaEnv(gym.Env):
                 "collection_action_curriculum": "route_random_mixture",
                 "collection_route_mix_start": float(self.collection_route_mix_start),
                 "collection_route_mix_end": float(self.collection_route_mix_end),
+                "collection_pure_random_fraction": float(
+                    self.collection_pure_random_fraction
+                ),
                 "collection_explore_fraction": float(self.collection_explore_fraction),
                 "collection_mixed_fraction": float(self.collection_mixed_fraction),
                 "collection_strict_route_fraction": float(
@@ -4418,6 +4426,9 @@ class CarlaEnv(gym.Env):
             "collection_progress_total": int(self.collection_progress_total),
             "collection_progress_fraction": float(self.collection_progress_fraction),
             "collection_phase": self._collection_phase(),
+            "collection_pure_random_fraction": float(
+                getattr(self, "collection_pure_random_fraction", 0.0)
+            ),
             "collection_explore_end_fraction": float(
                 self.collection_explore_end_fraction
             ),

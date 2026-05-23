@@ -162,12 +162,8 @@ def _scenario_names(args):
 def _make_env_params(args, scenario):
     locked_params = getattr(args, "environment_params_overrides", None)
     env_params = envcfg.clone_config_value(locked_params if locked_params else params)
-    algo_overrides = getattr(args, "algo_config_overrides", {}) or {}
     collection_plan = envcfg.make_collection_curriculum_plan(
-        getattr(args, "initial_collection_steps", 0),
-        algo_overrides.get("collection_explore_fraction"),
-        algo_overrides.get("collection_mixed_fraction"),
-        algo_overrides.get("collection_strict_route_fraction"),
+        getattr(args, "initial_collection_steps", 0)
     )
     scenario_config = dict(SCENARIOS[scenario])
     env_params.update(
@@ -202,6 +198,9 @@ def _make_env_params(args, scenario):
 def _make_config(args):
     config = get_default_config()
     config.update(getattr(args, "algo_config_overrides", {}) or {})
+    for key in tuple(config):
+        if key.startswith("collection_"):
+            config.pop(key, None)
     config["domain_name"] = args.domain_name
     config["task_name"] = args.task_name
     config["initial_collection_steps"] = args.initial_collection_steps
@@ -214,10 +213,7 @@ def _make_config(args):
     config["buffer_size"] = args.buffer_size
     config["max_episode_steps"] = envcfg.USER_MAX_EPISODE_STEPS
     config["collection_curriculum_plan"] = envcfg.make_collection_curriculum_plan(
-        config["initial_collection_steps"],
-        config.get("collection_explore_fraction"),
-        config.get("collection_mixed_fraction"),
-        config.get("collection_strict_route_fraction"),
+        config["initial_collection_steps"]
     )
     return config
 
@@ -445,6 +441,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 ),
                 "collection_route_mix_warmup_steps": int(
                     env_params["collection_route_mix_warmup_steps"]
+                ),
+                "collection_pure_random_fraction": float(
+                    env_params["collection_pure_random_fraction"]
                 ),
                 "collection_explore_fraction": float(
                     env_params["collection_explore_fraction"]

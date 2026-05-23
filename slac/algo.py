@@ -1316,6 +1316,11 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         noise_end = self._env_float(env, "collection_action_noise_end", 0.18)
         burst_start = self._env_float(env, "collection_random_burst_prob_start", 0.35)
         burst_end = self._env_float(env, "collection_random_burst_prob_end", 0.06)
+        pure_random_fraction = self._env_float(
+            env,
+            "collection_pure_random_fraction",
+            0.0,
+        )
         safe_window = self._env_bool(env, "collection_safe_random_window_active", False)
         safe_deviation = self._env_float(env, "collection_safety_deviation_m", 0.0)
         safe_yaw = self._env_float(env, "collection_safety_yaw_rad", 0.0)
@@ -1381,11 +1386,18 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         ))
         explore_end = float(np.clip(explore_end, 0.0, 1.0))
         strict_start = float(np.clip(strict_start, explore_end, 1.0))
+        pure_random_fraction = float(
+            np.clip(pure_random_fraction, 0.0, min(explore_end, strict_start))
+        )
         strict_active = strict_enabled and progress >= strict_start
+        recovery_route_active = bool(
+            self._env_bool(env, "collection_recovery_active", False)
+            or self._env_bool(env, "collection_low_speed_no_progress_active", False)
+        )
         safe_window = bool(safe_window and not strict_active)
         route_action = np.clip(np.asarray(route_action, dtype=np.float32), low, high)
 
-        if strict_active:
+        if strict_active or recovery_route_active:
             action = route_action.astype(np.float32, copy=True)
             random_action = self.random_action.astype(np.float32, copy=True)
             route_weight = 1.0
@@ -1393,19 +1405,22 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             noise_scale = 0.0
             burst_prob = 0.0
             burst = False
-            phase = "strict_route"
+            phase = "strict_route" if strict_active else "recovery"
             self.random_action = action.astype(np.float32, copy=True)
             self.last_collection_curriculum_info = {
                 "collection_progress_fraction": progress,
                 "collection_explore_end_fraction": explore_end,
                 "collection_strict_route_start_fraction": strict_start,
+                "collection_pure_random_fraction": pure_random_fraction,
                 "collection_phase": phase,
                 "collection_route_weight": route_weight,
                 "collection_random_weight": random_weight,
                 "collection_action_noise_scale": noise_scale,
                 "collection_random_burst_prob": burst_prob,
                 "collection_random_burst": burst,
-                "collection_strict_route_active": True,
+                "collection_strict_route_active": bool(strict_active),
+                "collection_recovery_route_active": bool(recovery_route_active),
+                "collection_pure_random_active": False,
                 "collection_min_normalized_accel": min_accel,
                 "collection_random_steer_limit": random_steer_limit,
                 "collection_base_random_steer_limit": base_random_steer_limit,
@@ -1431,8 +1446,19 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         def interpolate(left, right, fraction):
             return float(np.clip(left + (right - left) * fraction, 0.0, 1.0))
 
-        if explore_end > 0.0 and progress < explore_end:
-            local_progress = float(np.clip(progress / explore_end, 0.0, 1.0))
+        pure_random_active = bool(
+            pure_random_fraction > 0.0 and progress < pure_random_fraction
+        )
+        if pure_random_active:
+            phase = "pure_random"
+            route_weight = 0.0
+            noise_scale = noise_start
+            burst_prob = burst_start
+        elif explore_end > 0.0 and progress < explore_end:
+            denominator = max(1e-9, explore_end - pure_random_fraction)
+            local_progress = float(
+                np.clip((progress - pure_random_fraction) / denominator, 0.0, 1.0)
+            )
             phase = "explore"
             route_weight = interpolate(route_start, route_mid, local_progress)
             noise_scale = interpolate(noise_start, noise_mid, local_progress)
@@ -1506,6 +1532,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             "collection_progress_fraction": progress,
             "collection_explore_end_fraction": explore_end,
             "collection_strict_route_start_fraction": strict_start,
+            "collection_pure_random_fraction": pure_random_fraction,
             "collection_phase": phase,
             "collection_route_weight": route_weight,
             "collection_random_weight": random_weight,
@@ -1513,6 +1540,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             "collection_random_burst_prob": burst_prob,
             "collection_random_burst": burst,
             "collection_strict_route_active": False,
+            "collection_recovery_route_active": False,
+            "collection_pure_random_active": pure_random_active,
             "collection_min_normalized_accel": min_accel,
             "collection_random_steer_limit": random_steer_limit,
             "collection_base_random_steer_limit": base_random_steer_limit,

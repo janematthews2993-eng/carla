@@ -1695,11 +1695,12 @@ class Trainer:
         if not info:
             return
         phase_code = {
-            "explore": 0.0,
-            "mixed": 1.0,
-            "route_dominant": 2.0,
-            "recovery": 3.0,
-            "strict_route": 4.0,
+            "pure_random": 0.0,
+            "explore": 1.0,
+            "mixed": 2.0,
+            "route_dominant": 3.0,
+            "recovery": 4.0,
+            "strict_route": 5.0,
         }.get(str(info.get("collection_phase", "")), -1.0)
         recovery_reason_code = {
             "": 0.0,

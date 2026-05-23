@@ -556,21 +556,24 @@ USER_COLLECTION_EXPLORE_FRACTION = 0.45
 USER_COLLECTION_MIXED_FRACTION = 0.40
 USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.15
 
+# 采集纯随机起步比例：前 12% 不混入全局路线 PID，除非触发恢复或 strict。
+USER_COLLECTION_PURE_RANDOM_FRACTION = 0.12
+
 # 采集动作噪声：前期大探索，后期收敛到小扰动。
-USER_COLLECTION_ACTION_NOISE_START = 0.28
+USER_COLLECTION_ACTION_NOISE_START = 0.34
 USER_COLLECTION_ACTION_NOISE_END = 0.03
 
 # 采集随机 burst：前期提高动作随机性，后期衰减为 0。
-USER_COLLECTION_RANDOM_BURST_PROB_START = 0.08
+USER_COLLECTION_RANDOM_BURST_PROB_START = 0.12
 USER_COLLECTION_RANDOM_BURST_PROB_END = 0.00
 
 # 路线安全窗：只在偏离、偏航、低速都安全时放大局部随机探索。
 USER_COLLECTION_SAFE_RANDOM_DEVIATION_M = 2.00
 USER_COLLECTION_SAFE_RANDOM_YAW_RAD = 0.75
 USER_COLLECTION_SAFE_RANDOM_MIN_SPEED_MPS = 1.00
-USER_COLLECTION_SAFE_RANDOM_STEER_LIMIT = 0.75
-USER_COLLECTION_SAFE_ACTION_NOISE_START = 0.30
-USER_COLLECTION_SAFE_RANDOM_BURST_PROB_START = 0.10
+USER_COLLECTION_SAFE_RANDOM_STEER_LIMIT = 0.85
+USER_COLLECTION_SAFE_ACTION_NOISE_START = 0.38
+USER_COLLECTION_SAFE_RANDOM_BURST_PROB_START = 0.16
 
 # 采集末期是否强制执行 route-guided PID：True 表示末期忽略随机动作，保证完整路线采集。
 USER_COLLECTION_STRICT_ROUTE_ENABLED = True
@@ -611,22 +614,22 @@ USER_COLLECTION_RECOVERY_LATCH_STEPS = 12
 USER_COLLECTION_RECOVERY_THROTTLE_FLOOR = 0.55
 
 # 采集卡停终止宽限步数：连续低速无路线进展超过该值后终止本回合并写 collection_stalled；只在采集阶段生效。
-USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS = 80
+USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS = 120
 
 # 采集低速时是否抑制随机刹车：True 表示低速随机刹车不会让 ego 持续停在路中间。
 USER_COLLECTION_SUPPRESS_RANDOM_BRAKE_WHEN_SLOW = True
 
 # 采集低速防停最小油门：随机动作导致低速刹停时至少给到该油门。
-USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW = 0.52
+USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW = 0.58
 
 # 采集随机动作允许的最小归一化加速度：限制随机动作直接打成强刹车。
-USER_COLLECTION_MIN_NORMALIZED_ACCEL = 0.12
+USER_COLLECTION_MIN_NORMALIZED_ACCEL = 0.16
 
 # 采集低速时随机动作允许的最小归一化加速度：低速阶段更强制向前恢复。
-USER_COLLECTION_LOW_SPEED_MIN_NORMALIZED_ACCEL = 0.18
+USER_COLLECTION_LOW_SPEED_MIN_NORMALIZED_ACCEL = 0.25
 
 # 采集随机动作转向上限：只限制随机分量，不限制 strict route PID。
-USER_COLLECTION_RANDOM_STEER_LIMIT = 0.50
+USER_COLLECTION_RANDOM_STEER_LIMIT = 0.65
 
 # 采集 actor 动作刹车上限：非障碍场景只允许轻刹。
 USER_COLLECTION_ACTION_BRAKE_CAP = 0.03
@@ -1001,6 +1004,7 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "collection_route_mix_start",
     "collection_route_mix_end",
     "collection_route_mix_warmup_steps",
+    "collection_pure_random_fraction",
     "collection_action_noise_start",
     "collection_action_noise_end",
     "collection_random_burst_prob_start",
@@ -1440,6 +1444,7 @@ def _base_environment_params(runtime_config=None):
             "collection_route_mix_warmup_steps": (
                 USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS
             ),
+            "collection_pure_random_fraction": USER_COLLECTION_PURE_RANDOM_FRACTION,
             "collection_explore_fraction": (
                 collection_curriculum_plan["explore_fraction"]
             ),
@@ -2018,6 +2023,7 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "collection_route_mix_start",
         "collection_route_mix_end",
         "collection_route_mix_warmup_steps",
+        "collection_pure_random_fraction",
         "collection_action_noise_start",
         "collection_action_noise_end",
         "collection_random_burst_prob_start",
