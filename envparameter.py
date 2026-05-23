@@ -68,7 +68,7 @@ DEFAULT_ENABLE_DISPLAY = DEFAULT_SHOW_PYGAME_WINDOW
 USER_ENV_MODEL_SHOW_CARLA_UE4_WINDOW = False
 
 # envmodel 采集阶段 pygame 传感器界面显示开关。
-USER_ENV_MODEL_SHOW_PYGAME_WINDOW = True
+USER_ENV_MODEL_SHOW_PYGAME_WINDOW = False
 
 # envmodel 采集阶段 OpenCV 训练图像回放窗口显示开关。
 USER_ENV_MODEL_SHOW_OPENCV_DISPLAY = False
@@ -1581,8 +1581,10 @@ def _base_environment_params(runtime_config=None):
                 "collection_recovery_throttle_floor",
                 USER_COLLECTION_RECOVERY_THROTTLE_FLOOR,
             ),
-            "collection_stalled_terminal_grace_steps": (
-                USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS
+            "collection_stalled_terminal_grace_steps": _runtime_optional(
+                runtime_config,
+                "collection_stalled_terminal_grace_steps",
+                USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS,
             ),
             "collection_suppress_random_brake_when_slow": (
                 USER_COLLECTION_SUPPRESS_RANDOM_BRAKE_WHEN_SLOW
@@ -1607,9 +1609,15 @@ def _base_environment_params(runtime_config=None):
                 "collection_random_steer_limit",
                 USER_COLLECTION_RANDOM_STEER_LIMIT,
             ),
-            "collection_action_brake_cap": USER_COLLECTION_ACTION_BRAKE_CAP,
-            "collection_pid_noise_brake_cap": (
-                USER_COLLECTION_PID_NOISE_BRAKE_CAP
+            "collection_action_brake_cap": _runtime_optional(
+                runtime_config,
+                "collection_action_brake_cap",
+                USER_COLLECTION_ACTION_BRAKE_CAP,
+            ),
+            "collection_pid_noise_brake_cap": _runtime_optional(
+                runtime_config,
+                "collection_pid_noise_brake_cap",
+                USER_COLLECTION_PID_NOISE_BRAKE_CAP,
             ),
             "draw_global_route_blue_line": USER_DRAW_GLOBAL_ROUTE_BLUE_LINE,
             "global_route_blue_line_life_time": (USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME),

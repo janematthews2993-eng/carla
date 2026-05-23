@@ -24,6 +24,22 @@ np.bool8 = np.bool_  # type: ignore[attr-defined]
 import gym
 import carla
 
+class _MissingCarlaTimeoutException(Exception):
+    pass
+
+
+CARLA_TIMEOUT_EXCEPTION_TYPES = tuple(
+    exc_type
+    for exc_type in (getattr(carla, "TimeoutException", None),)
+    if isinstance(exc_type, type)
+) or (_MissingCarlaTimeoutException,)
+
+
+def _is_carla_timeout_exception(exc):
+    text = f"{exc.__class__.__name__}: {exc}".lower()
+    return isinstance(exc, CARLA_TIMEOUT_EXCEPTION_TYPES) or "timeout" in text
+
+
 from gym import spaces
 from gym_carla.envs.misc import (
     carla_control2vec,
@@ -3653,7 +3669,7 @@ class CarlaEnv(gym.Env):
             self._set_spectator()
 
             return (obs, current_reward, is_done, False, copy.deepcopy(self.info))
-        except carla.TimeoutException as exc:
+        except CARLA_TIMEOUT_EXCEPTION_TYPES as exc:
             self.carla_timeout_count += 1
             self.terminal_reason = "carla_timeout"
             self._print_step_failure_diagnostics('Env step() CARLA timeout', exc)
@@ -3682,8 +3698,13 @@ class CarlaEnv(gym.Env):
                     {"terminal_reason": self.terminal_reason, "error": str(exc)},
                 )
                 raise
-            self.terminal_reason = "env_step_error"
-            self._print_step_failure_diagnostics('Env step() error', exc)
+            if _is_carla_timeout_exception(exc):
+                self.carla_timeout_count += 1
+                self.terminal_reason = "carla_timeout"
+                self._print_step_failure_diagnostics('Env step() CARLA timeout', exc)
+            else:
+                self.terminal_reason = "env_step_error"
+                self._print_step_failure_diagnostics('Env step() error', exc)
             time.sleep(self.env_step_error_sleep)
             self.info.update(self._get_step_info(False))
             for tick_record in tick_records:
@@ -3707,8 +3728,13 @@ class CarlaEnv(gym.Env):
                     {"terminal_reason": self.terminal_reason, "error": str(exc)},
                 )
                 raise
-            self.terminal_reason = "env_step_error"
-            self._print_step_failure_diagnostics('Env step() error', exc)
+            if _is_carla_timeout_exception(exc):
+                self.carla_timeout_count += 1
+                self.terminal_reason = "carla_timeout"
+                self._print_step_failure_diagnostics('Env step() CARLA timeout', exc)
+            else:
+                self.terminal_reason = "env_step_error"
+                self._print_step_failure_diagnostics('Env step() error', exc)
             time.sleep(self.env_step_error_sleep)
             self.info.update(self._get_step_info(False))
             for tick_record in tick_records:
@@ -3851,7 +3877,7 @@ class CarlaEnv(gym.Env):
                 commands = [carla.command.DestroyActor(actor_id) for actor_id in batch_ids]
                 try:
                     self.client.apply_batch_sync(commands, False)
-                except carla.TimeoutException as exc:
+                except CARLA_TIMEOUT_EXCEPTION_TYPES as exc:
                     self.destroy_timeout_count += 1
                     self._print_step_failure_diagnostics('CARLA actor destroy timeout', exc)
                     try:
@@ -3897,7 +3923,7 @@ class CarlaEnv(gym.Env):
         if self.world is not None:
             try:
                 self.world.tick()
-            except carla.TimeoutException:
+            except CARLA_TIMEOUT_EXCEPTION_TYPES:
                 self.carla_timeout_count += 1
             except Exception:
                 pass
