@@ -73,6 +73,8 @@ def _base_control_env(collection_mode=True, speed=0.0):
     env.front_vehicle = False
     env.anti_stall_speed = 0.65
     env.collection_recovery_min_speed_mps = 1.00
+    env.collection_recovery_active = False
+    env.collection_recovery_throttle_floor = 0.50
     env.collection_suppress_random_brake_when_slow = True
     env.collection_min_throttle_when_slow = 0.40
     env.collection_action_brake_cap = 0.06
@@ -93,6 +95,50 @@ def _base_control_env(collection_mode=True, speed=0.0):
         get_velocity=lambda: SimpleNamespace(x=float(speed), y=0.0, z=0.0)
     )
     env._adaptive_control_context = lambda speed: {"front_vehicle_blocked": False}
+    return env
+
+
+def _base_recovery_env(speed=0.0, progress=0.0, deviation=0.0, yaw=0.0):
+    env = object.__new__(CarlaEnv)
+    env.collection_mode = True
+    env.collection_progress_fraction = 0.0
+    env.collection_strict_route_enabled = True
+    env.collection_strict_route_start_fraction = 0.55
+    env.collection_recovery_route_deviation_m = 1.8
+    env.collection_recovery_yaw_rad = 0.65
+    env.collection_recovery_min_speed_mps = 1.25
+    env.collection_recovery_progress_epsilon_m = 0.05
+    env.collection_recovery_grace_steps = 0
+    env.collection_recovery_latch_steps = 8
+    env.collection_recovery_latch_remaining_steps = 0
+    env.collection_recovery_consecutive_steps = 0
+    env.collection_recovery_active = False
+    env.collection_recovery_reason = ""
+    env.collection_stalled_consecutive_steps = 0
+    env.collection_low_speed_no_progress_active = False
+    env.collection_safe_random_deviation_m = 1.2
+    env.collection_safe_random_yaw_rad = 0.45
+    env.collection_safe_random_min_speed_mps = 1.5
+    env.collection_safe_random_window_active = False
+    env.collection_safety_deviation_m = 0.0
+    env.collection_safety_yaw_rad = 0.0
+    env.collection_safety_speed_mps = 0.0
+    env.collection_safety_progress_delta_m = 0.0
+    env.collection_strict_route_active = False
+    env.front_vehicle = False
+    env._last_route_progress = 0.0
+    env._last_route_deviation = 0.0
+    env._last_route_progress_delta = 0.0
+    env.ego = SimpleNamespace(
+        get_location=lambda: SimpleNamespace(),
+        get_velocity=lambda: SimpleNamespace(x=float(speed), y=0.0, z=0.0),
+    )
+    env._route_guided_pid_enabled = lambda: True
+    env._route_progress_and_deviation = lambda location, reference_progress: (
+        progress,
+        deviation,
+    )
+    env._get_state = lambda: np.array([0.0, yaw, 0.0], dtype=np.float32)
     return env
 
 
@@ -131,6 +177,29 @@ def test_collection_stalled_terminal_is_collection_only():
     assert formal_env.terminal_reason == ""
 
 
+def test_collection_low_speed_no_progress_latches_route_recovery():
+    env = _base_recovery_env(speed=0.0, progress=0.0, deviation=0.0, yaw=0.0)
+
+    assert env._refresh_collection_route_recovery() is True
+    assert env.collection_recovery_reason == "low_speed_no_progress"
+    assert env.collection_recovery_latch_remaining_steps == 8
+    assert env.collection_low_speed_no_progress_active is True
+
+    env.ego = SimpleNamespace(
+        get_location=lambda: SimpleNamespace(),
+        get_velocity=lambda: SimpleNamespace(x=3.0, y=0.0, z=0.0),
+    )
+    env._route_progress_and_deviation = lambda location, reference_progress: (
+        1.0,
+        0.0,
+    )
+
+    assert env._refresh_collection_route_recovery() is True
+    assert env.collection_recovery_reason == "recovery_latch"
+    assert env.collection_recovery_latch_remaining_steps == 7
+    assert env.collection_low_speed_no_progress_active is False
+
+
 def test_collection_low_speed_random_brake_gets_min_throttle():
     env = _base_control_env(collection_mode=True, speed=0.0)
 
@@ -138,6 +207,17 @@ def test_collection_low_speed_random_brake_gets_min_throttle():
 
     assert control.brake == 0.0
     assert control.throttle >= env.collection_min_throttle_when_slow
+    assert env.collection_low_speed_brake_suppressed is True
+
+
+def test_collection_recovery_forces_throttle_floor():
+    env = _base_control_env(collection_mode=True, speed=3.0)
+    env.collection_recovery_active = True
+
+    control = env._action_to_control(np.array([-3.0, 0.0], dtype=np.float32))
+
+    assert control.brake == 0.0
+    assert control.throttle >= env.collection_recovery_throttle_floor
     assert env.collection_low_speed_brake_suppressed is True
 
 

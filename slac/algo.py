@@ -1316,6 +1316,20 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         noise_end = self._env_float(env, "collection_action_noise_end", 0.18)
         burst_start = self._env_float(env, "collection_random_burst_prob_start", 0.35)
         burst_end = self._env_float(env, "collection_random_burst_prob_end", 0.06)
+        safe_window = self._env_bool(env, "collection_safe_random_window_active", False)
+        safe_deviation = self._env_float(env, "collection_safety_deviation_m", 0.0)
+        safe_yaw = self._env_float(env, "collection_safety_yaw_rad", 0.0)
+        safe_speed = self._env_float(env, "collection_safety_speed_mps", float("inf"))
+        safe_progress_delta = self._env_float(
+            env,
+            "collection_safety_progress_delta_m",
+            0.0,
+        )
+        safe_min_speed = self._env_float(
+            env,
+            "collection_safe_random_min_speed_mps",
+            1.50,
+        )
         explore_end = self._env_float(env, "collection_explore_end_fraction", 0.35)
         strict_enabled = self._env_bool(env, "collection_strict_route_enabled", False)
         strict_start = self._env_float(env, "collection_strict_route_start_fraction", 1.0)
@@ -1324,14 +1338,51 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             float(low[0]),
             float(high[0]),
         ))
+        low_speed_min_accel = float(np.clip(
+            self._env_float(
+                env,
+                "collection_low_speed_min_normalized_accel",
+                min_accel,
+            ),
+            float(low[0]),
+            float(high[0]),
+        ))
+        low_speed_floor_active = bool(
+            self._env_bool(env, "collection_low_speed_no_progress_active", False)
+            or self._env_bool(env, "collection_recovery_active", False)
+            or safe_speed < safe_min_speed
+        )
+        if low_speed_floor_active:
+            min_accel = max(min_accel, low_speed_min_accel)
         random_steer_limit = float(np.clip(
             self._env_float(env, "collection_random_steer_limit", float(high[1])),
             0.0,
             max(abs(float(low[1])), abs(float(high[1]))),
         ))
+        base_random_steer_limit = random_steer_limit
+        safe_random_steer_limit = float(np.clip(
+            self._env_float(env, "collection_safe_random_steer_limit", random_steer_limit),
+            0.0,
+            max(abs(float(low[1])), abs(float(high[1]))),
+        ))
+        safe_noise_start = float(np.clip(
+            self._env_float(env, "collection_safe_action_noise_start", noise_start),
+            0.0,
+            1.0,
+        ))
+        safe_burst_start = float(np.clip(
+            self._env_float(
+                env,
+                "collection_safe_random_burst_prob_start",
+                burst_start,
+            ),
+            0.0,
+            1.0,
+        ))
         explore_end = float(np.clip(explore_end, 0.0, 1.0))
         strict_start = float(np.clip(strict_start, explore_end, 1.0))
         strict_active = strict_enabled and progress >= strict_start
+        safe_window = bool(safe_window and not strict_active)
         route_action = np.clip(np.asarray(route_action, dtype=np.float32), low, high)
 
         if strict_active:
@@ -1357,6 +1408,15 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
                 "collection_strict_route_active": True,
                 "collection_min_normalized_accel": min_accel,
                 "collection_random_steer_limit": random_steer_limit,
+                "collection_base_random_steer_limit": base_random_steer_limit,
+                "collection_safe_random_window_active": bool(safe_window),
+                "collection_safe_random_deviation_m": safe_deviation,
+                "collection_safe_random_yaw_rad": safe_yaw,
+                "collection_safe_random_speed_mps": safe_speed,
+                "collection_safe_random_progress_delta_m": safe_progress_delta,
+                "collection_effective_random_steer_limit": random_steer_limit,
+                "collection_effective_min_normalized_accel": min_accel,
+                "collection_low_speed_min_accel_active": low_speed_floor_active,
                 "collection_route_action_accel": float(route_action[0]),
                 "collection_route_action_steer": float(route_action[1]),
                 "collection_random_action_accel": float(random_action[0]),
@@ -1386,6 +1446,31 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             route_weight = interpolate(route_mid, route_end, local_progress)
             noise_scale = interpolate(noise_mid, noise_end, local_progress)
             burst_prob = interpolate(burst_mid, burst_end, local_progress)
+        if safe_window:
+            strict_denominator = max(1e-9, strict_start)
+            strong_fraction = float(np.clip(progress / strict_denominator, 0.0, 1.0))
+            strong_random_weight = 1.0 - strong_fraction
+            random_steer_limit = max(
+                random_steer_limit,
+                base_random_steer_limit
+                + (safe_random_steer_limit - base_random_steer_limit)
+                * strong_random_weight,
+            )
+            noise_scale = max(
+                noise_scale,
+                safe_noise_start + (noise_end - safe_noise_start) * strong_fraction,
+            )
+            burst_prob = max(
+                burst_prob,
+                safe_burst_start + (burst_end - safe_burst_start) * strong_fraction,
+            )
+            random_steer_limit = float(np.clip(
+                random_steer_limit,
+                0.0,
+                max(abs(float(low[1])), abs(float(high[1]))),
+            ))
+            noise_scale = float(np.clip(noise_scale, 0.0, 1.0))
+            burst_prob = float(np.clip(burst_prob, 0.0, 1.0))
         random_weight = 1.0 - route_weight
 
         burst = bool(self.rng.random() < burst_prob)
@@ -1430,6 +1515,15 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             "collection_strict_route_active": False,
             "collection_min_normalized_accel": min_accel,
             "collection_random_steer_limit": random_steer_limit,
+            "collection_base_random_steer_limit": base_random_steer_limit,
+            "collection_safe_random_window_active": bool(safe_window),
+            "collection_safe_random_deviation_m": safe_deviation,
+            "collection_safe_random_yaw_rad": safe_yaw,
+            "collection_safe_random_speed_mps": safe_speed,
+            "collection_safe_random_progress_delta_m": safe_progress_delta,
+            "collection_effective_random_steer_limit": random_steer_limit,
+            "collection_effective_min_normalized_accel": min_accel,
+            "collection_low_speed_min_accel_active": low_speed_floor_active,
             "collection_route_action_accel": float(route_action[0]),
             "collection_route_action_steer": float(route_action[1]),
             "collection_random_action_accel": float(random_action[0]),
