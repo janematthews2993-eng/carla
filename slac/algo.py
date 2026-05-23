@@ -726,6 +726,7 @@ class SafetyCriticSlacAlgorithm:
         self.last_episode_cost_rate = None
         self.last_info = {}
         self.last_episode_summary = None
+        self.last_collection_curriculum_info = {}
         
         self.loss_averages = defaultdict(lambda : 0)
 
@@ -1191,6 +1192,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_episode_cost_rate = None
         self.last_info = {}
         self.last_episode_summary = None
+        self.last_collection_curriculum_info = {}
         
         self.loss_averages = defaultdict(lambda : 0)
 
@@ -1275,7 +1277,81 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             self.random_action[0] = max(self.random_action[0], 0.25)
         return np.clip(self.random_action, env.action_space.low, env.action_space.high)
 
+    @staticmethod
+    def _env_float(env, name, default):
+        try:
+            return float(getattr(env, name, default))
+        except (TypeError, ValueError):
+            return float(default)
+
+    @staticmethod
+    def _env_int(env, name, default):
+        try:
+            return int(getattr(env, name, default))
+        except (TypeError, ValueError):
+            return int(default)
+
+    def _collection_progress(self, env):
+        progress = getattr(env, "collection_progress_fraction", None)
+        if progress is not None:
+            try:
+                return float(np.clip(float(progress), 0.0, 1.0))
+            except (TypeError, ValueError):
+                pass
+        step = self._env_int(env, "collection_progress_step", 0)
+        total = self._env_int(env, "collection_progress_total", 1)
+        return float(np.clip(float(step) / float(max(1, total)), 0.0, 1.0))
+
+    def _blend_collection_route_random_action(self, env, route_action):
+        low = np.asarray(env.action_space.low, dtype=np.float32)
+        high = np.asarray(env.action_space.high, dtype=np.float32)
+        progress = self._collection_progress(env)
+        route_start = self._env_float(env, "collection_route_mix_start", 0.10)
+        route_end = self._env_float(env, "collection_route_mix_end", 0.90)
+        noise_start = self._env_float(env, "collection_action_noise_start", 0.85)
+        noise_end = self._env_float(env, "collection_action_noise_end", 0.18)
+        burst_start = self._env_float(env, "collection_random_burst_prob_start", 0.35)
+        burst_end = self._env_float(env, "collection_random_burst_prob_end", 0.06)
+
+        route_weight = float(np.clip(route_start + (route_end - route_start) * progress, 0.0, 1.0))
+        random_weight = 1.0 - route_weight
+        noise_scale = float(np.clip(noise_start + (noise_end - noise_start) * progress, 0.0, 1.0))
+        burst_prob = float(np.clip(burst_start + (burst_end - burst_start) * progress, 0.0, 1.0))
+
+        burst = bool(self.rng.random() < burst_prob)
+        target_random = self.rng.uniform(low=low, high=high, size=self.action_shape).astype(np.float32)
+        if burst:
+            random_action = target_random
+        else:
+            self.random_action = 0.55 * self.random_action + 0.45 * target_random
+            random_action = self.random_action.astype(np.float32, copy=True)
+
+        route_action = np.clip(np.asarray(route_action, dtype=np.float32), low, high)
+        span = high - low
+        noise = self.rng.uniform(
+            low=-0.5 * span * noise_scale,
+            high=0.5 * span * noise_scale,
+            size=self.action_shape,
+        ).astype(np.float32)
+        action = route_weight * route_action + random_weight * random_action + noise
+        action = np.clip(action, low, high).astype(np.float32)
+        self.random_action = action.astype(np.float32, copy=True)
+        self.last_collection_curriculum_info = {
+            "collection_progress_fraction": progress,
+            "collection_route_weight": route_weight,
+            "collection_random_weight": random_weight,
+            "collection_action_noise_scale": noise_scale,
+            "collection_random_burst_prob": burst_prob,
+            "collection_random_burst": burst,
+            "collection_route_action_accel": float(route_action[0]),
+            "collection_route_action_steer": float(route_action[1]),
+            "collection_random_action_accel": float(random_action[0]),
+            "collection_random_action_steer": float(random_action[1]),
+        }
+        return action
+
     def _sample_collection_action(self, env):
+        self.last_collection_curriculum_info = {}
         route_guided = getattr(env, "sample_route_guided_action", None)
         if route_guided is None:
             route_guided = getattr(env, "route_guided_action", None)
@@ -1287,8 +1363,11 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
                 raise RuntimeError("Route-guided collection is enabled but no route action provider exists.")
             action = route_guided()
             if action is not None:
-                self.random_action = np.asarray(action, dtype=np.float32)
-                return np.clip(self.random_action, env.action_space.low, env.action_space.high)
+                action = self._blend_collection_route_random_action(env, action)
+                setter = getattr(env, "set_collection_curriculum_diagnostics", None)
+                if setter is not None:
+                    setter(self.last_collection_curriculum_info)
+                return action
             raise RuntimeError("Route-guided collection failed to produce an action.")
         return self._sample_smooth_random_action(env)
     
@@ -1353,6 +1432,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             action = self.explore(ob)
 
         state, reward, done, _, info = env.step(action)
+        if is_random and self.last_collection_curriculum_info:
+            info.update(self.last_collection_curriculum_info)
         if not is_random and info.get("route_guided_used", False):
             raise RuntimeError("Formal RL step used route-guided PID despite actor-only mode.")
         replay_action = self._executed_action_from_info(info, action)

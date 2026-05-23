@@ -234,6 +234,31 @@ class CarlaEnv(gym.Env):
         self.collection_steer_noise_uniform = max(0.0, float(params['collection_steer_noise_uniform']))
         self.collection_route_guard_distance_m = max(0.0, float(params['collection_route_guard_distance_m']))
         self.collection_route_guard_yaw_rad = max(0.0, float(params['collection_route_guard_yaw_rad']))
+        self.collection_route_mix_start = float(
+            np.clip(params['collection_route_mix_start'], 0.0, 1.0)
+        )
+        self.collection_route_mix_end = float(
+            np.clip(params['collection_route_mix_end'], 0.0, 1.0)
+        )
+        self.collection_route_mix_warmup_steps = max(
+            1,
+            int(params['collection_route_mix_warmup_steps']),
+        )
+        self.collection_action_noise_start = float(
+            np.clip(params['collection_action_noise_start'], 0.0, 1.0)
+        )
+        self.collection_action_noise_end = float(
+            np.clip(params['collection_action_noise_end'], 0.0, 1.0)
+        )
+        self.collection_random_burst_prob_start = float(
+            np.clip(params['collection_random_burst_prob_start'], 0.0, 1.0)
+        )
+        self.collection_random_burst_prob_end = float(
+            np.clip(params['collection_random_burst_prob_end'], 0.0, 1.0)
+        )
+        self.collection_progress_step = 0
+        self.collection_progress_total = self.collection_route_mix_warmup_steps
+        self.collection_progress_fraction = 0.0
         self.collection_noise_step = 0
         self.rng = np.random.default_rng(int(np.random.get_state()[1][0]))
         self.draw_global_route_blue_line = bool(params['draw_global_route_blue_line'])
@@ -314,6 +339,7 @@ class CarlaEnv(gym.Env):
         self.isSolidOrOffroad = False
         self.terminal_reason = ""
         self._motion_counters_refreshed_step = -1
+        self._last_collection_curriculum_diagnostics = {}
 
         # action and observation space
         self.action_space = spaces.Box(
@@ -448,6 +474,29 @@ class CarlaEnv(gym.Env):
             self._route_guided_control_pending = None
             self._last_route_guided_diagnostics = {}
             self.controller = None
+
+    def set_collection_progress(self, step, total_steps=None):
+        try:
+            step = max(0, int(step))
+        except (TypeError, ValueError):
+            step = 0
+        if total_steps is None:
+            total_steps = self.collection_route_mix_warmup_steps
+        try:
+            total_steps = max(1, int(total_steps))
+        except (TypeError, ValueError):
+            total_steps = self.collection_route_mix_warmup_steps
+        self.collection_progress_step = step
+        self.collection_progress_total = total_steps
+        self.collection_progress_fraction = float(
+            np.clip(float(step) / float(total_steps), 0.0, 1.0)
+        )
+
+    def set_collection_curriculum_diagnostics(self, diagnostics):
+        if not diagnostics:
+            self._last_collection_curriculum_diagnostics = {}
+            return
+        self._last_collection_curriculum_diagnostics = dict(diagnostics)
 
     def set_formal_curriculum_step(self, total_steps):
         if self.collection_mode:
@@ -599,6 +648,7 @@ class CarlaEnv(gym.Env):
                 self._motion_counters_refreshed_step = -1
                 self._route_guided_control_pending = None
                 self._last_route_guided_diagnostics = {}
+                self._last_collection_curriculum_diagnostics = {}
                 self._last_route_guided_target_index = 0
                 self._last_route_guided_target_path_distance = 0.0
                 self._last_route_progress = 0.0
@@ -1758,8 +1808,7 @@ class CarlaEnv(gym.Env):
         route_deviation_active = bool(self._route_deviation_exceeded())
         offroad_active = bool(self._is_off_drivable_road())
         boundary_active = bool(
-            (not self.collection_mode)
-            and self.formal_terminate_on_solid_or_offroad
+            self.formal_terminate_on_solid_or_offroad
             and self._solid_or_offroad_boundary_exceeded()
         )
         self._last_route_deviation_active = route_deviation_active
@@ -2518,6 +2567,8 @@ class CarlaEnv(gym.Env):
         return self._state_reference_waypoint()
 
     def _ignore_start_front_vehicle_for_route_guided(self, speed_mps):
+        if self._route_guided_pid_enabled() and self.requested_npc_vehicles <= 0:
+            return True
         startup_steps = max(
             3,
             int(np.ceil(self.route_guided_reset_warmup_ticks / max(1, self.physics_ticks_per_step))),
@@ -2561,8 +2612,12 @@ class CarlaEnv(gym.Env):
         if getattr(self, 'front_vehicle', False) and not ignored_front_vehicle:
             control.throttle = 0.0
             control.brake = max(float(control.brake), float(self.max_brake))
-        elif speed_mps < self.anti_stall_speed:
-            control.throttle = max(float(control.throttle), self.route_guided_min_start_throttle)
+        elif self.collection_mode and speed_mps < max(self.anti_stall_speed, 0.65):
+            control.throttle = max(
+                float(control.throttle),
+                self.route_guided_min_start_throttle,
+                self.anti_stall_throttle,
+            )
             control.brake = 0.0
         elif speed_mps < self.min_ego_speed:
             control.throttle = max(float(control.throttle), self.min_moving_throttle)
@@ -3053,8 +3108,7 @@ class CarlaEnv(gym.Env):
         formal_mode = not self.collection_mode
 
         if (
-            formal_mode
-            and self.formal_terminate_on_solid_or_offroad
+            self.formal_terminate_on_solid_or_offroad
             and self._last_solid_or_offroad_active
             and self.solid_or_offroad_consecutive_steps
             > self._effective_solid_or_offroad_terminal_grace_steps
@@ -3096,8 +3150,6 @@ class CarlaEnv(gym.Env):
             return True
 
         if (
-            not formal_mode
-            and
             self._last_offroad_active
             and self.offroad_consecutive_steps
             > self._effective_offroad_terminal_grace_steps
@@ -3128,7 +3180,7 @@ class CarlaEnv(gym.Env):
             except Exception:
                 pass
             self.isOutOfLane = True
-            self.terminal_reason = "solid_or_offroad_wheel"
+            self.terminal_reason = "off_drivable_road"
             return True
 
         idle_stuck_threshold = max(1, int(self.stuck_terminal_grace_steps))
@@ -3236,6 +3288,13 @@ class CarlaEnv(gym.Env):
             "terminal": {
                 "collision": True,
                 "off_drivable_road": bool(self.terminate_on_offroad),
+                "solid_or_offroad_wheel": bool(
+                    self.formal_terminate_on_solid_or_offroad
+                ),
+                "solid_or_offroad_wheel_phase": "all_modes",
+                "solid_or_offroad_terminal_grace_steps": int(
+                    self.solid_or_offroad_terminal_grace_steps
+                ),
                 "destination_distance_m": self.destination_success_distance_m,
                 "max_time_episode": int(self.max_time_episode),
             },
@@ -3243,6 +3302,7 @@ class CarlaEnv(gym.Env):
                 "cost_out_includes_solid_or_offroad_wheel": True,
                 "wheel_boundary_detector": "physics_wheels_with_bbox_fallback",
                 "lane_invasion_sensor": True,
+                "wheel_boundary_terminal_phase": "all_modes",
             },
             "reference_route": {
                 "source": "configured_start_to_destination"
@@ -3255,7 +3315,21 @@ class CarlaEnv(gym.Env):
             },
             "control": {
                 "formal_rl_actor_only": True,
-                "route_guided_pid_only_in_collection_mode": True,
+                "route_guided_pid_only_in_collection_mode": bool(
+                    self.route_guided_strict_control
+                    or self.force_route_guided_pid_control
+                ),
+                "collection_action_curriculum": "route_random_mixture",
+                "collection_route_mix_start": float(self.collection_route_mix_start),
+                "collection_route_mix_end": float(self.collection_route_mix_end),
+                "collection_action_noise_start": float(self.collection_action_noise_start),
+                "collection_action_noise_end": float(self.collection_action_noise_end),
+                "collection_random_burst_prob_start": float(
+                    self.collection_random_burst_prob_start
+                ),
+                "collection_random_burst_prob_end": float(
+                    self.collection_random_burst_prob_end
+                ),
                 "force_route_guided_pid_guarded_by_collection_mode": True,
                 "raw_action_input": "CarlaWrapper maps normalized agent action to raw env action space",
                 "raw_executed_action_source": "vehicle_control_converted_to_env_action_space",
@@ -3383,6 +3457,7 @@ class CarlaEnv(gym.Env):
             "lane_invasion_solid_active": bool(
                 self._last_lane_invasion_solid_active
             ),
+            "boundary_terminal_active": bool(self._last_solid_or_offroad_active),
             "boundary_violation_source": str(
                 (self._last_boundary_violation or {}).get("source", "")
             ),
@@ -3423,13 +3498,17 @@ class CarlaEnv(gym.Env):
             "episode_cost_return": float(self.episode_cost_return),
             "route_progress_delta": float(self._last_route_progress_delta),
             "route_progress": float(self._last_route_progress),
+            "collection_progress_step": int(self.collection_progress_step),
+            "collection_progress_fraction": float(self.collection_progress_fraction),
             "yaw_error": yaw_error,
             "distance_to_destination": distance_to_destination,
             "local_waypoints": int(len(getattr(self, "local_waypoints", []) or [])),
             "route_target_index": int(self._last_route_guided_target_index),
         }
-        if route_guided_used:
+        if self._last_route_guided_diagnostics:
             info.update(self._last_route_guided_diagnostics)
+        if self._last_collection_curriculum_diagnostics:
+            info.update(self._last_collection_curriculum_diagnostics)
         return info
 
     def _get_cost(self):

@@ -143,10 +143,10 @@ USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
 # ------------------------------------------------------------------------------
 # 交通流参数：按下载目录基线对齐。
 # NPC 目标车辆数：不包含 ego 车，影响环境交通密度。
-USER_NPC_VEHICLES = 100
+USER_NPC_VEHICLES = 0
 
-# NPC 最少成功生成数：低于该数时 reset 失败并重试。
-USER_MINIMUM_SPAWNED_NPC_VEHICLES = 1
+# NPC 最少成功生成数：0 NPC 采集时不能强制要求生成车辆。
+USER_MINIMUM_SPAWNED_NPC_VEHICLES = 0
 
 # NPC 生成模式：使用 base1 规则保持与下载目录的随机生成行为一致。
 USER_NPC_SPAWN_MODE = "base1"
@@ -321,24 +321,24 @@ USER_FORMAL_BRAKE_DEADBAND = 0.0
 # 最大刹车值：对齐下载目录 PID 控制器默认值。
 USER_FORMAL_MAX_BRAKE = 0.3
 
-# 最低 ego 速度控制：下载目录没有该速度控制，0 表示禁用。
-USER_FORMAL_MIN_EGO_SPEED = 0.0
+# 最低 ego 速度控制：正式 RL 禁用 anti-stall；采集阶段用它避免原地卡死。
+USER_FORMAL_MIN_EGO_SPEED = 0.85
 
-# anti-stall 速度控制：下载目录没有该速度控制，0 表示禁用。
-USER_FORMAL_ANTI_STALL_SPEED = 0.0
+# anti-stall 速度控制：正式 RL 禁用 anti-stall；采集阶段用它起步补油。
+USER_FORMAL_ANTI_STALL_SPEED = 0.45
 
-# 最小移动油门控制：下载目录没有该强制补油，0 表示禁用。
-USER_FORMAL_MIN_MOVING_THROTTLE = 0.0
+# 最小移动油门控制：采集阶段低速补油。
+USER_FORMAL_MIN_MOVING_THROTTLE = 0.30
 
-# anti-stall 油门控制：下载目录没有该强制补油，0 表示禁用。
-USER_FORMAL_ANTI_STALL_THROTTLE = 0.0
+# anti-stall 油门控制：采集阶段防止路中间停住。
+USER_FORMAL_ANTI_STALL_THROTTLE = 0.42
 
 # reset 初始速度：下载目录不注入初速度，0 表示不调用速度写入。
 USER_RESET_START_SPEED = 0.0
 
 # Ego 连续动作范围：加速度单位 m/s^2，转向为 CARLA steer 归一化值。
 USER_CONTINUOUS_ACCEL_RANGE = [-3.0, 3.0]
-USER_CONTINUOUS_STEER_RANGE = [-0.5, 0.5]
+USER_CONTINUOUS_STEER_RANGE = [-1.0, 1.0]
 
 # replay 中动作的来源：记录最终实际执行动作，正式 RL 必须与 envmodel 一致。
 USER_REPLAY_ACTION_SOURCE = "normalized_mean_executed_action_over_action_repeat"
@@ -452,14 +452,14 @@ USER_ROUTE_GUIDED_REPLAN_DISTANCE = 2.0
 # route-guided 最大转向：限制采集阶段 PID 转向幅度。
 USER_ROUTE_GUIDED_MAX_STEER = 0.85
 
-# route-guided 起步最小油门：下载目录 PID 没有额外起步补油，0 表示禁用。
-USER_ROUTE_GUIDED_MIN_START_THROTTLE = 0.0
+# route-guided 起步最小油门：采集阶段低速时强制给油，防止路中间停住。
+USER_ROUTE_GUIDED_MIN_START_THROTTLE = 0.38
 
 # route-guided reset 预热 tick：reset 后等待控制稳定的物理 tick 数。
 USER_ROUTE_GUIDED_RESET_WARMUP_TICKS = 20
 
-# route-guided 严格控制：True 表示采集阶段更严格按规则控制执行。
-USER_ROUTE_GUIDED_STRICT_CONTROL = True
+# route-guided 严格控制：False 表示采集用路线动作引导，但不覆盖随机探索动作。
+USER_ROUTE_GUIDED_STRICT_CONTROL = False
 
 # 是否强制 route-guided PID：False 表示只在采集阶段按需要使用。
 USER_FORCE_ROUTE_GUIDED_PID_CONTROL = False
@@ -471,10 +471,10 @@ USER_ROUTE_REFERENCE_START_TO_DESTINATION = True
 USER_COLLECTION_PID_NOISE = True
 
 # 采集阶段转向噪声标准差：大幅扩大 ego 转向探索范围。
-USER_COLLECTION_STEER_NOISE_STD = 0.35
+USER_COLLECTION_STEER_NOISE_STD = 0.55
 
 # 采集阶段加速度噪声标准差：大幅探索油门/刹车动作。
-USER_COLLECTION_ACCEL_NOISE_STD = 0.70
+USER_COLLECTION_ACCEL_NOISE_STD = 0.95
 
 # 采集噪声衰减步数：0 表示全采集阶段保持大探索。
 USER_COLLECTION_NOISE_DECAY_STEPS = 0
@@ -483,16 +483,29 @@ USER_COLLECTION_NOISE_DECAY_STEPS = 0
 USER_COLLECTION_USE_UNIFORM_NOISE = True
 
 # 采集阶段油门/刹车控制噪声幅度。
-USER_COLLECTION_ACCEL_NOISE_UNIFORM = 0.85
+USER_COLLECTION_ACCEL_NOISE_UNIFORM = 1.20
 
 # 采集阶段转向控制噪声幅度。
-USER_COLLECTION_STEER_NOISE_UNIFORM = 0.45
+USER_COLLECTION_STEER_NOISE_UNIFORM = 0.75
 
 # 采集阶段路线偏差安全护栏，单位米，超过后暂时减小探索噪声。
-USER_COLLECTION_ROUTE_GUARD_DISTANCE_M = 2.8
+USER_COLLECTION_ROUTE_GUARD_DISTANCE_M = 3.5
 
 # 采集阶段航向误差安全护栏，单位弧度，超过后暂时减小探索噪声。
-USER_COLLECTION_ROUTE_GUARD_YAW_RAD = 0.65
+USER_COLLECTION_ROUTE_GUARD_YAW_RAD = 0.85
+
+# 采集课程：路线权重从低到高，随机探索保留残差。
+USER_COLLECTION_ROUTE_MIX_START = 0.10
+USER_COLLECTION_ROUTE_MIX_END = 0.90
+USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS = 40000
+
+# 采集动作噪声：早期大噪声，后期保留少量探索。
+USER_COLLECTION_ACTION_NOISE_START = 0.85
+USER_COLLECTION_ACTION_NOISE_END = 0.18
+
+# 采集随机 burst：早期频繁完整随机动作，后期少量随机扰动。
+USER_COLLECTION_RANDOM_BURST_PROB_START = 0.35
+USER_COLLECTION_RANDOM_BURST_PROB_END = 0.06
 
 # ------------------------------------------------------------------------------
 # 调试路线显示参数
@@ -712,6 +725,13 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "collection_steer_noise_uniform",
     "collection_route_guard_distance_m",
     "collection_route_guard_yaw_rad",
+    "collection_route_mix_start",
+    "collection_route_mix_end",
+    "collection_route_mix_warmup_steps",
+    "collection_action_noise_start",
+    "collection_action_noise_end",
+    "collection_random_burst_prob_start",
+    "collection_random_burst_prob_end",
     "terminate_on_offroad",
     "formal_terminate_on_solid_or_offroad",
     "solid_or_offroad_terminal_grace_steps",
@@ -1080,6 +1100,19 @@ def _base_environment_params(runtime_config=None):
                 USER_COLLECTION_ROUTE_GUARD_DISTANCE_M
             ),
             "collection_route_guard_yaw_rad": USER_COLLECTION_ROUTE_GUARD_YAW_RAD,
+            "collection_route_mix_start": USER_COLLECTION_ROUTE_MIX_START,
+            "collection_route_mix_end": USER_COLLECTION_ROUTE_MIX_END,
+            "collection_route_mix_warmup_steps": (
+                USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS
+            ),
+            "collection_action_noise_start": USER_COLLECTION_ACTION_NOISE_START,
+            "collection_action_noise_end": USER_COLLECTION_ACTION_NOISE_END,
+            "collection_random_burst_prob_start": (
+                USER_COLLECTION_RANDOM_BURST_PROB_START
+            ),
+            "collection_random_burst_prob_end": (
+                USER_COLLECTION_RANDOM_BURST_PROB_END
+            ),
             "draw_global_route_blue_line": USER_DRAW_GLOBAL_ROUTE_BLUE_LINE,
             "global_route_blue_line_life_time": (USER_GLOBAL_ROUTE_BLUE_LINE_LIFE_TIME),
             "global_route_blue_line_thickness": (USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS),
@@ -1547,6 +1580,18 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "collection_steer_noise_std",
         "collection_accel_noise_std",
         "collection_noise_decay_steps",
+        "collection_use_uniform_noise",
+        "collection_accel_noise_uniform",
+        "collection_steer_noise_uniform",
+        "collection_route_guard_distance_m",
+        "collection_route_guard_yaw_rad",
+        "collection_route_mix_start",
+        "collection_route_mix_end",
+        "collection_route_mix_warmup_steps",
+        "collection_action_noise_start",
+        "collection_action_noise_end",
+        "collection_random_burst_prob_start",
+        "collection_random_burst_prob_end",
         "control_smoothing_alpha",
         "max_accel_delta",
         "max_steer_delta",

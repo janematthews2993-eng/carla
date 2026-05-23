@@ -94,6 +94,20 @@ class CarlaWrapper(gym.Wrapper):
         if hasattr(self.env, "set_collection_mode"):
             self.env.set_collection_mode(enabled)
 
+    def set_collection_progress(self, step, total_steps=None):
+        if hasattr(self.env, "set_collection_progress"):
+            self.env.set_collection_progress(step, total_steps)
+
+    def set_collection_curriculum_diagnostics(self, diagnostics):
+        if hasattr(self.env, "set_collection_curriculum_diagnostics"):
+            self.env.set_collection_curriculum_diagnostics(diagnostics)
+
+    def __getattr__(self, name):
+        try:
+            return super().__getattr__(name)
+        except AttributeError:
+            return getattr(self.env, name)
+
     def set_formal_curriculum_step(self, total_steps):
         if hasattr(self.env, "set_formal_curriculum_step"):
             self.env.set_formal_curriculum_step(total_steps)

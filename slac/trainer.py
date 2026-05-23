@@ -286,6 +286,12 @@ class Trainer:
         if self.env_test is not self.env and hasattr(self.env_test, "set_collection_mode"):
             self.env_test.set_collection_mode(enabled)
 
+    def _set_collection_progress(self, step, total_steps):
+        if hasattr(self.env, "set_collection_progress"):
+            self.env.set_collection_progress(step, total_steps)
+        if self.env_test is not self.env and hasattr(self.env_test, "set_collection_progress"):
+            self.env_test.set_collection_progress(step, total_steps)
+
     def _set_formal_curriculum_step(self, total_steps):
         if hasattr(self.env, "set_formal_curriculum_step"):
             self.env.set_formal_curriculum_step(total_steps)
@@ -1276,7 +1282,7 @@ class Trainer:
         return collection_step, latent_pretrain_step, train_step
 
     def _collection_policy_name(self):
-        collection_policy = "policy" if self.collect_with_policy else "route-guided policy"
+        collection_policy = "policy" if self.collect_with_policy else "route-guided curriculum policy"
         if not self.collect_with_policy and not getattr(self.env, "route_guided_collection", False):
             collection_policy = "random policy"
         return collection_policy
@@ -1299,6 +1305,7 @@ class Trainer:
             total=self.initial_collection_steps,
         )
         for step in bar:
+            self._set_collection_progress(step - 1, self.initial_collection_steps)
             self._remember_progress(
                 "environment_collection",
                 collection_step,
@@ -1460,6 +1467,14 @@ class Trainer:
             "collection/executed_accel": info.get("executed_action_accel"),
             "collection/executed_steer": info.get("executed_action_steer"),
             "collection/anti_stall_forced": float(info.get("anti_stall_forced", False)),
+            "collection/curriculum_progress": info.get("collection_progress_fraction"),
+            "collection/route_weight": info.get("collection_route_weight"),
+            "collection/random_weight": info.get("collection_random_weight"),
+            "collection/action_noise_scale": info.get("collection_action_noise_scale"),
+            "collection/random_burst": float(info.get("collection_random_burst", False)),
+            "collection/boundary_terminal_active": float(
+                info.get("boundary_terminal_active", False)
+            ),
         }
         for tag, value in scalars.items():
             if value is not None:

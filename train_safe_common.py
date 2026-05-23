@@ -356,6 +356,42 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "collection_noise_decay_steps": int(
                     env_params["collection_noise_decay_steps"]
                 ),
+                "collection_use_uniform_noise": bool(
+                    env_params["collection_use_uniform_noise"]
+                ),
+                "collection_accel_noise_uniform": float(
+                    env_params["collection_accel_noise_uniform"]
+                ),
+                "collection_steer_noise_uniform": float(
+                    env_params["collection_steer_noise_uniform"]
+                ),
+                "collection_route_guard_distance_m": float(
+                    env_params["collection_route_guard_distance_m"]
+                ),
+                "collection_route_guard_yaw_rad": float(
+                    env_params["collection_route_guard_yaw_rad"]
+                ),
+                "collection_route_mix_start": float(
+                    env_params["collection_route_mix_start"]
+                ),
+                "collection_route_mix_end": float(
+                    env_params["collection_route_mix_end"]
+                ),
+                "collection_route_mix_warmup_steps": int(
+                    env_params["collection_route_mix_warmup_steps"]
+                ),
+                "collection_action_noise_start": float(
+                    env_params["collection_action_noise_start"]
+                ),
+                "collection_action_noise_end": float(
+                    env_params["collection_action_noise_end"]
+                ),
+                "collection_random_burst_prob_start": float(
+                    env_params["collection_random_burst_prob_start"]
+                ),
+                "collection_random_burst_prob_end": float(
+                    env_params["collection_random_burst_prob_end"]
+                ),
                 "control_smoothing_alpha": float(env_params["control_smoothing_alpha"]),
                 "max_accel_delta": float(env_params["max_accel_delta"]),
                 "max_steer_delta": float(env_params["max_steer_delta"]),
