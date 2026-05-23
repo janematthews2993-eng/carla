@@ -545,16 +545,16 @@ USER_COLLECTION_ROUTE_GUARD_DISTANCE_M = 3.5
 # 采集阶段航向误差安全护栏，单位弧度，超过后暂时减小探索噪声。
 USER_COLLECTION_ROUTE_GUARD_YAW_RAD = 0.85
 
-# 采集课程：路线权重从低到高，随机探索保留残差。
-USER_COLLECTION_ROUTE_MIX_START = 0.55
+# 采集课程：早期强随机，随后路线权重逐步升高，末期 strict route PID。
+USER_COLLECTION_ROUTE_MIX_START = 0.20
 USER_COLLECTION_ROUTE_MIX_END = 1.00
 USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS = 40000
 
-# 采集三阶段比例：早期路线主导探索、中期混合、末期 strict route PID。
+# 采集三阶段比例：早期强随机、中期混合、末期 strict route PID。
 # 真实步数由 train_env_model.py 的 USER_INITIAL_COLLECTION_STEPS 自动计算。
-USER_COLLECTION_EXPLORE_FRACTION = 0.15
-USER_COLLECTION_MIXED_FRACTION = 0.45
-USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.40
+USER_COLLECTION_EXPLORE_FRACTION = 0.20
+USER_COLLECTION_MIXED_FRACTION = 0.35
+USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.45
 
 # 采集动作噪声：只保留小扰动，避免随机强刹车和强转向。
 USER_COLLECTION_ACTION_NOISE_START = 0.20
@@ -726,23 +726,23 @@ def make_collection_curriculum_plan(
         USER_COLLECTION_EXPLORE_FRACTION
         if explore_fraction is None
         else explore_fraction,
-        0.15,
+        0.20,
     )
     mixed_fraction = _clamped_fraction(
         USER_COLLECTION_MIXED_FRACTION if mixed_fraction is None else mixed_fraction,
-        0.45,
+        0.35,
     )
     strict_fraction = _clamped_fraction(
         USER_COLLECTION_STRICT_ROUTE_FRACTION
         if strict_route_fraction is None
         else strict_route_fraction,
-        0.40,
+        0.45,
     )
     fraction_sum = explore_fraction + mixed_fraction + strict_fraction
     if fraction_sum <= 0.0:
-        explore_fraction = 0.15
-        mixed_fraction = 0.45
-        strict_fraction = 0.40
+        explore_fraction = 0.20
+        mixed_fraction = 0.35
+        strict_fraction = 0.45
         fraction_sum = 1.0
     explore_fraction /= fraction_sum
     mixed_fraction /= fraction_sum
@@ -1189,7 +1189,11 @@ def _base_environment_params(runtime_config=None):
     environment_params = get_base_environment_params()
     visualization_params = _visualization_params(runtime_config)
     collection_curriculum_plan = make_collection_curriculum_plan(
-        USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS,
+        _runtime_optional(
+            runtime_config,
+            "initial_collection_steps",
+            USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS,
+        ),
         _runtime_optional(
             runtime_config,
             "collection_explore_fraction",
