@@ -22,6 +22,7 @@ import torch
 from carla_server import managed_carla_server
 from configuration import get_default_config
 import envparameter as envcfg
+from runtime_logging import current_run_logger
 from slac.algo import LatentPolicySafetyCriticSlac
 from slac.env import make_carla
 from slac.trainer import Trainer, TrainerSettings
@@ -678,6 +679,27 @@ def _run_scenario(args, scenario, device):
             f"env={env_params['max_time_episode']} config={config['max_episode_steps']}"
         )
     log_dir, resume_training = _resolve_training_log_dir(args, scenario)
+    runtime_logger = current_run_logger()
+    if runtime_logger is not None:
+        runtime_logger.write_event(
+            "scenario_resolved",
+            {
+                "scenario": scenario,
+                "training_phase": getattr(args, "training_phase", "full"),
+                "training_log_dir": log_dir,
+                "resume_training": resume_training,
+            },
+        )
+        runtime_logger.update_parameters_snapshot(
+            "resolved_training_runtime",
+            {
+                "scenario": scenario,
+                "env_params": env_params,
+                "algo_config": config,
+                "training_log_dir": log_dir,
+                "resume_training": resume_training,
+            },
+        )
 
     env = make_carla(
         env_name=f"{config['domain_name']}-{config['task_name']}",
@@ -691,6 +713,14 @@ def _run_scenario(args, scenario, device):
     training_context = _make_training_context(
         args, env_params, config, scenario, log_dir, resume_training
     )
+    if runtime_logger is not None:
+        runtime_logger.update_parameters_snapshot(
+            "active_training_contract",
+            {
+                "training_contract": training_contract,
+                "training_context": training_context,
+            },
+        )
 
     if not args.play:
         print(
@@ -794,6 +824,11 @@ def _run_scenario(args, scenario, device):
         trainer.writer.close()
     if completed_training:
         _export_tensorboard_images_after_training(args, log_dir)
+        if runtime_logger is not None:
+            runtime_logger.write_event(
+                "scenario_training_complete",
+                {"scenario": scenario, "training_log_dir": log_dir},
+            )
 
 
 def main(args):

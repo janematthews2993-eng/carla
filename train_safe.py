@@ -8,6 +8,7 @@ CARLA 仿真环境参数只允许在 envparameter.py 修改；本文件只保留
 import os
 
 import envparameter as envcfg
+from runtime_logging import runtime_logging_context
 from train_safe_common import cli
 
 # ==============================================================================
@@ -175,7 +176,7 @@ USER_ALGORITHM_CONFIG = {
 }
 
 
-def main(argv=None):
+def _run(argv=None):
     envcfg.reject_carla_environment_cli_overrides(argv, "train_safe.py")
     cli(
         argv=argv,
@@ -183,6 +184,18 @@ def main(argv=None):
         default_overrides=USER_CLI_DEFAULTS,
         algo_config_overrides=USER_ALGORITHM_CONFIG,
     )
+
+
+def main(argv=None):
+    with runtime_logging_context(
+        "train_safe",
+        argv=argv,
+        user_runtime_config=USER_RUNTIME_CONFIG,
+        environment_params=envcfg.get_locked_environment_params(),
+        algorithm_config=USER_ALGORITHM_CONFIG,
+        cli_defaults=USER_CLI_DEFAULTS,
+    ):
+        _run(argv)
 
 
 if __name__ == "__main__":

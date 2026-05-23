@@ -4,6 +4,7 @@
 import os
 
 import envparameter as envcfg
+from runtime_logging import runtime_logging_context
 from train_safe_common import cli
 
 # ==============================================================================
@@ -192,7 +193,7 @@ USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(
 USER_CLI_DEFAULTS = envcfg.make_cli_defaults("env_model", USER_RUNTIME_CONFIG)
 
 
-def main(argv=None):
+def _run(argv=None):
     envcfg.reject_carla_environment_cli_overrides(argv, "train_env_model.py")
     cli(
         argv=argv,
@@ -200,6 +201,18 @@ def main(argv=None):
         default_overrides=USER_CLI_DEFAULTS,
         algo_config_overrides=USER_ALGORITHM_CONFIG,
     )
+
+
+def main(argv=None):
+    with runtime_logging_context(
+        "train_env_model",
+        argv=argv,
+        user_runtime_config=USER_RUNTIME_CONFIG,
+        environment_params=USER_ENVIRONMENT_PARAMS,
+        algorithm_config=USER_ALGORITHM_CONFIG,
+        cli_defaults=USER_CLI_DEFAULTS,
+    ):
+        _run(argv)
 
 
 if __name__ == "__main__":

@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 from tensorboardX import SummaryWriter
 from tqdm import tqdm
+from runtime_logging import current_run_logger
 from slac.utils import sample_reproduction_sensors
 
 
@@ -162,6 +163,7 @@ class Trainer:
         self.freeze_latent_during_formal_rl = bool(
             settings.freeze_latent_during_formal_rl
         )
+        self.runtime_logger = current_run_logger()
         self.checkpoint_dir = os.path.join(log_dir, "checkpoints")
         self.checkpoint_archive_dir = os.path.join(self.checkpoint_dir, "archive")
         self.replay_buffer_dir = os.path.join(log_dir, "replay_buffer")
@@ -298,6 +300,55 @@ class Trainer:
         if self.env_test is not self.env and hasattr(self.env_test, "set_formal_curriculum_step"):
             self.env_test.set_formal_curriculum_step(total_steps)
 
+    def _runtime_event(self, event, payload=None):
+        logger = current_run_logger() or self.runtime_logger
+        if logger is None:
+            return
+        try:
+            logger.write_event(
+                event,
+                {
+                    "training_phase": self.training_phase,
+                    "training_log_dir": self.log_dir,
+                    **(payload or {}),
+                },
+            )
+        except Exception as exc:
+            print(f"Runtime trainer event logging failed: {exc}", file=sys.stderr)
+
+    def _runtime_training_step(self, phase, payload=None):
+        logger = current_run_logger() or self.runtime_logger
+        if logger is None:
+            return
+        record = {
+            "phase": phase,
+            "training_phase": self.training_phase,
+            "training_log_dir": self.log_dir,
+        }
+        if payload:
+            record.update(payload)
+        try:
+            logger.write_training_step(record)
+        except Exception as exc:
+            print(f"Runtime training step logging failed: {exc}", file=sys.stderr)
+
+    def _runtime_exception(self, event, exc):
+        logger = current_run_logger() or self.runtime_logger
+        if logger is None:
+            return
+        try:
+            logger.write_event(
+                event,
+                {
+                    "training_phase": self.training_phase,
+                    "training_log_dir": self.log_dir,
+                    "exception_type": type(exc).__name__,
+                    "exception": str(exc),
+                },
+            )
+        except Exception as log_exc:
+            print(f"Runtime trainer exception logging failed: {log_exc}", file=sys.stderr)
+
     def _format_console_duration(self, seconds):
         seconds = max(0, int(seconds))
         hours, remainder = divmod(seconds, 3600)
@@ -319,7 +370,7 @@ class Trainer:
         else:
             remaining = 0.0
         percent = 100.0 * step_env / total_env_steps
-        stream = getattr(sys, "__stdout__", sys.stdout)
+        stream = sys.stdout
         stream.write(
             "\r"
             f"训练进度 {step_env}/{total_env_steps} ({percent:.2f}%) "
@@ -1112,6 +1163,20 @@ class Trainer:
             "Environment model saved: "
             f"name={model_name} dir={model_dir} replay_samples={replay_samples}"
         )
+        self._runtime_event(
+            "environment_model_saved",
+            {
+                "phase": phase,
+                "model_dir": model_dir,
+                "model_path": model_path,
+                "replay_buffer_path": replay_buffer_path,
+                "metadata_path": metadata_path,
+                "replay_samples": replay_samples,
+                "collection_step": int(collection_step),
+                "latent_pretrain_step": int(latent_pretrain_step),
+                "train_step": int(train_step),
+            },
+        )
 
     def _announce_formal_rl_environment_model(self):
         model_name, model_dir, model_path, _, _ = self._environment_model_paths(
@@ -1177,6 +1242,18 @@ class Trainer:
                 "# Loaded formal RL environment model: "
                 f"name={model_name} dir={model_dir} replay_samples={replay_samples}"
             )
+        self._runtime_event(
+            "environment_model_loaded",
+            {
+                "model_dir": model_dir,
+                "model_path": model_path,
+                "replay_buffer_path": replay_buffer_path,
+                "metadata_path": metadata_path,
+                "replay_samples": replay_samples,
+                "collection_step": collection_step,
+                "latent_pretrain_step": latent_pretrain_step,
+            },
+        )
         return collection_step, latent_pretrain_step
 
     def _prune_model_snapshots(self, phase):
@@ -1244,6 +1321,22 @@ class Trainer:
         )
         self.algo.save_model(snapshot_dir)
         self._prune_model_snapshots(phase)
+        self._runtime_event(
+            "checkpoint_saved",
+            {
+                "phase": phase,
+                "checkpoint_path": self.checkpoint_path,
+                "checkpoint_archive_path": archive_path,
+                "model_dir": self.model_dir,
+                "model_snapshot_dir": snapshot_dir,
+                "replay_buffer_path": replay_buffer_path,
+                "collection_step": int(collection_step),
+                "latent_pretrain_step": int(latent_pretrain_step),
+                "train_step": int(train_step),
+                "episode_t": int(episode_t),
+                "progress": progress,
+            },
+        )
 
     def _remember_progress(self, phase, collection_step, latent_pretrain_step, train_step, episode_t):
         self._runtime_progress = {
@@ -1322,6 +1415,19 @@ class Trainer:
             )
             collection_step = step
             self._record_collection_step_info(collection_step)
+            self._runtime_training_step(
+                "environment_collection",
+                {
+                    "collection_step": int(collection_step),
+                    "latent_pretrain_step": int(latent_pretrain_step),
+                    "train_step": int(train_step),
+                    "episode_t": int(t),
+                    "info": getattr(self.algo, "last_info", {}) or {},
+                    "episode_summary": getattr(
+                        self.algo, "last_episode_summary", None
+                    ),
+                },
+            )
             self._remember_progress(
                 "environment_collection",
                 collection_step,
@@ -1398,6 +1504,19 @@ class Trainer:
             )
             self.algo.update_latent(self.writer)
             latent_pretrain_step = step
+            self._runtime_training_step(
+                "latent_pretraining",
+                {
+                    "collection_step": int(collection_step),
+                    "latent_pretrain_step": int(latent_pretrain_step),
+                    "train_step": int(train_step),
+                    "episode_t": int(t),
+                    "learning_steps_latent": int(
+                        getattr(self.algo, "learning_steps_latent", 0)
+                    ),
+                    "replay_buffer_samples": self._current_replay_samples(),
+                },
+            )
             self._remember_progress(
                 "latent_pretraining",
                 collection_step,
@@ -1909,6 +2028,10 @@ class Trainer:
                 "# Formal offline warmup: "
                 f"updates={updates} replay_samples={replay_samples}"
             )
+        self._runtime_event(
+            "formal_offline_warmup_start",
+            {"updates": updates, "replay_samples": replay_samples},
+        )
         if self.console_progress_only:
             warmup_steps = range(1, updates + 1)
             bar = None
@@ -1924,6 +2047,15 @@ class Trainer:
             warmup_steps = bar
         for update in warmup_steps:
             self.algo.update_sac(self.writer)
+            self._runtime_training_step(
+                "formal_offline_warmup",
+                {
+                    "warmup_update": int(update),
+                    "warmup_updates": int(updates),
+                    "learning_steps_sac": int(getattr(self.algo, "learning_steps_sac", 0)),
+                    "replay_buffer_samples": replay_samples,
+                },
+            )
             if bar is not None:
                 bar.set_postfix_str(
                     f"sac_step={self.algo.learning_steps_sac}",
@@ -1936,6 +2068,10 @@ class Trainer:
                     self.algo.learning_steps_sac,
                 )
         self.writer.flush()
+        self._runtime_event(
+            "formal_offline_warmup_complete",
+            {"updates": updates, "learning_steps_sac": int(self.algo.learning_steps_sac)},
+        )
 
     def _run_formal_rl_phase(
         self,
@@ -1997,6 +2133,24 @@ class Trainer:
             )
             step_env = step * self.action_repeat
             self._record_train_step_info(step_env)
+            self._runtime_training_step(
+                "formal_rl_training",
+                {
+                    "formal_rl_step": int(train_step),
+                    "formal_rl_env_step": int(step_env),
+                    "collection_step": int(collection_step),
+                    "latent_pretrain_step": int(latent_pretrain_step),
+                    "episode_t": int(t),
+                    "learning_steps_sac": int(getattr(self.algo, "learning_steps_sac", 0)),
+                    "learning_steps_latent": int(
+                        getattr(self.algo, "learning_steps_latent", 0)
+                    ),
+                    "info": getattr(self.algo, "last_info", {}) or {},
+                    "episode_summary": getattr(
+                        self.algo, "last_episode_summary", None
+                    ),
+                },
+            )
             global_env_step = (collection_step + step) * self.action_repeat
             if bar is not None:
                 bar.set_postfix_str(
@@ -2034,6 +2188,7 @@ class Trainer:
         progress = getattr(self, "_runtime_progress", None)
         if progress is None:
             return
+        self._runtime_event("emergency_checkpoint_start", dict(progress))
         self._save_checkpoint(
             f"{progress['phase']}_exception",
             progress["collection_step"],
@@ -2041,8 +2196,30 @@ class Trainer:
             progress["train_step"],
             progress["episode_t"],
         )
+        self._runtime_event("emergency_checkpoint_complete", dict(progress))
 
     def train(self):
+        self._runtime_event(
+            "trainer_train_start",
+            {
+                "num_steps": int(self.num_steps),
+                "initial_collection_steps": int(self.initial_collection_steps),
+                "initial_learning_steps": int(self.initial_learning_steps),
+                "action_repeat": int(self.action_repeat),
+            },
+        )
+        try:
+            self._train_impl()
+            self._runtime_event("trainer_train_complete")
+        except BaseException as exc:
+            self._runtime_exception("trainer_train_exception", exc)
+            raise
+        finally:
+            logger = current_run_logger() or self.runtime_logger
+            if logger is not None:
+                logger.flush()
+
+    def _train_impl(self):
         self.start_time = time()
         self._last_env_speed_time = self.start_time
         self._last_env_speed_step = 0

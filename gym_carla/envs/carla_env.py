@@ -16,6 +16,7 @@ import copy
 import math
 import numpy as np
 import random
+import sys
 import time
 
 np.bool8 = np.bool_  # type: ignore[attr-defined]
@@ -44,6 +45,7 @@ from gym_carla.envs.bev_render import BirdeyeRender
 from gym_carla.envs.global_route_planner import GlobalRoutePlanner
 from gym_carla.envs.local_route_planner import LocalRoutePlanner
 from gym_carla.envs.controller import VehiclePIDController
+from runtime_logging import current_run_logger
 
 class CarlaEnv(gym.Env):
     """
@@ -370,6 +372,7 @@ class CarlaEnv(gym.Env):
         self.destroy_timeout_count = 0
         self.carla_timeout_count = 0
         self.episode_token = 0
+        self._runtime_logger = current_run_logger()
         self.isStuck = False
         self.isIdleStuck = False
         self.isSolidOrOffroad = False
@@ -609,6 +612,197 @@ class CarlaEnv(gym.Env):
             carla.Rotation(pitch=pitch, yaw=yaw, roll=roll),
         )
 
+    @staticmethod
+    def _safe_float(value, default=0.0):
+        try:
+            value = float(value)
+        except Exception:
+            return default
+        if not math.isfinite(value):
+            return default
+        return value
+
+    @classmethod
+    def _vector_dict(cls, value):
+        if value is None:
+            return None
+        return {
+            "x": cls._safe_float(getattr(value, "x", 0.0)),
+            "y": cls._safe_float(getattr(value, "y", 0.0)),
+            "z": cls._safe_float(getattr(value, "z", 0.0)),
+        }
+
+    @classmethod
+    def _rotation_dict(cls, value):
+        if value is None:
+            return None
+        return {
+            "pitch": cls._safe_float(getattr(value, "pitch", 0.0)),
+            "yaw": cls._safe_float(getattr(value, "yaw", 0.0)),
+            "roll": cls._safe_float(getattr(value, "roll", 0.0)),
+        }
+
+    @classmethod
+    def _transform_dict(cls, value):
+        if value is None:
+            return None
+        return {
+            "location": cls._vector_dict(getattr(value, "location", None)),
+            "rotation": cls._rotation_dict(getattr(value, "rotation", None)),
+        }
+
+    @classmethod
+    def _control_dict(cls, value):
+        if value is None:
+            return None
+        fields = (
+            "throttle",
+            "steer",
+            "brake",
+            "hand_brake",
+            "reverse",
+            "manual_gear_shift",
+            "gear",
+        )
+        return {field: getattr(value, field, None) for field in fields}
+
+    @classmethod
+    def _bounding_box_dict(cls, value):
+        if value is None:
+            return None
+        return {
+            "location": cls._vector_dict(getattr(value, "location", None)),
+            "extent": cls._vector_dict(getattr(value, "extent", None)),
+            "rotation": cls._rotation_dict(getattr(value, "rotation", None)),
+        }
+
+    @classmethod
+    def _vehicle_actor_snapshot(cls, actor, role="npc"):
+        transform = actor.get_transform()
+        velocity = actor.get_velocity()
+        acceleration = actor.get_acceleration()
+        angular_velocity = actor.get_angular_velocity()
+        try:
+            control = actor.get_control()
+        except Exception:
+            control = None
+        return {
+            "id": int(getattr(actor, "id", -1)),
+            "role": role,
+            "type_id": str(getattr(actor, "type_id", "")),
+            "is_alive": bool(getattr(actor, "is_alive", True)),
+            "transform": cls._transform_dict(transform),
+            "velocity": cls._vector_dict(velocity),
+            "acceleration": cls._vector_dict(acceleration),
+            "angular_velocity": cls._vector_dict(angular_velocity),
+            "speed_mps": math.sqrt(
+                cls._safe_float(getattr(velocity, "x", 0.0)) ** 2
+                + cls._safe_float(getattr(velocity, "y", 0.0)) ** 2
+                + cls._safe_float(getattr(velocity, "z", 0.0)) ** 2
+            ),
+            "control": cls._control_dict(control),
+            "bounding_box": cls._bounding_box_dict(getattr(actor, "bounding_box", None)),
+        }
+
+    def _vehicle_snapshots(self):
+        ego_id = getattr(self.ego, "id", None)
+        actors = []
+        try:
+            actors = list(self.world.get_actors().filter("vehicle.*"))
+        except Exception:
+            actors = list(getattr(self, "vehicle_list", []) or [])
+        snapshots = []
+        for actor in actors:
+            if actor is None:
+                continue
+            try:
+                role = "ego" if getattr(actor, "id", None) == ego_id else "npc"
+                snapshots.append(self._vehicle_actor_snapshot(actor, role=role))
+            except Exception as exc:
+                snapshots.append(
+                    {
+                        "id": self._actor_id(actor),
+                        "role": "ego" if getattr(actor, "id", None) == ego_id else "npc",
+                        "snapshot_error": str(exc),
+                    }
+                )
+        return snapshots
+
+    def _weather_snapshot(self):
+        try:
+            weather = self.world.get_weather()
+        except Exception:
+            return {}
+        fields = (
+            "cloudiness",
+            "precipitation",
+            "precipitation_deposits",
+            "wind_intensity",
+            "sun_azimuth_angle",
+            "sun_altitude_angle",
+            "fog_density",
+            "fog_distance",
+            "wetness",
+        )
+        return {field: self._safe_float(getattr(weather, field, 0.0)) for field in fields}
+
+    def _make_carla_tick_record(self, frame, substep, context, route_guided_used=False):
+        return {
+            "context": str(context),
+            "frame": int(frame),
+            "episode_index": int(getattr(self, "reset_step", 0)),
+            "episode_token": int(getattr(self, "episode_token", 0)),
+            "episode_step": int(getattr(self, "time_step", 0)),
+            "physics_substep": int(substep),
+            "physics_ticks_per_step": int(self.physics_ticks_per_step),
+            "collection_mode": bool(getattr(self, "collection_mode", False)),
+            "route_guided_used": bool(route_guided_used),
+            "town": str(getattr(self, "town", "")),
+            "dt": float(getattr(self, "dt", 0.0)),
+            "rl_dt": float(getattr(self, "rl_dt", 0.0)),
+            "requested_npc_vehicles": int(getattr(self, "requested_npc_vehicles", 0)),
+            "spawned_npc_vehicles": int(getattr(self, "spawned_npc_vehicles", 0)),
+            "vehicles": self._vehicle_snapshots(),
+            "weather": self._weather_snapshot(),
+        }
+
+    def _write_carla_tick_record(self, record, reward=None, done=None, truncated=False, info=None, error=None):
+        logger = current_run_logger() or self._runtime_logger
+        if logger is None:
+            return
+        payload = dict(record)
+        payload["reward"] = None if reward is None else float(reward)
+        payload["done"] = None if done is None else bool(done)
+        payload["truncated"] = bool(truncated)
+        if info:
+            payload["summary"] = {
+                "cost": info.get("cost"),
+                "terminal_reason": info.get("terminal_reason"),
+                "is_success": info.get("is_success"),
+                "is_collision": info.get("is_collision"),
+                "is_timeout": info.get("is_timeout"),
+                "is_offroad": info.get("is_offroad"),
+                "route_progress": info.get("route_progress"),
+                "route_deviation_distance": info.get("route_deviation_distance"),
+                "distance_to_destination": info.get("distance_to_destination"),
+                "speed_mps": info.get("speed_mps"),
+            }
+        if error is not None:
+            payload["error"] = str(error)
+        try:
+            logger.write_carla_tick(payload)
+        except Exception as exc:
+            print(f"Runtime CARLA tick logging failed: {exc}", file=sys.stderr)
+
+    def _runtime_event(self, event, payload=None):
+        logger = current_run_logger() or self._runtime_logger
+        if logger is None:
+            return
+        try:
+            logger.write_event(event, payload or {})
+        except Exception as exc:
+            print(f"Runtime event logging failed: {exc}", file=sys.stderr)
+
     def reset(self, seed=None, options=None):  # NOSONAR
         # We need the following line to seed self.np_random
         super().reset(seed=seed)
@@ -616,6 +810,14 @@ class CarlaEnv(gym.Env):
         max_reset_retries = self.reset_max_retries
         last_reset_error = None
         for reset_attempt in range(max_reset_retries):  # NOSONAR
+                self._runtime_event(
+                    "carla_reset_start",
+                    {
+                        "reset_attempt": reset_attempt + 1,
+                        "max_reset_retries": max_reset_retries,
+                        "next_episode_token": int(self.episode_token + 1),
+                    },
+                )
                 self.episode_token += 1
                 self._deactivate_sensor_managers()
                 # Delete NPC
@@ -752,6 +954,14 @@ class CarlaEnv(gym.Env):
                         f"(reset attempt {reset_attempt + 1}/{max_reset_retries})."
                     )
                     self.reset_fail_count += 1
+                    self._runtime_event(
+                        "carla_reset_retry",
+                        {
+                            "reason": str(last_reset_error),
+                            "reset_attempt": reset_attempt + 1,
+                            "reset_fail_count": int(self.reset_fail_count),
+                        },
+                    )
                     continue
 
                 # Spawn surrounding vehicles. The configured number is the target
@@ -796,6 +1006,14 @@ class CarlaEnv(gym.Env):
                         f"minimum={minimum_spawned}"
                     )
                     self.reset_fail_count += 1
+                    self._runtime_event(
+                        "carla_reset_retry",
+                        {
+                            "reason": str(last_reset_error),
+                            "reset_attempt": reset_attempt + 1,
+                            "reset_fail_count": int(self.reset_fail_count),
+                        },
+                    )
                     continue
 
                 # Spawn pedestrians
@@ -947,6 +1165,14 @@ class CarlaEnv(gym.Env):
                     frame = self.world.tick()
                     self._set_spectator()
                     self._wait_for_sensor_frame(frame)
+                    self._write_carla_tick_record(
+                        self._make_carla_tick_record(
+                            frame,
+                            substep=0,
+                            context="reset_warmup",
+                            route_guided_used=self._route_guided_pid_enabled(),
+                        )
+                    )
                 if self.local_route_planer is not None:
                     self.local_waypoints, _, self.front_vehicle, _ = (
                         self.local_route_planer.run_step()
@@ -967,6 +1193,16 @@ class CarlaEnv(gym.Env):
                 obs = self._get_obs()
                 self.info.update(self._get_cost())
                 self.info.update(self._get_step_info(False))
+                self._runtime_event(
+                    "carla_reset_complete",
+                    {
+                        "episode_index": int(self.reset_step),
+                        "episode_token": int(self.episode_token),
+                        "spawned_npc_vehicles": int(self.spawned_npc_vehicles),
+                        "requested_npc_vehicles": int(self.requested_npc_vehicles),
+                        "info": self.info,
+                    },
+                )
                 
                 self._set_spectator()
                 
@@ -976,6 +1212,14 @@ class CarlaEnv(gym.Env):
             last_reset_error = RuntimeError(
                 f"CARLA reset failed after {max_reset_retries} attempts."
             )
+        self._runtime_event(
+            "carla_reset_failed",
+            {
+                "max_reset_retries": max_reset_retries,
+                "reset_fail_count": int(self.reset_fail_count),
+                "error": str(last_reset_error),
+            },
+        )
         raise last_reset_error
                 
     def _make_carla_client(self,host,port):
@@ -3084,6 +3328,7 @@ class CarlaEnv(gym.Env):
         return False
 
     def step(self,action):
+        tick_records = []
         try:
             if not self.collection_mode:
                 self.formal_curriculum_total_steps += 1
@@ -3119,6 +3364,14 @@ class CarlaEnv(gym.Env):
                 frame = self.world.tick()
                 self._wait_for_sensor_frame(frame)
                 self._set_spectator()
+                tick_records.append(
+                    self._make_carla_tick_record(
+                        frame,
+                        substep=substep,
+                        context="env_step",
+                        route_guided_used=route_guided_used,
+                    )
+                )
                 if self.enable_display and substep < self.physics_ticks_per_step - 1:
                     self.local_birdeye_render.waypoints = self.local_waypoints
                     self.local_birdeye_render.render()
@@ -3141,6 +3394,14 @@ class CarlaEnv(gym.Env):
             self.episode_reward_return += float(current_reward)
             self.episode_cost_return += float(self.info.get("cost", 0.0))
             self.info.update(self._get_step_info(route_guided_used))
+            for tick_record in tick_records:
+                self._write_carla_tick_record(
+                    tick_record,
+                    reward=current_reward,
+                    done=is_done,
+                    truncated=False,
+                    info=self.info,
+                )
             
             self.time_step += 1
             self._set_spectator()
@@ -3154,22 +3415,69 @@ class CarlaEnv(gym.Env):
                 raise
             time.sleep(self.env_step_error_sleep)
             self.info.update(self._get_step_info(False))
+            for tick_record in tick_records:
+                self._write_carla_tick_record(
+                    tick_record,
+                    reward=0.0,
+                    done=True,
+                    truncated=True,
+                    info=self.info,
+                    error=exc,
+                )
+            self._runtime_event(
+                "carla_step_exception",
+                {"terminal_reason": self.terminal_reason, "error": str(exc)},
+            )
             return (self._get_obs(), 0.0, True, True, copy.deepcopy(self.info))
         except RuntimeError as exc:
             if "route-guided PID" in str(exc) or not self.collection_mode:
+                self._runtime_event(
+                    "carla_step_exception",
+                    {"terminal_reason": self.terminal_reason, "error": str(exc)},
+                )
                 raise
             self.terminal_reason = "env_step_error"
             self._print_step_failure_diagnostics('Env step() error', exc)
             time.sleep(self.env_step_error_sleep)
             self.info.update(self._get_step_info(False))
+            for tick_record in tick_records:
+                self._write_carla_tick_record(
+                    tick_record,
+                    reward=0.0,
+                    done=True,
+                    truncated=True,
+                    info=self.info,
+                    error=exc,
+                )
+            self._runtime_event(
+                "carla_step_exception",
+                {"terminal_reason": self.terminal_reason, "error": str(exc)},
+            )
             return (self._get_obs(), 0.0, True, True, copy.deepcopy(self.info))
         except Exception as exc:
             if not self.collection_mode:
+                self._runtime_event(
+                    "carla_step_exception",
+                    {"terminal_reason": self.terminal_reason, "error": str(exc)},
+                )
                 raise
             self.terminal_reason = "env_step_error"
             self._print_step_failure_diagnostics('Env step() error', exc)
             time.sleep(self.env_step_error_sleep)
             self.info.update(self._get_step_info(False))
+            for tick_record in tick_records:
+                self._write_carla_tick_record(
+                    tick_record,
+                    reward=0.0,
+                    done=True,
+                    truncated=True,
+                    info=self.info,
+                    error=exc,
+                )
+            self._runtime_event(
+                "carla_step_exception",
+                {"terminal_reason": self.terminal_reason, "error": str(exc)},
+            )
             return (self._get_obs(), 0.0, True, True, copy.deepcopy(self.info))
     
     def _get_obs(self):
