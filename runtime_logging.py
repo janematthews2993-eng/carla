@@ -169,6 +169,7 @@ class RuntimeRunLogger(AbstractContextManager):
         algorithm_config=None,
         cli_defaults=None,
         max_ndjson_bytes=None,
+        log_root=None,
     ):
         self.entrypoint = str(entrypoint)
         self.argv = list(sys.argv[1:] if argv is None else argv)
@@ -181,7 +182,8 @@ class RuntimeRunLogger(AbstractContextManager):
             or os.environ.get("SAFE_E2E_LOG_MAX_NDJSON_BYTES", DEFAULT_MAX_NDJSON_BYTES)
         )
         self.run_id = f"{_local_run_stamp()}-pid{os.getpid()}"
-        self.run_dir = LOG_ROOT / self.entrypoint / self.run_id
+        self.log_root = Path(log_root) if log_root is not None else LOG_ROOT
+        self.run_dir = self.log_root / self.entrypoint / self.run_id
         self._old_stdout = None
         self._old_stderr = None
         self._old_env_dir = None
@@ -390,6 +392,7 @@ def runtime_logging_context(
     algorithm_config=None,
     cli_defaults=None,
     max_ndjson_bytes=None,
+    log_root=None,
 ):
     return RuntimeRunLogger(
         entrypoint=entrypoint,
@@ -399,4 +402,5 @@ def runtime_logging_context(
         algorithm_config=algorithm_config,
         cli_defaults=cli_defaults,
         max_ndjson_bytes=max_ndjson_bytes,
+        log_root=log_root,
     )

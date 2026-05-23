@@ -16,9 +16,12 @@ from train_safe_common import cli
 # 输出目录与运行身份
 # ------------------------------------------------------------------------------
 # 训练输出根目录：envmodel 采集数据、模型、日志和 TensorBoard 都写到这里。
-USER_OUTPUT_ROOT = os.path.join(envcfg.PROJECT_ROOT, "training_runs")
+USER_OUTPUT_ROOT = envcfg.USER_ENV_MODEL_DIR
 
-# 本次 envmodel 训练运行名：最终目录位于 training_runs/roundabout/ 下。
+# 运行日志根目录：stdout/stderr/events/training_steps/carla_ticks 全部写入 envmodel。
+USER_RUNTIME_LOG_ROOT = os.path.join(USER_OUTPUT_ROOT, "runtime_logs")
+
+# 本次 envmodel 训练运行名：最终目录位于 envmodel/roundabout/ 下。
 USER_RUN_NAME = "envmodel"
 
 # ------------------------------------------------------------------------------
@@ -132,6 +135,7 @@ ENV_MODEL_INTERNAL_PROGRESS_STEPS = (
 # 运行配置汇总：由上方 USER_* 参数自动组装，通常不要直接修改该字典。
 USER_RUNTIME_CONFIG = {
     "output_root": USER_OUTPUT_ROOT,
+    "runtime_log_root": USER_RUNTIME_LOG_ROOT,
     "run_name": USER_RUN_NAME,
     "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
     "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
@@ -229,6 +233,7 @@ def main(argv=None):
         environment_params=USER_ENVIRONMENT_PARAMS,
         algorithm_config=USER_ALGORITHM_CONFIG,
         cli_defaults=USER_CLI_DEFAULTS,
+        log_root=USER_RUNTIME_LOG_ROOT,
     ):
         _run(argv)
 

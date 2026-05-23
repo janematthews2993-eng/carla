@@ -67,6 +67,18 @@ def test_runtime_logging_rotates_and_records_exception():
     assert (run_dir / "parameters_snapshot.json").is_file()
 
 
+def test_runtime_logging_accepts_custom_log_root(tmp_path):
+    log_root = tmp_path / "envmodel" / "runtime_logs"
+    with runtime_logging_context("custom_runtime_root", log_root=log_root) as logger:
+        logger.write_event("custom_event")
+
+    run_dirs = list((log_root / "custom_runtime_root").iterdir())
+    assert len(run_dirs) == 1
+    assert run_dirs[0] == logger.run_dir
+    assert (run_dirs[0] / "stdout.log").is_file()
+    assert (run_dirs[0] / "events.ndjson").is_file()
+
+
 def test_vehicle_actor_snapshot_contains_kinematics_and_position():
     vector = SimpleNamespace(x=3.0, y=4.0, z=0.0)
     actor = SimpleNamespace(
