@@ -586,11 +586,11 @@ USER_COLLECTION_STRICT_ROUTE_START_FRACTION = (
 # 是否要求 strict route 阶段至少完整覆盖一次起点到终点。
 USER_COLLECTION_ROUTE_COVERAGE_REQUIRED = True
 
-# 覆盖不足时最多额外 strict route 采集比例。
-USER_COLLECTION_ROUTE_COVERAGE_MAX_EXTRA_FRACTION = 0.10
+# 覆盖不足时不额外延长采集；失败直接报错，保持 train_env_model.py 步数为硬上限。
+USER_COLLECTION_ROUTE_COVERAGE_MAX_EXTRA_FRACTION = 0.00
 
-# 覆盖不足时额外 strict route 采集最少步数。
-USER_COLLECTION_ROUTE_COVERAGE_MIN_EXTRA_STEPS = 1000
+# 覆盖不足时额外 strict route 采集最少步数；固定 0，避免 1000 显示/扩展为 2000。
+USER_COLLECTION_ROUTE_COVERAGE_MIN_EXTRA_STEPS = 0
 
 # 采集偏离恢复距离阈值：偏离全局路线超过该距离时临时 route PID 接管，单位米。
 USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M = 2.20
