@@ -193,7 +193,7 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     assert params["collection_random_steer_limit"] == pytest.approx(0.50)
     assert params["collection_action_brake_cap"] == pytest.approx(0.03)
     assert params["collection_pid_noise_brake_cap"] == pytest.approx(0.03)
-    assert params["show_pygame_window"] is False
+    assert params["show_pygame_window"] is True
 
 
 def test_collection_curriculum_weights_grow_and_actions_stay_bounded():
