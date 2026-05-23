@@ -1395,7 +1395,14 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         if burst:
             random_action = target_random
         else:
-            self.random_action = 0.55 * self.random_action + 0.45 * target_random
+            prior_random = self.random_action.astype(np.float32, copy=True)
+            prior_random[0] = max(float(prior_random[0]), min_accel)
+            prior_random[1] = float(np.clip(
+                prior_random[1],
+                -random_steer_limit,
+                random_steer_limit,
+            ))
+            self.random_action = 0.75 * prior_random + 0.25 * target_random
             random_action = self.random_action.astype(np.float32, copy=True)
         random_action[0] = max(float(random_action[0]), min_accel)
         random_action[1] = float(np.clip(random_action[1], -random_steer_limit, random_steer_limit))

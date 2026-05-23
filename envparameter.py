@@ -1418,14 +1418,30 @@ def _base_environment_params(runtime_config=None):
             "collection_accel_noise_std": USER_COLLECTION_ACCEL_NOISE_STD,
             "collection_noise_decay_steps": USER_COLLECTION_NOISE_DECAY_STEPS,
             "collection_use_uniform_noise": USER_COLLECTION_USE_UNIFORM_NOISE,
-            "collection_accel_noise_uniform": USER_COLLECTION_ACCEL_NOISE_UNIFORM,
-            "collection_steer_noise_uniform": USER_COLLECTION_STEER_NOISE_UNIFORM,
+            "collection_accel_noise_uniform": _runtime_optional(
+                runtime_config,
+                "collection_accel_noise_uniform",
+                USER_COLLECTION_ACCEL_NOISE_UNIFORM,
+            ),
+            "collection_steer_noise_uniform": _runtime_optional(
+                runtime_config,
+                "collection_steer_noise_uniform",
+                USER_COLLECTION_STEER_NOISE_UNIFORM,
+            ),
             "collection_route_guard_distance_m": (
                 USER_COLLECTION_ROUTE_GUARD_DISTANCE_M
             ),
             "collection_route_guard_yaw_rad": USER_COLLECTION_ROUTE_GUARD_YAW_RAD,
-            "collection_route_mix_start": USER_COLLECTION_ROUTE_MIX_START,
-            "collection_route_mix_end": USER_COLLECTION_ROUTE_MIX_END,
+            "collection_route_mix_start": _runtime_optional(
+                runtime_config,
+                "collection_route_mix_start",
+                USER_COLLECTION_ROUTE_MIX_START,
+            ),
+            "collection_route_mix_end": _runtime_optional(
+                runtime_config,
+                "collection_route_mix_end",
+                USER_COLLECTION_ROUTE_MIX_END,
+            ),
             "collection_route_mix_warmup_steps": (
                 USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS
             ),
@@ -1441,13 +1457,25 @@ def _base_environment_params(runtime_config=None):
             "collection_explore_end_fraction": (
                 collection_curriculum_plan["explore_end_fraction"]
             ),
-            "collection_action_noise_start": USER_COLLECTION_ACTION_NOISE_START,
-            "collection_action_noise_end": USER_COLLECTION_ACTION_NOISE_END,
-            "collection_random_burst_prob_start": (
-                USER_COLLECTION_RANDOM_BURST_PROB_START
+            "collection_action_noise_start": _runtime_optional(
+                runtime_config,
+                "collection_action_noise_start",
+                USER_COLLECTION_ACTION_NOISE_START,
             ),
-            "collection_random_burst_prob_end": (
-                USER_COLLECTION_RANDOM_BURST_PROB_END
+            "collection_action_noise_end": _runtime_optional(
+                runtime_config,
+                "collection_action_noise_end",
+                USER_COLLECTION_ACTION_NOISE_END,
+            ),
+            "collection_random_burst_prob_start": _runtime_optional(
+                runtime_config,
+                "collection_random_burst_prob_start",
+                USER_COLLECTION_RANDOM_BURST_PROB_START,
+            ),
+            "collection_random_burst_prob_end": _runtime_optional(
+                runtime_config,
+                "collection_random_burst_prob_end",
+                USER_COLLECTION_RANDOM_BURST_PROB_END,
             ),
             "collection_strict_route_enabled": USER_COLLECTION_STRICT_ROUTE_ENABLED,
             "collection_strict_route_start_fraction": (
@@ -1462,18 +1490,30 @@ def _base_environment_params(runtime_config=None):
             "collection_route_coverage_min_extra_steps": (
                 USER_COLLECTION_ROUTE_COVERAGE_MIN_EXTRA_STEPS
             ),
-            "collection_recovery_route_deviation_m": (
-                USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M
+            "collection_recovery_route_deviation_m": _runtime_optional(
+                runtime_config,
+                "collection_recovery_route_deviation_m",
+                USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M,
             ),
-            "collection_recovery_yaw_rad": USER_COLLECTION_RECOVERY_YAW_RAD,
-            "collection_recovery_min_speed_mps": (
-                USER_COLLECTION_RECOVERY_MIN_SPEED_MPS
+            "collection_recovery_yaw_rad": _runtime_optional(
+                runtime_config,
+                "collection_recovery_yaw_rad",
+                USER_COLLECTION_RECOVERY_YAW_RAD,
             ),
-            "collection_recovery_progress_epsilon_m": (
-                USER_COLLECTION_RECOVERY_PROGRESS_EPSILON_M
+            "collection_recovery_min_speed_mps": _runtime_optional(
+                runtime_config,
+                "collection_recovery_min_speed_mps",
+                USER_COLLECTION_RECOVERY_MIN_SPEED_MPS,
             ),
-            "collection_recovery_grace_steps": (
-                USER_COLLECTION_RECOVERY_GRACE_STEPS
+            "collection_recovery_progress_epsilon_m": _runtime_optional(
+                runtime_config,
+                "collection_recovery_progress_epsilon_m",
+                USER_COLLECTION_RECOVERY_PROGRESS_EPSILON_M,
+            ),
+            "collection_recovery_grace_steps": _runtime_optional(
+                runtime_config,
+                "collection_recovery_grace_steps",
+                USER_COLLECTION_RECOVERY_GRACE_STEPS,
             ),
             "collection_stalled_terminal_grace_steps": (
                 USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS
@@ -1481,11 +1521,21 @@ def _base_environment_params(runtime_config=None):
             "collection_suppress_random_brake_when_slow": (
                 USER_COLLECTION_SUPPRESS_RANDOM_BRAKE_WHEN_SLOW
             ),
-            "collection_min_throttle_when_slow": (
-                USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW
+            "collection_min_throttle_when_slow": _runtime_optional(
+                runtime_config,
+                "collection_min_throttle_when_slow",
+                USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW,
             ),
-            "collection_min_normalized_accel": USER_COLLECTION_MIN_NORMALIZED_ACCEL,
-            "collection_random_steer_limit": USER_COLLECTION_RANDOM_STEER_LIMIT,
+            "collection_min_normalized_accel": _runtime_optional(
+                runtime_config,
+                "collection_min_normalized_accel",
+                USER_COLLECTION_MIN_NORMALIZED_ACCEL,
+            ),
+            "collection_random_steer_limit": _runtime_optional(
+                runtime_config,
+                "collection_random_steer_limit",
+                USER_COLLECTION_RANDOM_STEER_LIMIT,
+            ),
             "collection_action_brake_cap": USER_COLLECTION_ACTION_BRAKE_CAP,
             "collection_pid_noise_brake_cap": (
                 USER_COLLECTION_PID_NOISE_BRAKE_CAP
