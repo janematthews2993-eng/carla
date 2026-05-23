@@ -90,9 +90,47 @@ class CarlaWrapper(gym.Wrapper):
     def collection_mode(self):
         return bool(getattr(self.env, "collection_mode", False))
 
+    @property
+    def collection_strict_route_enabled(self):
+        return bool(getattr(self.env, "collection_strict_route_enabled", False))
+
+    @property
+    def collection_strict_route_start_fraction(self):
+        return float(getattr(self.env, "collection_strict_route_start_fraction", 1.0))
+
+    @property
+    def collection_recovery_active(self):
+        return bool(getattr(self.env, "collection_recovery_active", False))
+
+    @property
+    def collection_recovery_reason(self):
+        return str(getattr(self.env, "collection_recovery_reason", ""))
+
+    @property
+    def collection_low_speed_no_progress_active(self):
+        return bool(getattr(self.env, "collection_low_speed_no_progress_active", False))
+
+    @property
+    def collection_low_speed_brake_suppressed(self):
+        return bool(getattr(self.env, "collection_low_speed_brake_suppressed", False))
+
     def set_collection_mode(self, enabled: bool):
         if hasattr(self.env, "set_collection_mode"):
             self.env.set_collection_mode(enabled)
+
+    def set_collection_progress(self, step, total_steps=None):
+        if hasattr(self.env, "set_collection_progress"):
+            self.env.set_collection_progress(step, total_steps)
+
+    def set_collection_curriculum_diagnostics(self, diagnostics):
+        if hasattr(self.env, "set_collection_curriculum_diagnostics"):
+            self.env.set_collection_curriculum_diagnostics(diagnostics)
+
+    def __getattr__(self, name):
+        try:
+            return super().__getattr__(name)
+        except AttributeError:
+            return getattr(self.env, name)
 
     def set_formal_curriculum_step(self, total_steps):
         if hasattr(self.env, "set_formal_curriculum_step"):
@@ -200,10 +238,7 @@ def make_carla(env_name, params, action_repeat=4, image_size=64, seed =0):
         gym.make('carla-bev', params=params),
         action_repeat=action_repeat,
         image_size=image_size,
-        replay_action_source=params.get(
-            "replay_action_source",
-            CarlaWrapper.REPLAY_ACTION_MEAN,
-        ))
+        replay_action_source=params["replay_action_source"])
     env.action_repeat = action_repeat
     env.seed = seed
     return env

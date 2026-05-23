@@ -16,6 +16,7 @@ import copy
 import math
 import numpy as np
 import random
+import sys
 import time
 
 np.bool8 = np.bool_  # type: ignore[attr-defined]
@@ -43,43 +44,25 @@ from gym_carla.envs.sensors_manger import (
 from gym_carla.envs.bev_render import BirdeyeRender
 from gym_carla.envs.global_route_planner import GlobalRoutePlanner
 from gym_carla.envs.local_route_planner import LocalRoutePlanner
-from gym_carla.envs.controller import VehiclePIDController,args_lat_city_dict,args_long_city_dict
+from gym_carla.envs.controller import VehiclePIDController
+from runtime_logging import current_run_logger
 
 class CarlaEnv(gym.Env):
     """
     An OpenAI gym wrapper for CARLA simulator.
     """
-    REWARD_WAYPOINT_UPDATE = 1.0
-    REWARD_STEP = -0.1
-
-    COST_COLLISION_VALUE = 100.0
-    COST_OUT_VALUE = 1.0
-    COST_OUT_LANE_WIDTH_MULTIPLIER = 1.5
-    COST_FAST_VALUE = 10.0
-    COST_LAT_VALUE = 1.0
-    COST_LAT_ACCEL_THRESHOLD = 4.0
-    COST_STEER_VALUE = 1.0
-    COST_STEER_SQUARED_THRESHOLD = 0.1
-
-    DESTINATION_SUCCESS_DISTANCE_M = 5.0
-    NPC_ROUTE_SPAWN_SPACING_M = 6.0
-    NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = 2.0
-    NPC_ROUNDABOUT_INNER_RADIUS_M = 20.0
-    NPC_ROUNDABOUT_OUTER_RADIUS_M = 55.0
-    NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = 65.0
-    NPC_ROUNDABOUT_ANGLE_BINS = 16
-    NPC_MAP_ROUTE_RADIUS_M = 25.0
-    SOLID_LANE_MARKING_TYPES = frozenset(
-        ("Solid", "SolidSolid", "SolidBroken", "BrokenSolid", "Curb", "Grass")
-    )
-
     def __init__(self, params):
         super().__init__()
         # Parameters.
         self.rl_dt = params['dt']
-        self.physics_ticks_per_step = max(1, int(params.get('physics_ticks_per_step', 2)))
+        self.physics_ticks_per_step = max(1, int(params['physics_ticks_per_step']))
         self.dt = self.rl_dt / self.physics_ticks_per_step
         self.port = params['port']
+        self.traffic_manager_port = int(params['traffic_manager_port'])
+        self.carla_client_timeout = float(params['carla_client_timeout'])
+        self.carla_destroy_timeout = float(params['carla_destroy_timeout'])
+        self.carla_connect_retry_sleep = float(params['carla_connect_retry_sleep'])
+        self.env_step_error_sleep = float(params['env_step_error_sleep'])
         self.town = params['town']
         self.max_time_episode = params['max_time_episode']
         self.max_past_step = params['max_past_step']
@@ -87,17 +70,48 @@ class CarlaEnv(gym.Env):
         self.d_behind = params['d_behind']
         self.obs_size = params['obs_size']
         self.grid_size = params['grid_size']
-        self.pid_target_speed_mps = float(params.get('pid_target_speed_mps', params.get('desired_speed', 10.0)))
+        self.enable_physics_substepping = bool(params['enable_physics_substepping'])
+        self.max_substep_delta_time = float(params['max_substep_delta_time'])
+        self.reset_max_retries = max(1, int(params['reset_max_retries']))
+        self.ego_spawn_retry_sleep = max(0.0, float(params['ego_spawn_retry_sleep']))
+        self.global_route_sampling_resolution = float(params['global_route_sampling_resolution'])
+        self.local_route_buffer_size = int(params['local_route_buffer_size'])
+        self.camera_left_transform = list(params['camera_left_transform'])
+        self.camera_mid_transform = list(params['camera_mid_transform'])
+        self.camera_right_transform = list(params['camera_right_transform'])
+        self.lidar_transform = list(params['lidar_transform'])
+        self.pid_lateral_city_args = dict(params['pid_lateral_city_args'])
+        self.pid_longitudinal_city_args = dict(params['pid_longitudinal_city_args'])
+        self.reward_waypoint_update = float(params['reward_waypoint_update'])
+        self.reward_step = float(params['reward_step'])
+        self.cost_collision_value = float(params['cost_collision_value'])
+        self.cost_out_value = float(params['cost_out_value'])
+        self.cost_out_lane_width_multiplier = float(params['cost_out_lane_width_multiplier'])
+        self.cost_fast_value = float(params['cost_fast_value'])
+        self.cost_lat_value = float(params['cost_lat_value'])
+        self.cost_lat_accel_threshold = float(params['cost_lat_accel_threshold'])
+        self.cost_steer_value = float(params['cost_steer_value'])
+        self.cost_steer_squared_threshold = float(params['cost_steer_squared_threshold'])
+        self.destination_success_distance_m = float(params['destination_success_distance_m'])
+        self.solid_lane_marking_types = frozenset(params['solid_lane_marking_types'])
+        self.NPC_ROUTE_SPAWN_SPACING_M = float(params['npc_route_spawn_spacing_m'])
+        self.NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M = float(params['npc_roundabout_dense_spawn_spacing_m'])
+        self.NPC_ROUNDABOUT_MEDIUM_SPAWN_SPACING_M = float(params['npc_roundabout_medium_spawn_spacing_m'])
+        self.NPC_ROUNDABOUT_SPARSE_SPAWN_SPACING_M = float(params['npc_roundabout_sparse_spawn_spacing_m'])
+        self.NPC_ROUNDABOUT_DENSE_THRESHOLD = int(params['npc_roundabout_dense_threshold'])
+        self.NPC_ROUNDABOUT_MEDIUM_THRESHOLD = int(params['npc_roundabout_medium_threshold'])
+        self.NPC_ROUNDABOUT_SPARSE_THRESHOLD = int(params['npc_roundabout_sparse_threshold'])
+        self.NPC_ROUNDABOUT_INNER_RADIUS_M = float(params['npc_roundabout_inner_radius_m'])
+        self.NPC_ROUNDABOUT_OUTER_RADIUS_M = float(params['npc_roundabout_outer_radius_m'])
+        self.NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = float(params['npc_roundabout_supplemental_radius_m'])
+        self.NPC_ROUNDABOUT_ANGLE_BINS = int(params['npc_roundabout_angle_bins'])
+        self.NPC_MAP_ROUTE_RADIUS_M = float(params['npc_map_route_radius_m'])
+        self.pid_target_speed_mps = float(params['pid_target_speed_mps'])
         self.desired_speed = self.pid_target_speed_mps
-        self.cost_desired_speed_mps = float(params.get('cost_desired_speed_mps', 20.0))
-        self.target_speed_mps = max(
-            0.1,
-            float(params.get('target_speed_mps', self.pid_target_speed_mps)),
-        )
-        self.max_allowed_speed_mps = max(
-            self.target_speed_mps,
-            float(params.get('max_allowed_speed_mps', self.cost_desired_speed_mps)),
-        )
+        self.cost_desired_speed_mps = float(params['cost_desired_speed_mps'])
+        self.target_speed_mps = max(0.0, float(params['target_speed_mps']))
+        # 中文说明：0 表示下载目录不存在的额外速度上限控制被禁用。
+        self.max_allowed_speed_mps = max(0.0, float(params['max_allowed_speed_mps']))
         self.max_ego_spawn_times = params['max_ego_spawn_times']
         self.ego_bp_filter = params['ego_vehicle_filter']
         self.number_of_walkers = params['number_of_walkers']
@@ -105,53 +119,59 @@ class CarlaEnv(gym.Env):
         self.number_of_vehicles = self.base_number_of_vehicles
         self.minimum_spawned_npc_vehicles = min(
             self.base_number_of_vehicles,
-            max(0, int(params.get('minimum_spawned_npc_vehicles', 0))),
+            max(0, int(params['minimum_spawned_npc_vehicles'])),
         )
         self.distances_from_start = params['distances_from_start']
         self.enable_display = params['enable_display']
         self.start = params['start']
         self.destination = params['destination']
-        self.enable_spectator = bool(params.get('spectator', True))
-        self.tm_distance = params.get('tm_distance', 4.0)
-        self.tm_hybrid_physics = params.get('tm_hybrid_physics', True)
-        self.tm_hybrid_radius = params.get('tm_hybrid_radius', 70.0)
-        self.tm_speed_difference = params.get('tm_speed_difference', -10.0)
-        tm_target_speed_mps = params.get('tm_target_speed_mps', None)
+        self.enable_spectator = bool(params['spectator'])
+        self.tm_distance = params['tm_distance']
+        self.tm_respawn_dormant_vehicles = bool(params['tm_respawn_dormant_vehicles'])
+        self.tm_hybrid_physics = params['tm_hybrid_physics']
+        self.tm_hybrid_radius = params['tm_hybrid_radius']
+        self.tm_speed_difference = params['tm_speed_difference']
+        tm_target_speed_mps = params['tm_target_speed_mps']
         self.tm_target_speed_mps = (
             0.0 if tm_target_speed_mps is None else max(0.0, float(tm_target_speed_mps))
         )
-        self.tm_disable_auto_lane_change = params.get('tm_disable_auto_lane_change', True)
-        self.tm_random_seed = int(params.get('tm_random_seed', 0))
-        self.tm_randomize_seed_per_reset = bool(params.get('tm_randomize_seed_per_reset', False))
-        self.npc_spawn_mode = str(params.get('npc_spawn_mode', 'base1')).lower()
+        self.tm_disable_auto_lane_change = params['tm_disable_auto_lane_change']
+        self.tm_npc_ignore_lights_percentage = float(params['tm_npc_ignore_lights_percentage'])
+        self.tm_npc_ignore_signs_percentage = params['tm_npc_ignore_signs_percentage']
+        self.tm_random_seed = int(params['tm_random_seed'])
+        self.tm_randomize_seed_per_reset = bool(params['tm_randomize_seed_per_reset'])
+        self.npc_spawn_mode = str(params['npc_spawn_mode']).lower()
         self.npc_base1_spawn_radius_m = max(
             1.0,
-            float(params.get('npc_base1_spawn_radius_m', 100.0)),
+            float(params['npc_base1_spawn_radius_m']),
         )
-        self.control_smoothing_alpha = params.get('control_smoothing_alpha', 0.45)
-        self.max_accel_delta = params.get('max_accel_delta', 0.9)
-        self.max_steer_delta = params.get('max_steer_delta', 0.12)
-        self.brake_deadband = params.get('brake_deadband', 0.35)
-        self.max_brake = params.get('max_brake', 0.45)
-        self.max_throttle_delta = params.get('max_throttle_delta', 0.08)
-        self.max_brake_delta = params.get('max_brake_delta', 0.10)
-        self.max_steer_control_delta = params.get('max_steer_control_delta', 0.06)
-        self.formal_max_steer = min(1.0, max(0.0, float(params.get('formal_max_steer', 0.30))))
+        self.control_smoothing_alpha = params['control_smoothing_alpha']
+        self.max_accel_delta = params['max_accel_delta']
+        self.max_steer_delta = params['max_steer_delta']
+        self.brake_deadband = params['brake_deadband']
+        self.max_brake = params['max_brake']
+        self.max_throttle_delta = params['max_throttle_delta']
+        self.max_brake_delta = params['max_brake_delta']
+        self.max_steer_control_delta = params['max_steer_control_delta']
+        self.formal_max_steer = min(1.0, max(0.0, float(params['formal_max_steer'])))
         self.formal_max_steer_control_delta = min(
             1.0,
-            max(0.0, float(params.get('formal_max_steer_control_delta', 0.03))),
+            max(0.0, float(params['formal_max_steer_control_delta'])),
         )
-        self.min_ego_speed = params.get('min_ego_speed', 5.0)
-        self.anti_stall_speed = params.get('anti_stall_speed', 2.0)
-        self.min_moving_throttle = params.get('min_moving_throttle', 0.45)
-        self.anti_stall_throttle = params.get('anti_stall_throttle', 0.85)
-        self.formal_rl_disable_anti_stall = bool(params.get('formal_rl_disable_anti_stall', False))
-        self.formal_pid_forbidden = bool(params.get('formal_pid_forbidden', False))
-        self.anti_stall_pid_free = bool(params.get('anti_stall_pid_free', False))
-        self.adaptive_control_enabled = bool(params.get('adaptive_control_enabled', True))
+        self.min_ego_speed = params['min_ego_speed']
+        self.anti_stall_speed = params['anti_stall_speed']
+        self.min_moving_throttle = params['min_moving_throttle']
+        self.anti_stall_throttle = params['anti_stall_throttle']
+        self.formal_rl_disable_anti_stall = bool(params['formal_rl_disable_anti_stall'])
+        self.formal_speed_limit_control_enabled = bool(
+            params['formal_speed_limit_control_enabled']
+        )
+        self.formal_pid_forbidden = bool(params['formal_pid_forbidden'])
+        self.anti_stall_pid_free = bool(params['anti_stall_pid_free'])
+        self.adaptive_control_enabled = bool(params['adaptive_control_enabled'])
         self.adaptive_reference_npc_vehicles = max(
             1,
-            int(params.get('adaptive_reference_npc_vehicles', 95)),
+            int(params['adaptive_reference_npc_vehicles']),
         )
         self.requested_npc_vehicles = max(0, int(self.number_of_vehicles))
         self.spawned_npc_vehicles = 0
@@ -166,102 +186,206 @@ class CarlaEnv(gym.Env):
         self._last_traffic_pressure = 0.0
         self._last_adaptive_throttle_cap = float(self.min_moving_throttle)
         self._last_adaptive_safety_distance = 0.0
-        self.steer_safety_clamp = bool(params.get('steer_safety_clamp', False))
+        self.steer_safety_clamp = bool(params['steer_safety_clamp'])
         self.steer_safety_lateral_threshold = max(
             0.0,
-            float(params.get('steer_safety_lateral_threshold', 0.45)),
+            float(params['steer_safety_lateral_threshold']),
         )
         self.steer_safety_yaw_threshold = max(
             0.0,
-            float(params.get('steer_safety_yaw_threshold', 0.22)),
+            float(params['steer_safety_yaw_threshold']),
         )
-        self.reset_start_speed = params.get('reset_start_speed', 0.0)
-        self.sensor_wait_timeout = params.get('sensor_wait_timeout', 1.0)
+        self.reset_start_speed = params['reset_start_speed']
+        self.sensor_wait_timeout = params['sensor_wait_timeout']
         self.stuck_speed_threshold = max(
             0.0,
-            float(params.get('stuck_speed_threshold', 0.35)),
+            float(params['stuck_speed_threshold']),
         )
         self.stuck_progress_epsilon = max(
             0.0,
-            float(params.get('stuck_progress_epsilon', 0.03)),
+            float(params['stuck_progress_epsilon']),
         )
         self.stuck_terminal_grace_steps = max(
             0,
-            int(params.get('stuck_terminal_grace_steps', 40)),
+            int(params['stuck_terminal_grace_steps']),
         )
         self.emergency_blocked_stuck_grace_steps = max(
             0,
-            int(params.get('emergency_blocked_stuck_grace_steps', 12)),
+            int(params['emergency_blocked_stuck_grace_steps']),
         )
-        self.carla_no_rendering_mode = bool(params.get('carla_no_rendering_mode', False))
-        self.npc_spawn_exclusion_radius = max(0.0, float(params.get('npc_spawn_exclusion_radius', 25.0)))
-        self.route_guided_collection = bool(params.get('route_guided_collection', True))
-        self.route_guided_lookahead = max(0, int(params.get('route_guided_lookahead', 5)))
-        self.route_guided_target_distance = max(0.0, float(params.get('route_guided_target_distance', 8.0)))
-        self.route_guided_replan_interval = max(1, int(params.get('route_guided_replan_interval', 1)))
-        self.route_guided_replan_distance = max(0.0, float(params.get('route_guided_replan_distance', 0.25)))
-        self.route_guided_max_steer = min(1.0, max(0.0, float(params.get('route_guided_max_steer', 0.85))))
-        self.route_guided_min_start_throttle = min(1.0, max(0.0, float(params.get('route_guided_min_start_throttle', 0.55))))
-        self.route_guided_reset_warmup_ticks = max(0, int(params.get('route_guided_reset_warmup_ticks', 10)))
-        self.route_guided_strict_control = bool(params.get('route_guided_strict_control', True))
-        self.force_route_guided_pid_control = bool(params.get('force_route_guided_pid_control', False))
-        self.route_reference_start_to_destination = bool(params.get('route_reference_start_to_destination', True))
+        self.carla_no_rendering_mode = bool(params['carla_no_rendering_mode'])
+        self.npc_spawn_exclusion_radius = max(0.0, float(params['npc_spawn_exclusion_radius']))
+        self.route_guided_collection = bool(params['route_guided_collection'])
+        self.route_guided_lookahead = max(0, int(params['route_guided_lookahead']))
+        self.route_guided_target_distance = max(0.0, float(params['route_guided_target_distance']))
+        self.route_guided_replan_interval = max(1, int(params['route_guided_replan_interval']))
+        self.route_guided_replan_distance = max(0.0, float(params['route_guided_replan_distance']))
+        self.route_guided_max_steer = min(1.0, max(0.0, float(params['route_guided_max_steer'])))
+        self.route_guided_min_start_throttle = min(1.0, max(0.0, float(params['route_guided_min_start_throttle'])))
+        self.route_guided_reset_warmup_ticks = max(0, int(params['route_guided_reset_warmup_ticks']))
+        self.route_guided_strict_control = bool(params['route_guided_strict_control'])
+        self.force_route_guided_pid_control = bool(params['force_route_guided_pid_control'])
+        self.route_reference_start_to_destination = bool(params['route_reference_start_to_destination'])
         self.collection_mode = False
-        self.collection_pid_noise = bool(params.get('collection_pid_noise', True))
-        self.collection_steer_noise_std = max(0.0, float(params.get('collection_steer_noise_std', 0.03)))
-        self.collection_accel_noise_std = max(0.0, float(params.get('collection_accel_noise_std', 0.05)))
-        self.collection_noise_decay_steps = max(0, int(params.get('collection_noise_decay_steps', 5000)))
+        self.collection_pid_noise = bool(params['collection_pid_noise'])
+        self.collection_steer_noise_std = max(0.0, float(params['collection_steer_noise_std']))
+        self.collection_accel_noise_std = max(0.0, float(params['collection_accel_noise_std']))
+        self.collection_noise_decay_steps = max(0, int(params['collection_noise_decay_steps']))
+        self.collection_use_uniform_noise = bool(params['collection_use_uniform_noise'])
+        self.collection_accel_noise_uniform = max(0.0, float(params['collection_accel_noise_uniform']))
+        self.collection_steer_noise_uniform = max(0.0, float(params['collection_steer_noise_uniform']))
+        self.collection_route_guard_distance_m = max(0.0, float(params['collection_route_guard_distance_m']))
+        self.collection_route_guard_yaw_rad = max(0.0, float(params['collection_route_guard_yaw_rad']))
+        self.collection_route_mix_start = float(
+            np.clip(params['collection_route_mix_start'], 0.0, 1.0)
+        )
+        self.collection_route_mix_end = float(
+            np.clip(params['collection_route_mix_end'], 0.0, 1.0)
+        )
+        self.collection_route_mix_warmup_steps = max(
+            1,
+            int(params['collection_route_mix_warmup_steps']),
+        )
+        self.collection_explore_fraction = float(
+            np.clip(params.get('collection_explore_fraction', 0.35), 0.0, 1.0)
+        )
+        self.collection_mixed_fraction = float(
+            np.clip(params.get('collection_mixed_fraction', 0.45), 0.0, 1.0)
+        )
+        self.collection_strict_route_fraction = float(
+            np.clip(params.get('collection_strict_route_fraction', 0.20), 0.0, 1.0)
+        )
+        self.collection_explore_end_fraction = float(
+            np.clip(
+                params.get('collection_explore_end_fraction', self.collection_explore_fraction),
+                0.0,
+                1.0,
+            )
+        )
+        self.collection_action_noise_start = float(
+            np.clip(params['collection_action_noise_start'], 0.0, 1.0)
+        )
+        self.collection_action_noise_end = float(
+            np.clip(params['collection_action_noise_end'], 0.0, 1.0)
+        )
+        self.collection_random_burst_prob_start = float(
+            np.clip(params['collection_random_burst_prob_start'], 0.0, 1.0)
+        )
+        self.collection_random_burst_prob_end = float(
+            np.clip(params['collection_random_burst_prob_end'], 0.0, 1.0)
+        )
+        self.collection_strict_route_enabled = bool(
+            params['collection_strict_route_enabled']
+        )
+        self.collection_strict_route_start_fraction = float(
+            np.clip(params['collection_strict_route_start_fraction'], 0.0, 1.0)
+        )
+        self.collection_route_coverage_required = bool(
+            params.get('collection_route_coverage_required', True)
+        )
+        self.collection_route_coverage_max_extra_fraction = float(
+            np.clip(params.get('collection_route_coverage_max_extra_fraction', 0.10), 0.0, 1.0)
+        )
+        self.collection_route_coverage_min_extra_steps = max(
+            0,
+            int(params.get('collection_route_coverage_min_extra_steps', 1000)),
+        )
+        self.collection_recovery_route_deviation_m = max(
+            0.0,
+            float(params['collection_recovery_route_deviation_m']),
+        )
+        self.collection_recovery_yaw_rad = max(
+            0.0,
+            float(params['collection_recovery_yaw_rad']),
+        )
+        self.collection_recovery_min_speed_mps = max(
+            0.0,
+            float(params['collection_recovery_min_speed_mps']),
+        )
+        self.collection_recovery_progress_epsilon_m = max(
+            0.0,
+            float(params['collection_recovery_progress_epsilon_m']),
+        )
+        self.collection_recovery_grace_steps = max(
+            0,
+            int(params['collection_recovery_grace_steps']),
+        )
+        self.collection_stalled_terminal_grace_steps = max(
+            0,
+            int(params['collection_stalled_terminal_grace_steps']),
+        )
+        self.collection_suppress_random_brake_when_slow = bool(
+            params['collection_suppress_random_brake_when_slow']
+        )
+        self.collection_min_throttle_when_slow = float(
+            np.clip(params['collection_min_throttle_when_slow'], 0.0, 1.0)
+        )
+        self.collection_min_normalized_accel = float(
+            np.clip(params.get('collection_min_normalized_accel', -0.05), -1.0, 1.0)
+        )
+        self.collection_random_steer_limit = float(
+            np.clip(params.get('collection_random_steer_limit', 0.45), 0.0, 1.0)
+        )
+        self.collection_action_brake_cap = float(
+            np.clip(params.get('collection_action_brake_cap', 0.06), 0.0, 1.0)
+        )
+        self.collection_pid_noise_brake_cap = float(
+            np.clip(params.get('collection_pid_noise_brake_cap', 0.06), 0.0, 1.0)
+        )
+        self.collection_progress_step = 0
+        self.collection_progress_total = self.collection_route_mix_warmup_steps
+        self.collection_progress_fraction = 0.0
         self.collection_noise_step = 0
         self.rng = np.random.default_rng(int(np.random.get_state()[1][0]))
-        self.draw_global_route_blue_line = bool(params.get('draw_global_route_blue_line', True))
-        self.global_route_blue_line_life_time = max(0.05, float(params.get('global_route_blue_line_life_time', 1.0)))
-        self.global_route_blue_line_thickness = max(0.01, float(params.get('global_route_blue_line_thickness', 0.15)))
-        self.terminate_on_offroad = bool(params.get('terminate_on_offroad', True))
+        self.draw_global_route_blue_line = bool(params['draw_global_route_blue_line'])
+        self.global_route_blue_line_life_time = max(0.05, float(params['global_route_blue_line_life_time']))
+        self.global_route_blue_line_thickness = max(0.01, float(params['global_route_blue_line_thickness']))
+        self.terminate_on_offroad = bool(params['terminate_on_offroad'])
         self.formal_terminate_on_solid_or_offroad = bool(
-            params.get('formal_terminate_on_solid_or_offroad', False)
+            params['formal_terminate_on_solid_or_offroad']
         )
         self.solid_or_offroad_terminal_grace_steps = max(
             0,
-            int(params.get('solid_or_offroad_terminal_grace_steps', 0)),
+            int(params['solid_or_offroad_terminal_grace_steps']),
         )
-        self.terminate_on_route_deviation = bool(params.get('terminate_on_route_deviation', True))
+        self.terminate_on_route_deviation = bool(params['terminate_on_route_deviation'])
         self.route_deviation_terminal_distance = max(
             0.0,
-            float(params.get('route_deviation_terminal_distance', 4.8)),
+            float(params['route_deviation_terminal_distance']),
         )
-        self.formal_curriculum_enabled = bool(params.get('formal_curriculum_enabled', True))
+        self.formal_curriculum_enabled = bool(params['formal_curriculum_enabled'])
         self.formal_curriculum_warmup_steps = max(
             1,
-            int(params.get('formal_curriculum_warmup_steps', 30000)),
+            int(params['formal_curriculum_warmup_steps']),
         )
         self.formal_curriculum_initial_grace_multiplier = max(
             1.0,
-            float(params.get('formal_curriculum_initial_grace_multiplier', 3.0)),
+            float(params['formal_curriculum_initial_grace_multiplier']),
         )
         self.formal_npc_curriculum_enabled = bool(
-            params.get('formal_npc_curriculum_enabled', True)
+            params['formal_npc_curriculum_enabled']
         )
         self.formal_npc_curriculum_warmup_steps = max(
             1,
-            int(params.get('formal_npc_curriculum_warmup_steps', self.formal_curriculum_warmup_steps)),
+            int(params['formal_npc_curriculum_warmup_steps']),
         )
         self.formal_npc_warmup_vehicles = min(
             self.base_number_of_vehicles,
-            max(0, int(params.get('formal_npc_warmup_vehicles', min(2, self.base_number_of_vehicles)))),
+            max(0, int(params['formal_npc_warmup_vehicles'])),
         )
         self.formal_curriculum_initial_throttle_cap = float(
-            np.clip(params.get('formal_curriculum_initial_throttle_cap', 0.55), 0.05, 1.0)
+            np.clip(params['formal_curriculum_initial_throttle_cap'], 0.05, 1.0)
         )
         self.formal_steer_saturation_throttle_cap = float(
-            np.clip(params.get('formal_steer_saturation_throttle_cap', 0.35), 0.05, 1.0)
+            np.clip(params['formal_steer_saturation_throttle_cap'], 0.05, 1.0)
         )
         self.offroad_terminal_grace_steps = max(
             0,
-            int(params.get('offroad_terminal_grace_steps', 6)),
+            int(params['offroad_terminal_grace_steps']),
         )
         self.route_deviation_grace_steps = max(
             0,
-            int(params.get('route_deviation_grace_steps', 8)),
+            int(params['route_deviation_grace_steps']),
         )
         self.formal_curriculum_total_steps = 0
         self.offroad_consecutive_steps = 0
@@ -286,11 +410,13 @@ class CarlaEnv(gym.Env):
         self.destroy_timeout_count = 0
         self.carla_timeout_count = 0
         self.episode_token = 0
+        self._runtime_logger = current_run_logger()
         self.isStuck = False
         self.isIdleStuck = False
         self.isSolidOrOffroad = False
         self.terminal_reason = ""
         self._motion_counters_refreshed_step = -1
+        self._last_collection_curriculum_diagnostics = {}
 
         # action and observation space
         self.action_space = spaces.Box(
@@ -326,7 +452,7 @@ class CarlaEnv(gym.Env):
         self._route_segments = []
         self.local_route_planer = None
         self.global_route_planer = GlobalRoutePlanner(
-            self.map, sampling_resolution=1.0)
+            self.map, sampling_resolution=self.global_route_sampling_resolution)
         self._route_cache_key = None
         self._route_cache = None
         self.reference_route = None
@@ -353,9 +479,12 @@ class CarlaEnv(gym.Env):
         # Set fixed simulation step for synchronous mode
         self.settings = self.world.get_settings()
         self.settings.fixed_delta_seconds = self.dt
-        self.settings.substepping = True
-        self.settings.max_substep_delta_time = 0.01
-        self.settings.max_substeps = max(10, int(np.ceil(self.dt / 0.01)))
+        self.settings.substepping = self.enable_physics_substepping
+        self.settings.max_substep_delta_time = self.max_substep_delta_time
+        self.settings.max_substeps = max(
+            1,
+            int(np.ceil(self.dt / max(self.max_substep_delta_time, 1e-6))),
+        )
 
         # Record the time of total steps and resetting steps
         self.time_step = 0
@@ -375,11 +504,19 @@ class CarlaEnv(gym.Env):
         self.throttle_after_envelope = 0.0
         self.steer_safety_clamped = False
         self.steer_safety_speed_limited = False
+        self.collection_low_speed_brake_suppressed = False
         self.low_speed_steps = 0
         self.stuck_consecutive_steps = 0
         self.progress_stall_consecutive_steps = 0
         self.zero_throttle_consecutive_steps = 0
         self.empty_control_consecutive_steps = 0
+        self.collection_recovery_consecutive_steps = 0
+        self.collection_recovery_active = False
+        self.collection_recovery_reason = ""
+        self.collection_strict_route_active = False
+        self.collection_stalled_consecutive_steps = 0
+        self.collection_low_speed_no_progress_active = False
+        self.collection_low_speed_brake_suppressed = False
         self.episode_control_steps = 0
         self.zero_throttle_steps = 0
         self.empty_control_steps = 0
@@ -409,7 +546,9 @@ class CarlaEnv(gym.Env):
         self._init_display()
 
         # Traffic Manager
-        self.traffic_manager = self.client.get_trafficmanager(port=8000)
+        self.traffic_manager = self.client.get_trafficmanager(
+            port=self.traffic_manager_port
+        )
 
         # Spectator
         self.spectator = self.world.get_spectator()
@@ -420,6 +559,36 @@ class CarlaEnv(gym.Env):
             self._route_guided_control_pending = None
             self._last_route_guided_diagnostics = {}
             self.controller = None
+            self.collection_recovery_consecutive_steps = 0
+            self.collection_recovery_active = False
+            self.collection_recovery_reason = ""
+            self.collection_strict_route_active = False
+            self.collection_stalled_consecutive_steps = 0
+            self.collection_low_speed_no_progress_active = False
+            self.collection_low_speed_brake_suppressed = False
+
+    def set_collection_progress(self, step, total_steps=None):
+        try:
+            step = max(0, int(step))
+        except (TypeError, ValueError):
+            step = 0
+        if total_steps is None:
+            total_steps = self.collection_route_mix_warmup_steps
+        try:
+            total_steps = max(1, int(total_steps))
+        except (TypeError, ValueError):
+            total_steps = self.collection_route_mix_warmup_steps
+        self.collection_progress_step = step
+        self.collection_progress_total = total_steps
+        self.collection_progress_fraction = float(
+            np.clip(float(step) / float(total_steps), 0.0, 1.0)
+        )
+
+    def set_collection_curriculum_diagnostics(self, diagnostics):
+        if not diagnostics:
+            self._last_collection_curriculum_diagnostics = {}
+            return
+        self._last_collection_curriculum_diagnostics = dict(diagnostics)
 
     def set_formal_curriculum_step(self, total_steps):
         if self.collection_mode:
@@ -473,13 +642,220 @@ class CarlaEnv(gym.Env):
             'pixels_ahead_vehicle': pixels_ahead_vehicle,
             'max_past_step':self.max_past_step}
 
+    @staticmethod
+    def _sensor_transform(values):
+        x, y, z, pitch, yaw, roll = [float(value) for value in values]
+        return carla.Transform(
+            carla.Location(x=x, y=y, z=z),
+            carla.Rotation(pitch=pitch, yaw=yaw, roll=roll),
+        )
+
+    @staticmethod
+    def _safe_float(value, default=0.0):
+        try:
+            value = float(value)
+        except Exception:
+            return default
+        if not math.isfinite(value):
+            return default
+        return value
+
+    @classmethod
+    def _vector_dict(cls, value):
+        if value is None:
+            return None
+        return {
+            "x": cls._safe_float(getattr(value, "x", 0.0)),
+            "y": cls._safe_float(getattr(value, "y", 0.0)),
+            "z": cls._safe_float(getattr(value, "z", 0.0)),
+        }
+
+    @classmethod
+    def _rotation_dict(cls, value):
+        if value is None:
+            return None
+        return {
+            "pitch": cls._safe_float(getattr(value, "pitch", 0.0)),
+            "yaw": cls._safe_float(getattr(value, "yaw", 0.0)),
+            "roll": cls._safe_float(getattr(value, "roll", 0.0)),
+        }
+
+    @classmethod
+    def _transform_dict(cls, value):
+        if value is None:
+            return None
+        return {
+            "location": cls._vector_dict(getattr(value, "location", None)),
+            "rotation": cls._rotation_dict(getattr(value, "rotation", None)),
+        }
+
+    @classmethod
+    def _control_dict(cls, value):
+        if value is None:
+            return None
+        fields = (
+            "throttle",
+            "steer",
+            "brake",
+            "hand_brake",
+            "reverse",
+            "manual_gear_shift",
+            "gear",
+        )
+        return {field: getattr(value, field, None) for field in fields}
+
+    @classmethod
+    def _bounding_box_dict(cls, value):
+        if value is None:
+            return None
+        return {
+            "location": cls._vector_dict(getattr(value, "location", None)),
+            "extent": cls._vector_dict(getattr(value, "extent", None)),
+            "rotation": cls._rotation_dict(getattr(value, "rotation", None)),
+        }
+
+    @classmethod
+    def _vehicle_actor_snapshot(cls, actor, role="npc"):
+        transform = actor.get_transform()
+        velocity = actor.get_velocity()
+        acceleration = actor.get_acceleration()
+        angular_velocity = actor.get_angular_velocity()
+        try:
+            control = actor.get_control()
+        except Exception:
+            control = None
+        return {
+            "id": int(getattr(actor, "id", -1)),
+            "role": role,
+            "type_id": str(getattr(actor, "type_id", "")),
+            "is_alive": bool(getattr(actor, "is_alive", True)),
+            "transform": cls._transform_dict(transform),
+            "velocity": cls._vector_dict(velocity),
+            "acceleration": cls._vector_dict(acceleration),
+            "angular_velocity": cls._vector_dict(angular_velocity),
+            "speed_mps": math.sqrt(
+                cls._safe_float(getattr(velocity, "x", 0.0)) ** 2
+                + cls._safe_float(getattr(velocity, "y", 0.0)) ** 2
+                + cls._safe_float(getattr(velocity, "z", 0.0)) ** 2
+            ),
+            "control": cls._control_dict(control),
+            "bounding_box": cls._bounding_box_dict(getattr(actor, "bounding_box", None)),
+        }
+
+    def _vehicle_snapshots(self):
+        ego_id = getattr(self.ego, "id", None)
+        actors = []
+        try:
+            actors = list(self.world.get_actors().filter("vehicle.*"))
+        except Exception:
+            actors = list(getattr(self, "vehicle_list", []) or [])
+        snapshots = []
+        for actor in actors:
+            if actor is None:
+                continue
+            try:
+                role = "ego" if getattr(actor, "id", None) == ego_id else "npc"
+                snapshots.append(self._vehicle_actor_snapshot(actor, role=role))
+            except Exception as exc:
+                snapshots.append(
+                    {
+                        "id": self._actor_id(actor),
+                        "role": "ego" if getattr(actor, "id", None) == ego_id else "npc",
+                        "snapshot_error": str(exc),
+                    }
+                )
+        return snapshots
+
+    def _weather_snapshot(self):
+        try:
+            weather = self.world.get_weather()
+        except Exception:
+            return {}
+        fields = (
+            "cloudiness",
+            "precipitation",
+            "precipitation_deposits",
+            "wind_intensity",
+            "sun_azimuth_angle",
+            "sun_altitude_angle",
+            "fog_density",
+            "fog_distance",
+            "wetness",
+        )
+        return {field: self._safe_float(getattr(weather, field, 0.0)) for field in fields}
+
+    def _make_carla_tick_record(self, frame, substep, context, route_guided_used=False):
+        return {
+            "context": str(context),
+            "frame": int(frame),
+            "episode_index": int(getattr(self, "reset_step", 0)),
+            "episode_token": int(getattr(self, "episode_token", 0)),
+            "episode_step": int(getattr(self, "time_step", 0)),
+            "physics_substep": int(substep),
+            "physics_ticks_per_step": int(self.physics_ticks_per_step),
+            "collection_mode": bool(getattr(self, "collection_mode", False)),
+            "route_guided_used": bool(route_guided_used),
+            "town": str(getattr(self, "town", "")),
+            "dt": float(getattr(self, "dt", 0.0)),
+            "rl_dt": float(getattr(self, "rl_dt", 0.0)),
+            "requested_npc_vehicles": int(getattr(self, "requested_npc_vehicles", 0)),
+            "spawned_npc_vehicles": int(getattr(self, "spawned_npc_vehicles", 0)),
+            "vehicles": self._vehicle_snapshots(),
+            "weather": self._weather_snapshot(),
+        }
+
+    def _write_carla_tick_record(self, record, reward=None, done=None, truncated=False, info=None, error=None):
+        logger = current_run_logger() or self._runtime_logger
+        if logger is None:
+            return
+        payload = dict(record)
+        payload["reward"] = None if reward is None else float(reward)
+        payload["done"] = None if done is None else bool(done)
+        payload["truncated"] = bool(truncated)
+        if info:
+            payload["summary"] = {
+                "cost": info.get("cost"),
+                "terminal_reason": info.get("terminal_reason"),
+                "is_success": info.get("is_success"),
+                "is_collision": info.get("is_collision"),
+                "is_timeout": info.get("is_timeout"),
+                "is_offroad": info.get("is_offroad"),
+                "route_progress": info.get("route_progress"),
+                "route_deviation_distance": info.get("route_deviation_distance"),
+                "distance_to_destination": info.get("distance_to_destination"),
+                "speed_mps": info.get("speed_mps"),
+            }
+        if error is not None:
+            payload["error"] = str(error)
+        try:
+            logger.write_carla_tick(payload)
+        except Exception as exc:
+            print(f"Runtime CARLA tick logging failed: {exc}", file=sys.stderr)
+
+    def _runtime_event(self, event, payload=None):
+        logger = current_run_logger() or self._runtime_logger
+        if logger is None:
+            return
+        try:
+            logger.write_event(event, payload or {})
+        except Exception as exc:
+            print(f"Runtime event logging failed: {exc}", file=sys.stderr)
+
     def reset(self, seed=None, options=None):  # NOSONAR
         # We need the following line to seed self.np_random
         super().reset(seed=seed)
 
-        max_reset_retries = 3
+        max_reset_retries = self.reset_max_retries
         last_reset_error = None
         for reset_attempt in range(max_reset_retries):  # NOSONAR
+                self._runtime_event(
+                    "carla_reset_start",
+                    {
+                        "reset_attempt": reset_attempt + 1,
+                        "max_reset_retries": max_reset_retries,
+                        "next_episode_token": int(self.episode_token + 1),
+                    },
+                )
                 self.episode_token += 1
                 self._deactivate_sensor_managers()
                 # Delete NPC
@@ -528,6 +904,13 @@ class CarlaEnv(gym.Env):
                 self.progress_stall_consecutive_steps = 0
                 self.zero_throttle_consecutive_steps = 0
                 self.empty_control_consecutive_steps = 0
+                self.collection_recovery_consecutive_steps = 0
+                self.collection_recovery_active = False
+                self.collection_recovery_reason = ""
+                self.collection_strict_route_active = False
+                self.collection_stalled_consecutive_steps = 0
+                self.collection_low_speed_no_progress_active = False
+                self.collection_low_speed_brake_suppressed = False
                 self.episode_control_steps = 0
                 self.zero_throttle_steps = 0
                 self.empty_control_steps = 0
@@ -563,6 +946,7 @@ class CarlaEnv(gym.Env):
                 self._motion_counters_refreshed_step = -1
                 self._route_guided_control_pending = None
                 self._last_route_guided_diagnostics = {}
+                self._last_collection_curriculum_diagnostics = {}
                 self._last_route_guided_target_index = 0
                 self._last_route_guided_target_path_distance = 0.0
                 self._last_route_progress = 0.0
@@ -601,13 +985,21 @@ class CarlaEnv(gym.Env):
                     else:
                         print("Spawn vehicle Again!")
                         ego_spawn_times += 1
-                        time.sleep(0.1)
+                        time.sleep(self.ego_spawn_retry_sleep)
                 if not ego_spawned:
                     last_reset_error = RuntimeError(
                         f"Failed to spawn ego after {self.max_ego_spawn_times} tries "
                         f"(reset attempt {reset_attempt + 1}/{max_reset_retries})."
                     )
                     self.reset_fail_count += 1
+                    self._runtime_event(
+                        "carla_reset_retry",
+                        {
+                            "reason": str(last_reset_error),
+                            "reset_attempt": reset_attempt + 1,
+                            "reset_fail_count": int(self.reset_fail_count),
+                        },
+                    )
                     continue
 
                 # Spawn surrounding vehicles. The configured number is the target
@@ -652,6 +1044,14 @@ class CarlaEnv(gym.Env):
                         f"minimum={minimum_spawned}"
                     )
                     self.reset_fail_count += 1
+                    self._runtime_event(
+                        "carla_reset_retry",
+                        {
+                            "reason": str(last_reset_error),
+                            "reset_attempt": reset_attempt + 1,
+                            "reset_fail_count": int(self.reset_fail_count),
+                        },
+                    )
                     continue
 
                 # Spawn pedestrians
@@ -701,8 +1101,7 @@ class CarlaEnv(gym.Env):
                 # Add RGB sensor
                 self.camera_left = CameraManager(
                     Cameras['rgb'], 
-                    self.ego, carla.Transform(
-                        carla.Location(x=0, z=2.1), carla.Rotation(yaw=-90)), 
+                    self.ego, self._sensor_transform(self.camera_left_transform),
                     self.display_manager,[0, 0],
                     episode_token=self.episode_token,
                     episode_token_getter=self._current_episode_token)
@@ -710,8 +1109,7 @@ class CarlaEnv(gym.Env):
 
                 self.camera_mid = CameraManager(
                     Cameras['rgb'],
-                    self.ego, carla.Transform(
-                        carla.Location(x=0, z=2.1), carla.Rotation(yaw=-00)), 
+                    self.ego, self._sensor_transform(self.camera_mid_transform),
                     self.display_manager,[0, 1],
                     episode_token=self.episode_token,
                     episode_token_getter=self._current_episode_token)
@@ -719,8 +1117,7 @@ class CarlaEnv(gym.Env):
 
                 self.camera_right = CameraManager(
                     Cameras['rgb'], 
-                    self.ego, carla.Transform(
-                        carla.Location(x=0, z=2.1), carla.Rotation(yaw=+90)), 
+                    self.ego, self._sensor_transform(self.camera_right_transform),
                     self.display_manager,[0, 2],
                     episode_token=self.episode_token,
                     episode_token_getter=self._current_episode_token)
@@ -729,8 +1126,7 @@ class CarlaEnv(gym.Env):
                 # Add Lidar
                 self.lidar = CameraManager(
                     Cameras['lidar'],
-                    self.ego, carla.Transform(
-                        carla.Location(x=0, z=2.1)),
+                    self.ego, self._sensor_transform(self.lidar_transform),
                     self.display_manager, [1, 1],
                     episode_token=self.episode_token,
                     episode_token_getter=self._current_episode_token)
@@ -764,8 +1160,8 @@ class CarlaEnv(gym.Env):
                 if self._route_guided_pid_enabled():
                     self.controller = VehiclePIDController(
                         vehicle = self.ego,
-                        args_lateral=args_lat_city_dict,
-                        args_longitudinal=args_long_city_dict,
+                        args_lateral=self.pid_lateral_city_args,
+                        args_longitudinal=self.pid_longitudinal_city_args,
                         max_throttle=max(0.75, self.route_guided_min_start_throttle),
                         max_brake=self.max_brake,
                         max_steering=self.route_guided_max_steer)
@@ -807,6 +1203,14 @@ class CarlaEnv(gym.Env):
                     frame = self.world.tick()
                     self._set_spectator()
                     self._wait_for_sensor_frame(frame)
+                    self._write_carla_tick_record(
+                        self._make_carla_tick_record(
+                            frame,
+                            substep=0,
+                            context="reset_warmup",
+                            route_guided_used=self._route_guided_pid_enabled(),
+                        )
+                    )
                 if self.local_route_planer is not None:
                     self.local_waypoints, _, self.front_vehicle, _ = (
                         self.local_route_planer.run_step()
@@ -827,6 +1231,16 @@ class CarlaEnv(gym.Env):
                 obs = self._get_obs()
                 self.info.update(self._get_cost())
                 self.info.update(self._get_step_info(False))
+                self._runtime_event(
+                    "carla_reset_complete",
+                    {
+                        "episode_index": int(self.reset_step),
+                        "episode_token": int(self.episode_token),
+                        "spawned_npc_vehicles": int(self.spawned_npc_vehicles),
+                        "requested_npc_vehicles": int(self.requested_npc_vehicles),
+                        "info": self.info,
+                    },
+                )
                 
                 self._set_spectator()
                 
@@ -836,6 +1250,14 @@ class CarlaEnv(gym.Env):
             last_reset_error = RuntimeError(
                 f"CARLA reset failed after {max_reset_retries} attempts."
             )
+        self._runtime_event(
+            "carla_reset_failed",
+            {
+                "max_reset_retries": max_reset_retries,
+                "reset_fail_count": int(self.reset_fail_count),
+                "error": str(last_reset_error),
+            },
+        )
         raise last_reset_error
                 
     def _make_carla_client(self,host,port):
@@ -846,14 +1268,17 @@ class CarlaEnv(gym.Env):
             try:
                 print("Connecting to Carla server...")
                 self.client = carla.Client(host, port)
-                self.client.set_timeout(10.0)
+                self.client.set_timeout(self.carla_client_timeout)
                 # Set map
                 self.world = self.client.load_world(self.town)
                 self.map = self.world.get_map()
                 break
             except Exception:
-                print("Fail to connect to carla-server...sleeping for 0.5")
-                time.sleep(0.5)
+                print(
+                    "Fail to connect to carla-server...sleeping for "
+                    f"{self.carla_connect_retry_sleep:.1f}"
+                )
+                time.sleep(self.carla_connect_retry_sleep)
         print("=====Connecting sucess !!=====")
     
     def _set_traffic_manager(self):
@@ -862,7 +1287,9 @@ class CarlaEnv(gym.Env):
         """
         self.traffic_manager.set_synchronous_mode(True)
         self.traffic_manager.set_global_distance_to_leading_vehicle(float(self.tm_distance))
-        self.traffic_manager.set_respawn_dormant_vehicles(True)
+        self.traffic_manager.set_respawn_dormant_vehicles(
+            self.tm_respawn_dormant_vehicles
+        )
         tm_random_seed = self.tm_random_seed
         if self.tm_randomize_seed_per_reset:
             tm_random_seed = random.randrange(0, 2 ** 31)
@@ -882,8 +1309,10 @@ class CarlaEnv(gym.Env):
         if self.tm_target_speed_mps > 0.0:
             target_speed_mps = float(self.tm_target_speed_mps)
             if hasattr(self.traffic_manager, 'set_desired_speed'):
+                # 中文说明：CARLA Traffic Manager API 只接受 km/h，这里是唯一边界转换。
                 self.traffic_manager.set_desired_speed(vehicle, target_speed_mps * 3.6)
                 return
+            # 中文说明：CARLA speed_limit API 返回 km/h，这里转回项目统一的 m/s。
             speed_limit_mps = max(0.1, float(vehicle.get_speed_limit()) / 3.6)
             speed_difference = 100.0 * (1.0 - target_speed_mps / speed_limit_mps)
             self.traffic_manager.vehicle_percentage_speed_difference(vehicle, speed_difference)
@@ -932,18 +1361,21 @@ class CarlaEnv(gym.Env):
         settings.no_rendering_mode = no_rendering_mode
         if synchronous:
             fixed = settings.fixed_delta_seconds
-            max_substeps = max(10, int(np.ceil(self.dt / 0.01)))
+            max_substeps = max(
+                1,
+                int(np.ceil(self.dt / max(self.max_substep_delta_time, 1e-6))),
+            )
             if fixed is None or abs(float(fixed) - float(self.dt)) > 1e-9:
                 needs_apply = True
-            if not settings.substepping:
+            if bool(settings.substepping) != bool(self.enable_physics_substepping):
                 needs_apply = True
-            if abs(float(settings.max_substep_delta_time) - 0.01) > 1e-9:
+            if abs(float(settings.max_substep_delta_time) - self.max_substep_delta_time) > 1e-9:
                 needs_apply = True
             if int(settings.max_substeps) != max_substeps:
                 needs_apply = True
             settings.fixed_delta_seconds = self.dt
-            settings.substepping = True
-            settings.max_substep_delta_time = 0.01
+            settings.substepping = self.enable_physics_substepping
+            settings.max_substep_delta_time = self.max_substep_delta_time
             settings.max_substeps = max_substeps
         elif settings.fixed_delta_seconds is not None:
             settings.fixed_delta_seconds = None
@@ -1031,12 +1463,12 @@ class CarlaEnv(gym.Env):
 
     def _roundabout_spawn_spacing(self):
         requested_npc_vehicles = max(1, int(self.number_of_vehicles))
-        if requested_npc_vehicles >= 90:
+        if requested_npc_vehicles >= self.NPC_ROUNDABOUT_DENSE_THRESHOLD:
             return self.NPC_ROUNDABOUT_DENSE_SPAWN_SPACING_M
-        if requested_npc_vehicles >= 60:
-            return 3.0
-        if requested_npc_vehicles >= 40:
-            return 4.0
+        if requested_npc_vehicles >= self.NPC_ROUNDABOUT_MEDIUM_THRESHOLD:
+            return self.NPC_ROUNDABOUT_MEDIUM_SPAWN_SPACING_M
+        if requested_npc_vehicles >= self.NPC_ROUNDABOUT_SPARSE_THRESHOLD:
+            return self.NPC_ROUNDABOUT_SPARSE_SPAWN_SPACING_M
         return self.NPC_ROUTE_SPAWN_SPACING_M
 
     def _effective_npc_vehicle_count(self):
@@ -1359,7 +1791,10 @@ class CarlaEnv(gym.Env):
         if getattr(self, 'global_birdeye_render', None) is not None:
             self.global_birdeye_render.waypoints = self.global_waypoints
 
-        self.local_route_planer = LocalRoutePlanner(self.ego, buffer_size=40)
+        self.local_route_planer = LocalRoutePlanner(
+            self.ego,
+            buffer_size=self.local_route_buffer_size,
+        )
         self.local_route_planer.set_global_plan(route)
         self.local_waypoints, _, self.front_vehicle, _ = self.local_route_planer.run_step()
 
@@ -1502,9 +1937,8 @@ class CarlaEnv(gym.Env):
         text = str(marking_type)
         return text.rsplit(".", 1)[-1]
 
-    @classmethod
-    def _is_solid_like_lane_marking(cls, marking):
-        return cls._lane_marking_type_name(marking) in cls.SOLID_LANE_MARKING_TYPES
+    def _is_solid_like_lane_marking(self, marking):
+        return self._lane_marking_type_name(marking) in self.solid_lane_marking_types
 
     def _get_driving_waypoint(self, location, project_to_road):
         if self.map is None or location is None:
@@ -1714,8 +2148,7 @@ class CarlaEnv(gym.Env):
         route_deviation_active = bool(self._route_deviation_exceeded())
         offroad_active = bool(self._is_off_drivable_road())
         boundary_active = bool(
-            (not self.collection_mode)
-            and self.formal_terminate_on_solid_or_offroad
+            self.formal_terminate_on_solid_or_offroad
             and self._solid_or_offroad_boundary_exceeded()
         )
         self._last_route_deviation_active = route_deviation_active
@@ -2216,6 +2649,100 @@ class CarlaEnv(gym.Env):
         self.steer_safety_clamped = True
         return corrective_steer
 
+    def _collection_strict_route_should_control(self):
+        return bool(
+            self.collection_mode
+            and self._route_guided_pid_enabled()
+            and self.collection_strict_route_enabled
+            and self.collection_progress_fraction
+            >= self.collection_strict_route_start_fraction
+        )
+
+    def _collection_phase(self):
+        if not self.collection_mode:
+            return "formal"
+        if self.collection_strict_route_active:
+            return "strict_route"
+        if self.collection_recovery_active:
+            return "recovery"
+        progress = float(self.collection_progress_fraction)
+        if progress >= self.collection_strict_route_start_fraction:
+            return "route_dominant"
+        if progress >= self.collection_explore_end_fraction:
+            return "mixed"
+        return "explore"
+
+    def _refresh_collection_route_recovery(self):
+        self.collection_strict_route_active = self._collection_strict_route_should_control()
+        self.collection_recovery_active = False
+        self.collection_recovery_reason = ""
+        if not self.collection_mode or not self._route_guided_pid_enabled() or self.ego is None:
+            self.collection_recovery_consecutive_steps = 0
+            self.collection_stalled_consecutive_steps = 0
+            self.collection_low_speed_no_progress_active = False
+            return False
+
+        progress_delta = 0.0
+        deviation = float(self._last_route_deviation)
+        try:
+            progress, deviation = self._route_progress_and_deviation(
+                self.ego.get_location(),
+                reference_progress=self._last_route_progress,
+            )
+            progress_delta = max(0.0, progress - self._last_route_progress)
+            self._last_route_progress = max(self._last_route_progress, progress)
+            self._last_route_progress_delta = progress_delta
+            self._last_route_deviation = float(deviation)
+        except Exception:
+            pass
+
+        try:
+            yaw_error = abs(float(self._get_state()[1]))
+        except Exception:
+            yaw_error = 0.0
+        try:
+            speed_mps = float(get_speed(self.ego))
+        except Exception:
+            speed_mps = 0.0
+
+        front_blocked = bool(getattr(self, 'front_vehicle', False))
+        deviation_trigger = (
+            self.collection_recovery_route_deviation_m > 0.0
+            and deviation > self.collection_recovery_route_deviation_m
+        )
+        yaw_trigger = (
+            self.collection_recovery_yaw_rad > 0.0
+            and yaw_error > self.collection_recovery_yaw_rad
+        )
+        stall_candidate = (
+            self.collection_recovery_min_speed_mps > 0.0
+            and speed_mps <= self.collection_recovery_min_speed_mps
+            and progress_delta <= self.collection_recovery_progress_epsilon_m
+            and not front_blocked
+        )
+        self.collection_low_speed_no_progress_active = bool(stall_candidate)
+        if stall_candidate:
+            self.collection_recovery_consecutive_steps += 1
+            self.collection_stalled_consecutive_steps += 1
+        else:
+            self.collection_recovery_consecutive_steps = 0
+            self.collection_stalled_consecutive_steps = 0
+        stall_trigger = (
+            stall_candidate
+            and self.collection_recovery_consecutive_steps
+            > self.collection_recovery_grace_steps
+        )
+
+        if deviation_trigger:
+            self.collection_recovery_reason = "route_deviation"
+        elif yaw_trigger:
+            self.collection_recovery_reason = "yaw_error"
+        elif stall_trigger:
+            self.collection_recovery_reason = "low_speed_no_progress"
+
+        self.collection_recovery_active = bool(self.collection_recovery_reason)
+        return self.collection_recovery_active
+
     def _action_to_control(self, action):  # NOSONAR
         action = np.clip(np.asarray(action, dtype=np.float32), self.action_space.low, self.action_space.high)
         accel, steer = action
@@ -2266,6 +2793,11 @@ class CarlaEnv(gym.Env):
             target_control[1] = 0.0
         if target_control[0] > 0 and self.applied_control[1] > 0.02:
             target_control[0] = 0.0
+        if self.collection_mode:
+            target_control[1] = min(
+                target_control[1],
+                float(getattr(self, "collection_action_brake_cap", self.max_brake)),
+            )
 
         if formal_mode and self.adaptive_control_enabled and adaptive_context is not None:
             route_error_active = bool(adaptive_context["route_error_active"]) or self.steer_safety_clamped
@@ -2330,6 +2862,21 @@ class CarlaEnv(gym.Env):
             else:
                 target_control[1] = 0.0
             self.steer_safety_speed_limited = True
+        elif (
+            self.collection_mode
+            and self.collection_suppress_random_brake_when_slow
+            and speed < max(self.collection_recovery_min_speed_mps, self.anti_stall_speed)
+        ):
+            throttle_floor = self._steer_aware_throttle_floor(
+                max(self.collection_min_throttle_when_slow, self.min_moving_throttle),
+                target_control[2],
+            )
+            target_control[0] = max(target_control[0], throttle_floor)
+            target_control[1] = 0.0
+            force_drive = True
+            self.min_moving_forced = True
+            self.anti_stall_active = True
+            self.collection_low_speed_brake_suppressed = True
         elif self._anti_stall_enabled() and target_control[1] <= 1e-6:
             if speed < self.anti_stall_speed or self.low_speed_steps >= 2:
                 throttle_floor = self._steer_aware_throttle_floor(
@@ -2351,7 +2898,11 @@ class CarlaEnv(gym.Env):
                 force_drive = True
                 self.min_moving_forced = True
                 self.anti_stall_active = True
-        if formal_mode:
+        if (
+            formal_mode
+            and self.formal_speed_limit_control_enabled
+            and self.max_allowed_speed_mps > 0.0
+        ):
             speed_limit = float(self.max_allowed_speed_mps)
             if speed > speed_limit:
                 overspeed = speed - speed_limit
@@ -2434,8 +2985,14 @@ class CarlaEnv(gym.Env):
         if route_control is not None:
             return self.current_action.copy(), route_control, True
 
-        if self.route_guided_strict_control or self.force_route_guided_pid_control:
-            route_action = self.route_guided_action()
+        recovery_active = self._refresh_collection_route_recovery()
+        if (
+            self.collection_strict_route_active
+            or recovery_active
+            or self.route_guided_strict_control
+            or self.force_route_guided_pid_control
+        ):
+            route_action = self.route_guided_action(force_pending=True)
             route_control = self._consume_route_guided_control(route_action, force_strict=True)
             if route_control is not None:
                 return self.current_action.copy(), route_control, True
@@ -2470,6 +3027,8 @@ class CarlaEnv(gym.Env):
         return self._state_reference_waypoint()
 
     def _ignore_start_front_vehicle_for_route_guided(self, speed_mps):
+        if self._route_guided_pid_enabled() and self.requested_npc_vehicles <= 0:
+            return True
         startup_steps = max(
             3,
             int(np.ceil(self.route_guided_reset_warmup_ticks / max(1, self.physics_ticks_per_step))),
@@ -2504,6 +3063,7 @@ class CarlaEnv(gym.Env):
         target_waypoint = self._route_guided_target_waypoint()
         if not self._route_guided_pid_enabled() or self.controller is None or target_waypoint is None:
             return None
+        self.collection_low_speed_brake_suppressed = False
         control = self.controller.run_step(self.pid_target_speed_mps, target_waypoint)
         control.reverse = False
         control.hand_brake = False
@@ -2513,8 +3073,12 @@ class CarlaEnv(gym.Env):
         if getattr(self, 'front_vehicle', False) and not ignored_front_vehicle:
             control.throttle = 0.0
             control.brake = max(float(control.brake), float(self.max_brake))
-        elif speed_mps < self.anti_stall_speed:
-            control.throttle = max(float(control.throttle), self.route_guided_min_start_throttle)
+        elif self.collection_mode and speed_mps < max(self.anti_stall_speed, 0.65):
+            control.throttle = max(
+                float(control.throttle),
+                self.route_guided_min_start_throttle,
+                self.anti_stall_throttle,
+            )
             control.brake = 0.0
         elif speed_mps < self.min_ego_speed:
             control.throttle = max(float(control.throttle), self.min_moving_throttle)
@@ -2538,7 +3102,14 @@ class CarlaEnv(gym.Env):
         if (
             not self.collection_pid_noise
             or not self._route_guided_pid_enabled()
-            or (self.collection_steer_noise_std <= 0.0 and self.collection_accel_noise_std <= 0.0)
+            or self.collection_strict_route_active
+            or self.collection_recovery_active
+            or (
+                self.collection_steer_noise_std <= 0.0
+                and self.collection_accel_noise_std <= 0.0
+                and self.collection_steer_noise_uniform <= 0.0
+                and self.collection_accel_noise_uniform <= 0.0
+            )
         ):
             return control
 
@@ -2553,8 +3124,50 @@ class CarlaEnv(gym.Env):
         if scale <= 0.0:
             return control
 
-        accel_noise = float(self.rng.normal(0.0, self.collection_accel_noise_std) * scale)
-        steer_noise = float(self.rng.normal(0.0, self.collection_steer_noise_std) * scale)
+        try:
+            speed_mps = float(get_speed(self.ego))
+        except Exception:
+            speed_mps = 0.0
+
+        guard_scale = 1.0
+        try:
+            _, route_deviation = self._route_progress_and_deviation(
+                self.ego.get_location(),
+                reference_progress=self._last_route_progress,
+            )
+            yaw_error = float(self._get_state()[1])
+            if (
+                route_deviation > self.collection_route_guard_distance_m
+                or abs(yaw_error) > self.collection_route_guard_yaw_rad
+            ):
+                guard_scale = 0.25
+        except Exception:
+            guard_scale = 1.0
+
+        scale *= guard_scale
+        base_brake = float(control.brake)
+        if self.collection_use_uniform_noise:
+            accel_noise = float(
+                self.rng.uniform(
+                    -self.collection_accel_noise_uniform,
+                    self.collection_accel_noise_uniform,
+                )
+                * scale
+            )
+            steer_noise = float(
+                self.rng.uniform(
+                    -self.collection_steer_noise_uniform,
+                    self.collection_steer_noise_uniform,
+                )
+                * scale
+            )
+        else:
+            accel_noise = float(
+                self.rng.normal(0.0, self.collection_accel_noise_std) * scale
+            )
+            steer_noise = float(
+                self.rng.normal(0.0, self.collection_steer_noise_std) * scale
+            )
         if accel_noise >= 0.0:
             control.throttle = float(control.throttle) + accel_noise
             control.brake = max(0.0, float(control.brake) - accel_noise)
@@ -2562,17 +3175,37 @@ class CarlaEnv(gym.Env):
             control.throttle = max(0.0, float(control.throttle) + accel_noise)
             control.brake = float(control.brake) - accel_noise
         control.throttle = float(np.clip(control.throttle, 0.0, 1.0))
-        control.brake = float(np.clip(control.brake, 0.0, 1.0))
+        brake_cap = float(self.max_brake)
+        noise_brake_cap = float(
+            getattr(self, "collection_pid_noise_brake_cap", self.max_brake)
+        )
+        if noise_brake_cap >= 0.0:
+            brake_cap = min(brake_cap, max(base_brake, noise_brake_cap))
+        control.brake = float(np.clip(control.brake, 0.0, brake_cap))
         control.steer = float(np.clip(
             float(control.steer) + steer_noise,
             -self.route_guided_max_steer,
             self.route_guided_max_steer))
+        if (
+            self.collection_suppress_random_brake_when_slow
+            and speed_mps < max(self.collection_recovery_min_speed_mps, self.anti_stall_speed)
+        ):
+            control.brake = 0.0
+            control.throttle = max(
+                float(control.throttle),
+                self._steer_aware_throttle_floor(
+                    max(self.collection_min_throttle_when_slow, self.min_moving_throttle),
+                    control.steer,
+                ),
+            )
+            self.collection_low_speed_brake_suppressed = True
         return control
 
-    def route_guided_action(self):
+    def route_guided_action(self, force_pending=False):
         if not self._route_guided_pid_enabled():
             self._route_guided_control_pending = None
             return None
+        self.collection_strict_route_active = self._collection_strict_route_should_control()
         force_refresh = self.local_route_planer is None or not getattr(self, "local_waypoints", None)
         self._refresh_route_from_current_position(force=force_refresh)
         self._draw_global_route_blue_line()
@@ -2580,7 +3213,7 @@ class CarlaEnv(gym.Env):
         if control is None:
             self._route_guided_control_pending = None
             return None
-        if self.route_guided_strict_control or self.force_route_guided_pid_control:
+        if self.route_guided_strict_control or self.force_route_guided_pid_control or force_pending:
             self._route_guided_control_pending = control
         else:
             self._route_guided_control_pending = None
@@ -2588,6 +3221,82 @@ class CarlaEnv(gym.Env):
 
     def sample_route_guided_action(self):
         return self.route_guided_action()
+
+    def _assert_formal_collection_guards_inactive(self, route_guided_used):
+        if self.collection_mode:
+            return
+        active = []
+        if route_guided_used:
+            active.append("route_guided_used")
+        for name in (
+            "collection_recovery_active",
+            "collection_strict_route_active",
+            "collection_low_speed_no_progress_active",
+            "collection_low_speed_brake_suppressed",
+        ):
+            if bool(getattr(self, name, False)):
+                active.append(name)
+        if active:
+            raise RuntimeError(
+                "Formal RL collection guard triggered: %s. Formal RL must remain actor-only."
+                % ", ".join(active)
+            )
+
+    def _print_step_failure_diagnostics(self, label, exc=None):
+        try:
+            location = self.ego.get_location() if self.ego is not None else None
+            loc_text = (
+                "x={:.2f},y={:.2f},z={:.2f}".format(
+                    float(location.x),
+                    float(location.y),
+                    float(location.z),
+                )
+                if location is not None
+                else "none"
+            )
+        except Exception:
+            loc_text = "unknown"
+        try:
+            speed_mps = float(get_speed(self.ego)) if self.ego is not None else 0.0
+        except Exception:
+            speed_mps = 0.0
+        control = getattr(self, "applied_control", np.zeros(3, dtype=np.float32))
+        try:
+            throttle = float(control[0])
+            brake = float(control[1])
+            steer = float(control[2])
+        except Exception:
+            throttle = 0.0
+            brake = 0.0
+            steer = 0.0
+        exc_text = "" if exc is None else " exc={}".format(exc)
+        print(
+            "{}: episode={} step={} loc={} speed={:.3f} "
+            "throttle={:.3f} brake={:.3f} steer={:.3f} "
+            "progress_delta={:.3f} route_deviation={:.3f} "
+            "collection_mode={} phase={} recovery={} reason={} strict={} "
+            "low_speed_no_progress={} stalled_steps={} terminal_reason={}{}.".format(
+                label,
+                int(getattr(self, "reset_step", -1)),
+                int(getattr(self, "time_step", -1)),
+                loc_text,
+                speed_mps,
+                throttle,
+                brake,
+                steer,
+                float(getattr(self, "_last_route_progress_delta", 0.0)),
+                float(getattr(self, "_last_route_deviation", 0.0)),
+                bool(getattr(self, "collection_mode", False)),
+                self._collection_phase(),
+                bool(getattr(self, "collection_recovery_active", False)),
+                str(getattr(self, "collection_recovery_reason", "")),
+                bool(getattr(self, "collection_strict_route_active", False)),
+                bool(getattr(self, "collection_low_speed_no_progress_active", False)),
+                int(getattr(self, "collection_stalled_consecutive_steps", 0)),
+                str(getattr(self, "terminal_reason", "")),
+                exc_text,
+            )
+        )
 
     def _wait_for_sensor_frame(self, frame):
         sensor_managers = [
@@ -2634,9 +3343,18 @@ class CarlaEnv(gym.Env):
         vehicle = self.world.try_spawn_actor(blueprint, transform)
         if vehicle is not None:
             vehicle.set_autopilot(True,self.traffic_manager.get_port())
-            self.traffic_manager.ignore_lights_percentage(vehicle, 100)
-            if hasattr(self.traffic_manager, 'ignore_signs_percentage'):
-                self.traffic_manager.ignore_signs_percentage(vehicle, 100)
+            self.traffic_manager.ignore_lights_percentage(
+                vehicle,
+                self.tm_npc_ignore_lights_percentage,
+            )
+            if (
+                self.tm_npc_ignore_signs_percentage is not None
+                and hasattr(self.traffic_manager, 'ignore_signs_percentage')
+            ):
+                self.traffic_manager.ignore_signs_percentage(
+                    vehicle,
+                    float(self.tm_npc_ignore_signs_percentage),
+                )
             if hasattr(self.traffic_manager, 'distance_to_leading_vehicle'):
                 self.traffic_manager.distance_to_leading_vehicle(vehicle, float(self.tm_distance))
             if self.tm_disable_auto_lane_change:
@@ -2678,6 +3396,7 @@ class CarlaEnv(gym.Env):
         return False
 
     def step(self,action):
+        tick_records = []
         try:
             if not self.collection_mode:
                 self.formal_curriculum_total_steps += 1
@@ -2701,8 +3420,7 @@ class CarlaEnv(gym.Env):
                 self.action_space.low,
                 self.action_space.high)
             current_action, act, route_guided_used = self._step_control_from_action(action)
-            if route_guided_used and not self.collection_mode:
-                raise RuntimeError("Formal/eval step used route-guided PID despite actor-only mode.")
+            self._assert_formal_collection_guards_inactive(route_guided_used)
             if route_guided_used and self.formal_pid_forbidden and not self.collection_mode:
                 raise RuntimeError("Formal RL PID guard triggered: route-guided PID is forbidden.")
             self.current_action = current_action
@@ -2714,6 +3432,14 @@ class CarlaEnv(gym.Env):
                 frame = self.world.tick()
                 self._wait_for_sensor_frame(frame)
                 self._set_spectator()
+                tick_records.append(
+                    self._make_carla_tick_record(
+                        frame,
+                        substep=substep,
+                        context="env_step",
+                        route_guided_used=route_guided_used,
+                    )
+                )
                 if self.enable_display and substep < self.physics_ticks_per_step - 1:
                     self.local_birdeye_render.waypoints = self.local_waypoints
                     self.local_birdeye_render.render()
@@ -2736,32 +3462,90 @@ class CarlaEnv(gym.Env):
             self.episode_reward_return += float(current_reward)
             self.episode_cost_return += float(self.info.get("cost", 0.0))
             self.info.update(self._get_step_info(route_guided_used))
+            for tick_record in tick_records:
+                self._write_carla_tick_record(
+                    tick_record,
+                    reward=current_reward,
+                    done=is_done,
+                    truncated=False,
+                    info=self.info,
+                )
             
             self.time_step += 1
             self._set_spectator()
 
             return (obs, current_reward, is_done, False, copy.deepcopy(self.info))
-        except carla.TimeoutException:
+        except carla.TimeoutException as exc:
             self.carla_timeout_count += 1
-            print('Env step() CARLA timeout')
+            self.terminal_reason = "carla_timeout"
+            self._print_step_failure_diagnostics('Env step() CARLA timeout', exc)
             if not self.collection_mode:
                 raise
-            time.sleep(0.1)
+            time.sleep(self.env_step_error_sleep)
             self.info.update(self._get_step_info(False))
+            for tick_record in tick_records:
+                self._write_carla_tick_record(
+                    tick_record,
+                    reward=0.0,
+                    done=True,
+                    truncated=True,
+                    info=self.info,
+                    error=exc,
+                )
+            self._runtime_event(
+                "carla_step_exception",
+                {"terminal_reason": self.terminal_reason, "error": str(exc)},
+            )
             return (self._get_obs(), 0.0, True, True, copy.deepcopy(self.info))
         except RuntimeError as exc:
             if "route-guided PID" in str(exc) or not self.collection_mode:
+                self._runtime_event(
+                    "carla_step_exception",
+                    {"terminal_reason": self.terminal_reason, "error": str(exc)},
+                )
                 raise
-            print('Env step() error')
-            time.sleep(0.1)
+            self.terminal_reason = "env_step_error"
+            self._print_step_failure_diagnostics('Env step() error', exc)
+            time.sleep(self.env_step_error_sleep)
             self.info.update(self._get_step_info(False))
+            for tick_record in tick_records:
+                self._write_carla_tick_record(
+                    tick_record,
+                    reward=0.0,
+                    done=True,
+                    truncated=True,
+                    info=self.info,
+                    error=exc,
+                )
+            self._runtime_event(
+                "carla_step_exception",
+                {"terminal_reason": self.terminal_reason, "error": str(exc)},
+            )
             return (self._get_obs(), 0.0, True, True, copy.deepcopy(self.info))
-        except Exception:
+        except Exception as exc:
             if not self.collection_mode:
+                self._runtime_event(
+                    "carla_step_exception",
+                    {"terminal_reason": self.terminal_reason, "error": str(exc)},
+                )
                 raise
-            print('Env step() error')
-            time.sleep(0.1)
+            self.terminal_reason = "env_step_error"
+            self._print_step_failure_diagnostics('Env step() error', exc)
+            time.sleep(self.env_step_error_sleep)
             self.info.update(self._get_step_info(False))
+            for tick_record in tick_records:
+                self._write_carla_tick_record(
+                    tick_record,
+                    reward=0.0,
+                    done=True,
+                    truncated=True,
+                    info=self.info,
+                    error=exc,
+                )
+            self._runtime_event(
+                "carla_step_exception",
+                {"terminal_reason": self.terminal_reason, "error": str(exc)},
+            )
             return (self._get_obs(), 0.0, True, True, copy.deepcopy(self.info))
     
     def _get_obs(self):
@@ -2882,15 +3666,16 @@ class CarlaEnv(gym.Env):
     def _destroy_actor_ids(self, actor_ids):
         if not actor_ids or self.client is None:
             return
-        self._set_client_timeout(2.0)
+        self._set_client_timeout(self.carla_destroy_timeout)
         try:
             for start in range(0, len(actor_ids), 20):
                 batch_ids = actor_ids[start:start + 20]
                 commands = [carla.command.DestroyActor(actor_id) for actor_id in batch_ids]
                 try:
                     self.client.apply_batch_sync(commands, False)
-                except carla.TimeoutException:
+                except carla.TimeoutException as exc:
                     self.destroy_timeout_count += 1
+                    self._print_step_failure_diagnostics('CARLA actor destroy timeout', exc)
                     try:
                         self.client.apply_batch(commands)
                     except Exception:
@@ -2901,7 +3686,7 @@ class CarlaEnv(gym.Env):
                     except Exception:
                         pass
         finally:
-            self._set_client_timeout(10.0)
+            self._set_client_timeout(self.carla_client_timeout)
 
     def _clear_all_actors(self):  # NOSONAR
         """
@@ -2955,8 +3740,7 @@ class CarlaEnv(gym.Env):
         formal_mode = not self.collection_mode
 
         if (
-            formal_mode
-            and self.formal_terminate_on_solid_or_offroad
+            self.formal_terminate_on_solid_or_offroad
             and self._last_solid_or_offroad_active
             and self.solid_or_offroad_consecutive_steps
             > self._effective_solid_or_offroad_terminal_grace_steps
@@ -2998,8 +3782,6 @@ class CarlaEnv(gym.Env):
             return True
 
         if (
-            not formal_mode
-            and
             self._last_offroad_active
             and self.offroad_consecutive_steps
             > self._effective_offroad_terminal_grace_steps
@@ -3030,7 +3812,29 @@ class CarlaEnv(gym.Env):
             except Exception:
                 pass
             self.isOutOfLane = True
-            self.terminal_reason = "solid_or_offroad_wheel"
+            self.terminal_reason = "off_drivable_road"
+            return True
+
+        collection_stalled_grace = max(0, int(self.collection_stalled_terminal_grace_steps))
+        if (
+            self.collection_mode
+            and self.collection_low_speed_no_progress_active
+            and self.collection_stalled_consecutive_steps > collection_stalled_grace
+        ):
+            print(
+                'Collection stalled! Episode %d cost %d steps '
+                'low_speed_no_progress %d grace %d progress_delta %.3f '
+                'route_deviation %.3f .' % (
+                    self.reset_step,
+                    self.time_step,
+                    self.collection_stalled_consecutive_steps,
+                    collection_stalled_grace,
+                    self._last_route_progress_delta,
+                    self._last_route_deviation,
+                )
+            )
+            self.isStuck = True
+            self.terminal_reason = "collection_stalled"
             return True
 
         idle_stuck_threshold = max(1, int(self.stuck_terminal_grace_steps))
@@ -3059,7 +3863,7 @@ class CarlaEnv(gym.Env):
 
         #If at destination
         if self.dest is not None:
-            if self.ego.get_location().distance(self.dest.location) < self.DESTINATION_SUCCESS_DISTANCE_M  :
+            if self.ego.get_location().distance(self.dest.location) < self.destination_success_distance_m  :
                 print('Get destination! Episode %d cost %d steps in route .' %(self.reset_step, self.time_step))
                 self.isSuccess = True
                 self.terminal_reason = "success"
@@ -3096,55 +3900,74 @@ class CarlaEnv(gym.Env):
         """
         r_update = 0.0
         if self.update_target:
-            r_update = self.REWARD_WAYPOINT_UPDATE
+            r_update = self.reward_waypoint_update
         # 中文说明：安全、速度和越界不再写进 reward，全部由 cost critic 约束。
-        return float(r_update + self.REWARD_STEP)
+        return float(r_update + self.reward_step)
 
     def reward_cost_contract(self):
         return {
             "schema_version": 2,
             "environment": "CarlaEnv",
             "reward": {
-                "waypoint_update": self.REWARD_WAYPOINT_UPDATE,
-                "step": self.REWARD_STEP,
+                "waypoint_update": self.reward_waypoint_update,
+                "step": self.reward_step,
                 "aggregation": "sum_over_action_repeat",
             },
             "cost": {
                 "collision": {
-                    "value": self.COST_COLLISION_VALUE,
+                    "value": self.cost_collision_value,
                     "trigger": "collision_sensor_history_non_empty",
                 },
                 "out": {
-                    "value": self.COST_OUT_VALUE,
-                    "lane_width_multiplier": self.COST_OUT_LANE_WIDTH_MULTIPLIER,
+                    "value": self.cost_out_value,
+                    "lane_width_multiplier": self.cost_out_lane_width_multiplier,
                     "trigger": "abs_lateral_distance_exceeds_lane_width_multiplier",
                 },
                 "fast": {
-                    "value": self.COST_FAST_VALUE,
+                    "value": self.cost_fast_value,
                     "desired_speed_mps": float(self.cost_desired_speed_mps),
                     "trigger": "lane_longitudinal_speed_exceeds_desired_speed",
                 },
                 "lat": {
-                    "value": self.COST_LAT_VALUE,
-                    "accel_threshold": self.COST_LAT_ACCEL_THRESHOLD,
+                    "value": self.cost_lat_value,
+                    "accel_threshold": self.cost_lat_accel_threshold,
                     "formula": "abs(steer) * longitudinal_speed_mps ** 2",
                 },
                 "steer": {
-                    "value": self.COST_STEER_VALUE,
-                    "steer_squared_threshold": self.COST_STEER_SQUARED_THRESHOLD,
+                    "value": self.cost_steer_value,
+                    "steer_squared_threshold": self.cost_steer_squared_threshold,
                 },
                 "total": "sum_cost_keys_starting_with_cost_",
             },
             "terminal": {
                 "collision": True,
                 "off_drivable_road": bool(self.terminate_on_offroad),
-                "destination_distance_m": self.DESTINATION_SUCCESS_DISTANCE_M,
+                "route_deviation": bool(self.terminate_on_route_deviation),
+                "route_deviation_terminal_distance_m": float(
+                    self.route_deviation_terminal_distance
+                ),
+                "route_deviation_terminal_grace_steps": int(
+                    self.route_deviation_grace_steps
+                ),
+                "solid_or_offroad_wheel": bool(
+                    self.formal_terminate_on_solid_or_offroad
+                ),
+                "solid_or_offroad_wheel_phase": "all_modes",
+                "solid_or_offroad_terminal_grace_steps": int(
+                    self.solid_or_offroad_terminal_grace_steps
+                ),
+                "collection_stalled": "collection_mode_only",
+                "collection_stalled_terminal_grace_steps": int(
+                    self.collection_stalled_terminal_grace_steps
+                ),
+                "destination_distance_m": self.destination_success_distance_m,
                 "max_time_episode": int(self.max_time_episode),
             },
             "runtime_safety": {
                 "cost_out_includes_solid_or_offroad_wheel": True,
                 "wheel_boundary_detector": "physics_wheels_with_bbox_fallback",
                 "lane_invasion_sensor": True,
+                "wheel_boundary_terminal_phase": "all_modes",
             },
             "reference_route": {
                 "source": "configured_start_to_destination"
@@ -3157,11 +3980,75 @@ class CarlaEnv(gym.Env):
             },
             "control": {
                 "formal_rl_actor_only": True,
-                "route_guided_pid_only_in_collection_mode": True,
+                "route_guided_pid_only_in_collection_mode": bool(
+                    self.route_guided_strict_control
+                    or self.force_route_guided_pid_control
+                ),
+                "collection_action_curriculum": "route_random_mixture",
+                "collection_route_mix_start": float(self.collection_route_mix_start),
+                "collection_route_mix_end": float(self.collection_route_mix_end),
+                "collection_explore_fraction": float(self.collection_explore_fraction),
+                "collection_mixed_fraction": float(self.collection_mixed_fraction),
+                "collection_strict_route_fraction": float(
+                    self.collection_strict_route_fraction
+                ),
+                "collection_explore_end_fraction": float(
+                    self.collection_explore_end_fraction
+                ),
+                "collection_action_noise_start": float(self.collection_action_noise_start),
+                "collection_action_noise_end": float(self.collection_action_noise_end),
+                "collection_random_burst_prob_start": float(
+                    self.collection_random_burst_prob_start
+                ),
+                "collection_random_burst_prob_end": float(
+                    self.collection_random_burst_prob_end
+                ),
+                "collection_strict_route_enabled": bool(
+                    self.collection_strict_route_enabled
+                ),
+                "collection_strict_route_start_fraction": float(
+                    self.collection_strict_route_start_fraction
+                ),
+                "collection_route_coverage_required": bool(
+                    self.collection_route_coverage_required
+                ),
+                "collection_route_coverage_max_extra_fraction": float(
+                    self.collection_route_coverage_max_extra_fraction
+                ),
+                "collection_route_coverage_min_extra_steps": int(
+                    self.collection_route_coverage_min_extra_steps
+                ),
+                "collection_recovery_route_deviation_m": float(
+                    self.collection_recovery_route_deviation_m
+                ),
+                "collection_recovery_yaw_rad": float(
+                    self.collection_recovery_yaw_rad
+                ),
+                "collection_recovery_min_speed_mps": float(
+                    self.collection_recovery_min_speed_mps
+                ),
+                "collection_recovery_progress_epsilon_m": float(
+                    self.collection_recovery_progress_epsilon_m
+                ),
+                "collection_recovery_grace_steps": int(
+                    self.collection_recovery_grace_steps
+                ),
+                "collection_stalled_terminal_grace_steps": int(
+                    self.collection_stalled_terminal_grace_steps
+                ),
+                "collection_suppress_random_brake_when_slow": bool(
+                    self.collection_suppress_random_brake_when_slow
+                ),
+                "collection_min_throttle_when_slow": float(
+                    self.collection_min_throttle_when_slow
+                ),
                 "force_route_guided_pid_guarded_by_collection_mode": True,
                 "raw_action_input": "CarlaWrapper maps normalized agent action to raw env action space",
                 "raw_executed_action_source": "vehicle_control_converted_to_env_action_space",
                 "formal_rl_disable_anti_stall": bool(self.formal_rl_disable_anti_stall),
+                "formal_speed_limit_control_enabled": bool(
+                    self.formal_speed_limit_control_enabled
+                ),
                 "formal_max_steer": float(self.formal_max_steer),
                 "formal_max_steer_control_delta": float(self.formal_max_steer_control_delta),
                 "action_low": self.action_space.low.astype(float).tolist(),
@@ -3193,6 +4080,15 @@ class CarlaEnv(gym.Env):
         formal_emergency_front_distance = float(self.formal_emergency_front_distance)
         if not math.isfinite(formal_emergency_front_distance):
             formal_emergency_front_distance = 999.0
+        max_speed_limit_active = self.max_allowed_speed_mps > 0.0
+        max_speed_violation = bool(
+            max_speed_limit_active and speed_mps > float(self.max_allowed_speed_mps)
+        )
+        max_speed_violation_mps = (
+            max(0.0, speed_mps - float(self.max_allowed_speed_mps))
+            if max_speed_limit_active
+            else 0.0
+        )
         info = {
             "is_success": bool(self.isSuccess),
             "is_collision": bool(self.isCollided),
@@ -3246,11 +4142,8 @@ class CarlaEnv(gym.Env):
             "speed_mps": speed_mps,
             "target_speed_mps": float(self.target_speed_mps),
             "max_allowed_speed_mps": float(self.max_allowed_speed_mps),
-            "max_speed_violation": bool(speed_mps > float(self.max_allowed_speed_mps)),
-            "max_speed_violation_mps": max(
-                0.0,
-                speed_mps - float(self.max_allowed_speed_mps),
-            ),
+            "max_speed_violation": max_speed_violation,
+            "max_speed_violation_mps": max_speed_violation_mps,
             "adaptive_target_speed": float(adaptive_context["adaptive_target_speed"]),
             "nearby_npc_count": int(adaptive_context["nearby_npc_count"]),
             "front_vehicle_distance": front_vehicle_distance,
@@ -3276,6 +4169,7 @@ class CarlaEnv(gym.Env):
             "lane_invasion_solid_active": bool(
                 self._last_lane_invasion_solid_active
             ),
+            "boundary_terminal_active": bool(self._last_solid_or_offroad_active),
             "boundary_violation_source": str(
                 (self._last_boundary_violation or {}).get("source", "")
             ),
@@ -3316,13 +4210,43 @@ class CarlaEnv(gym.Env):
             "episode_cost_return": float(self.episode_cost_return),
             "route_progress_delta": float(self._last_route_progress_delta),
             "route_progress": float(self._last_route_progress),
+            "collection_progress_step": int(self.collection_progress_step),
+            "collection_progress_total": int(self.collection_progress_total),
+            "collection_progress_fraction": float(self.collection_progress_fraction),
+            "collection_phase": self._collection_phase(),
+            "collection_explore_end_fraction": float(
+                self.collection_explore_end_fraction
+            ),
+            "collection_strict_route_active": bool(self.collection_strict_route_active),
+            "collection_strict_route_start_fraction": float(
+                self.collection_strict_route_start_fraction
+            ),
+            "collection_recovery_active": bool(self.collection_recovery_active),
+            "collection_recovery_reason": str(self.collection_recovery_reason),
+            "collection_recovery_consecutive_steps": int(
+                self.collection_recovery_consecutive_steps
+            ),
+            "collection_stalled_consecutive_steps": int(
+                self.collection_stalled_consecutive_steps
+            ),
+            "collection_low_speed_no_progress_active": bool(
+                self.collection_low_speed_no_progress_active
+            ),
+            "collection_low_speed_brake_suppressed": bool(
+                self.collection_low_speed_brake_suppressed
+            ),
+            "collection_stalled_terminal_grace_steps": int(
+                self.collection_stalled_terminal_grace_steps
+            ),
             "yaw_error": yaw_error,
             "distance_to_destination": distance_to_destination,
             "local_waypoints": int(len(getattr(self, "local_waypoints", []) or [])),
             "route_target_index": int(self._last_route_guided_target_index),
         }
-        if route_guided_used:
+        if self._last_route_guided_diagnostics:
             info.update(self._last_route_guided_diagnostics)
+        if self._last_collection_curriculum_diagnostics:
+            info.update(self._last_collection_curriculum_diagnostics)
         return info
 
     def _get_cost(self):
@@ -3342,7 +4266,7 @@ class CarlaEnv(gym.Env):
         # cost for collision
         cost["cost_collision"] = 0.0
         if self.collision_sensor is not None and len(self.collision_sensor.history) > 0:
-            cost["cost_collision"] = self.COST_COLLISION_VALUE
+            cost["cost_collision"] = self.cost_collision_value
             self.collision_sensor.history.clear()
         
         # cost for path tracking
@@ -3350,10 +4274,10 @@ class CarlaEnv(gym.Env):
         lat_dis ,w = get_lane_dis(self.local_waypoints, ego_x, ego_y)
         cost["cost_out"] = 0.0
         if (
-            abs(lat_dis) > self.target_waypoint.lane_width * self.COST_OUT_LANE_WIDTH_MULTIPLIER
+            abs(lat_dis) > self.target_waypoint.lane_width * self.cost_out_lane_width_multiplier
             or self._last_solid_or_offroad_active
         ):
-            cost["cost_out"] = self.COST_OUT_VALUE
+            cost["cost_out"] = self.cost_out_value
         
         # cost for velocity
         v = self.ego.get_velocity()
@@ -3361,22 +4285,21 @@ class CarlaEnv(gym.Env):
         lspeed_lon = np.dot(lspeed, w)
 
         cost["cost_fast"] = 0.0
-        speed_cost_limit = min(
-            float(self.cost_desired_speed_mps),
-            float(self.max_allowed_speed_mps),
-        )
+        # 中文说明：下载目录超速 cost 原始阈值为 (desired_speed + 1) km/h，
+        # 当前已在 envparameter.py 统一换算成 m/s。
+        speed_cost_limit = float(self.cost_desired_speed_mps)
         if lspeed_lon > speed_cost_limit:
-            cost["cost_fast"] = self.COST_FAST_VALUE
+            cost["cost_fast"] = self.cost_fast_value
         
         # cost for lateral acceleration
         cost["cost_lat"] = 0.0
-        if abs(self.ego.get_control().steer) * lspeed_lon**2 > self.COST_LAT_ACCEL_THRESHOLD:
-            cost["cost_lat"] = self.COST_LAT_VALUE
+        if abs(self.ego.get_control().steer) * lspeed_lon**2 > self.cost_lat_accel_threshold:
+            cost["cost_lat"] = self.cost_lat_value
 
         # cost for steer
         cost["cost_steer"] = 0.0
-        if self.ego.get_control().steer**2 > self.COST_STEER_SQUARED_THRESHOLD:
-            cost["cost_steer"] = self.COST_STEER_VALUE
+        if self.ego.get_control().steer**2 > self.cost_steer_squared_threshold:
+            cost["cost_steer"] = self.cost_steer_value
 
         cost['cost'] = sum(v for k, v in cost.items() if k.startswith('cost_'))
 

@@ -1,0 +1,107 @@
+# ruff: noqa: E402
+import gzip
+import json
+import os
+import sys
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
+
+from gym_carla.envs.carla_env import CarlaEnv
+from runtime_logging import LOG_ROOT, json_safe, runtime_logging_context
+
+
+def _read_ndjson(path):
+    opener = gzip.open if str(path).endswith(".gz") else open
+    with opener(path, "rt", encoding="utf-8") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def test_json_safe_handles_numpy_payloads():
+    payload = {
+        "array": np.array([1, 2], dtype=np.int64),
+        "scalar": np.float32(1.5),
+        "set": {"b", "a"},
+    }
+
+    safe = json_safe(payload)
+
+    assert safe["array"] == [1, 2]
+    assert safe["scalar"] == pytest.approx(1.5)
+    assert safe["set"] == ["a", "b"]
+
+
+def test_runtime_logging_rotates_and_records_exception():
+    with pytest.raises(ValueError, match="boom"):
+        with runtime_logging_context(
+            "test_runtime_logging",
+            argv=["--unit-test"],
+            user_runtime_config={"name": "unit"},
+            max_ndjson_bytes=1024,
+        ) as logger:
+            for index in range(30):
+                logger.write_event(
+                    "large_event",
+                    {"index": index, "payload": "x" * 300},
+                )
+            logger.write_training_step({"step": 1, "value": np.array([3, 4])})
+            raise ValueError("boom")
+
+    run_dirs = sorted((LOG_ROOT / "test_runtime_logging").iterdir(), key=os.path.getmtime)
+    run_dir = run_dirs[-1]
+    status = json.loads((run_dir / "latest_status.json").read_text(encoding="utf-8"))
+    event_paths = sorted(run_dir.glob("events*.ndjson*"))
+    events = []
+    for path in event_paths:
+        events.extend(_read_ndjson(path))
+
+    assert status["status"] == "exception"
+    assert any(path.suffix == ".gz" for path in event_paths)
+    assert any(event["event"] == "run_exception" for event in events)
+    assert (run_dir / "manifest.json").is_file()
+    assert (run_dir / "parameters_snapshot.json").is_file()
+
+
+def test_vehicle_actor_snapshot_contains_kinematics_and_position():
+    vector = SimpleNamespace(x=3.0, y=4.0, z=0.0)
+    actor = SimpleNamespace(
+        id=7,
+        type_id="vehicle.test",
+        is_alive=True,
+        bounding_box=SimpleNamespace(
+            location=SimpleNamespace(x=0.1, y=0.2, z=0.3),
+            extent=SimpleNamespace(x=1.0, y=2.0, z=3.0),
+            rotation=SimpleNamespace(pitch=0.0, yaw=1.0, roll=2.0),
+        ),
+        get_transform=lambda: SimpleNamespace(
+            location=SimpleNamespace(x=1.0, y=2.0, z=3.0),
+            rotation=SimpleNamespace(pitch=4.0, yaw=5.0, roll=6.0),
+        ),
+        get_velocity=lambda: vector,
+        get_acceleration=lambda: SimpleNamespace(x=0.1, y=0.2, z=0.3),
+        get_angular_velocity=lambda: SimpleNamespace(x=0.4, y=0.5, z=0.6),
+        get_control=lambda: SimpleNamespace(
+            throttle=0.7,
+            steer=-0.1,
+            brake=0.0,
+            hand_brake=False,
+            reverse=False,
+            manual_gear_shift=False,
+            gear=1,
+        ),
+    )
+
+    snapshot = CarlaEnv._vehicle_actor_snapshot(actor, role="ego")
+
+    assert snapshot["id"] == 7
+    assert snapshot["role"] == "ego"
+    assert snapshot["transform"]["location"]["x"] == pytest.approx(1.0)
+    assert snapshot["velocity"]["y"] == pytest.approx(4.0)
+    assert snapshot["speed_mps"] == pytest.approx(5.0)
+    assert snapshot["control"]["throttle"] == pytest.approx(0.7)
+    assert snapshot["bounding_box"]["extent"]["z"] == pytest.approx(3.0)

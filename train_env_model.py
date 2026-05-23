@@ -2,21 +2,14 @@
 """训练 envmodel：只执行环境采集和 latent 预训练。"""
 
 import os
-import sys
 
 import envparameter as envcfg
+from runtime_logging import runtime_logging_context
 from train_safe_common import cli
 
 # ==============================================================================
-# envmodel 采集和训练用户配置区：窗口按钮和训练流程在本文件配置；CARLA 环境参数在 envparameter.py 配置。
+# envmodel 采集和训练用户配置区：只保留训练步数和非 CARLA 训练超参；CARLA 环境参数在 envparameter.py 配置。
 # ==============================================================================
-
-# ------------------------------------------------------------------------------
-# 顶部界面显示按钮
-# ------------------------------------------------------------------------------
-USER_SHOW_CARLA_UE4_WINDOW = False  # True：打开 CARLA UE4 主界面；False：使用离屏渲染。
-USER_SHOW_PYGAME_WINDOW = False  # True：打开 pygame 传感器界面；False：关闭该界面。
-USER_SHOW_OPENCV_PLAYBACK_WINDOW = False  # True：打开 OpenCV 训练图像回放窗口；False：关闭该窗口。
 
 # ------------------------------------------------------------------------------
 # 输出目录与运行身份
@@ -31,7 +24,7 @@ USER_RUN_NAME = "envmodel"
 # envmodel 采集与 latent 训练步数
 # ------------------------------------------------------------------------------
 # 初始环境采集步数：只采集真实 CARLA 交互数据，不更新策略。
-USER_INITIAL_COLLECTION_STEPS = 40000
+USER_INITIAL_COLLECTION_STEPS = 2000
 
 # 初始 latent/envmodel 学习步数：使用已采集 replay 预训练环境模型。
 USER_INITIAL_LEARNING_STEPS = 80000
@@ -129,12 +122,6 @@ USER_ENV_STEPS_PER_TRAIN_STEP = 100
 # 控制台是否只输出正式 RL 简洁进度；envmodel 阶段固定 False。
 USER_CONSOLE_PROGRESS_ONLY = False
 
-# ------------------------------------------------------------------------------
-# 自动派生参数：来自 envparameter.py，只读使用，禁止在本文件改环境值。
-# ------------------------------------------------------------------------------
-# 每回合高层步数上限：从唯一环境配置入口读取，避免入口脚本覆盖环境。
-USER_MAX_EPISODE_STEPS = envcfg.USER_MAX_EPISODE_STEPS
-
 # envmodel 入口不配置正式 RL 总步数；共享训练框架仍需要 num_steps
 # 作为日志/checkpoint 进度基准，不会触发正式 RL。
 ENV_MODEL_INTERNAL_PROGRESS_STEPS = (
@@ -146,13 +133,15 @@ USER_RUNTIME_CONFIG = {
     "output_root": USER_OUTPUT_ROOT,
     "run_name": USER_RUN_NAME,
     "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
+    "collection_explore_fraction": envcfg.USER_COLLECTION_EXPLORE_FRACTION,
+    "collection_mixed_fraction": envcfg.USER_COLLECTION_MIXED_FRACTION,
+    "collection_strict_route_fraction": envcfg.USER_COLLECTION_STRICT_ROUTE_FRACTION,
     "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
     "num_steps": ENV_MODEL_INTERNAL_PROGRESS_STEPS,
-    "max_episode_steps": USER_MAX_EPISODE_STEPS,
-    "show_carla_ue4_window": USER_SHOW_CARLA_UE4_WINDOW,
-    "show_pygame_window": USER_SHOW_PYGAME_WINDOW,
-    "show_opencv_display": USER_SHOW_OPENCV_PLAYBACK_WINDOW,
-    "show_reward_cost_window": False,
+    "show_carla_ue4_window": envcfg.USER_ENV_MODEL_SHOW_CARLA_UE4_WINDOW,
+    "show_pygame_window": envcfg.USER_ENV_MODEL_SHOW_PYGAME_WINDOW,
+    "show_opencv_display": envcfg.USER_ENV_MODEL_SHOW_OPENCV_DISPLAY,
+    "show_reward_cost_window": envcfg.USER_ENV_MODEL_SHOW_FORMAL_REWARD_WINDOW,
     "eval_interval": USER_EVAL_INTERVAL,
     "record_interval": USER_RECORD_INTERVAL,
     "num_eval_episodes": USER_NUM_EVAL_EPISODES,
@@ -183,29 +172,6 @@ USER_RUNTIME_CONFIG = {
     "console_progress_only": USER_CONSOLE_PROGRESS_ONLY,
 }
 
-LOCKED_ENV_MODEL_CLI_OPTIONS = {
-    "--num_steps",
-    "--num-steps",
-    "--training-start-mode",
-    "--resume-training",
-    "--no-resume-training",
-    "--num-vehicles",
-    "--npc-spawn-exclusion-radius",
-    "--desired-speed",
-    "--cost-desired-speed-mps",
-    "--show-all-visualization-pages",
-    "--no-show-all-visualization-pages",
-    "--enable-display",
-    "--no-enable-display",
-    "--show-opencv-display",
-    "--no-show-opencv-display",
-    "--carla-render-offscreen",
-    "--no-carla-render-offscreen",
-    "--show-formal-reward-window",
-    "--no-show-formal-reward-window",
-}
-LOCKED_ENV_MODEL_CLI_PREFIXES = ("--tm-", "--no-tm-")
-
 # envmodel 输出目录别名：真实路径在 envparameter.py 中统一配置。
 USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
 
@@ -220,27 +186,28 @@ USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(
 # CLI 默认值派生值：保证 train_env_model.py 固定以 env_model 阶段启动。
 USER_CLI_DEFAULTS = envcfg.make_cli_defaults("env_model", USER_RUNTIME_CONFIG)
 
-def _reject_env_model_locked_overrides(argv):
-    cli_args = sys.argv[1:] if argv is None else list(argv)
-    for arg in cli_args:
-        option = arg.split("=", 1)[0]
-        if option in LOCKED_ENV_MODEL_CLI_OPTIONS or option.startswith(
-            LOCKED_ENV_MODEL_CLI_PREFIXES
-        ):
-            raise RuntimeError(
-                "train_env_model.py 只允许环境采集和环境模型训练配置，请删除命令行覆盖："
-                f"{option}"
-            )
 
-
-def main(argv=None):
-    _reject_env_model_locked_overrides(argv)
+def _run(argv=None):
+    envcfg.reject_carla_environment_cli_overrides(argv, "train_env_model.py")
     cli(
         argv=argv,
         training_phase="env_model",
         default_overrides=USER_CLI_DEFAULTS,
         algo_config_overrides=USER_ALGORITHM_CONFIG,
+        environment_params_overrides=USER_ENVIRONMENT_PARAMS,
     )
+
+
+def main(argv=None):
+    with runtime_logging_context(
+        "train_env_model",
+        argv=argv,
+        user_runtime_config=USER_RUNTIME_CONFIG,
+        environment_params=USER_ENVIRONMENT_PARAMS,
+        algorithm_config=USER_ALGORITHM_CONFIG,
+        cli_defaults=USER_CLI_DEFAULTS,
+    ):
+        _run(argv)
 
 
 if __name__ == "__main__":

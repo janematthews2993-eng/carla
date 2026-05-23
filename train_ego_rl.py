@@ -5,19 +5,12 @@ import os
 import sys
 
 import envparameter as envcfg
+from runtime_logging import runtime_logging_context
 from train_safe_common import cli
 
 # ==============================================================================
-# 正式 RL 训练用户配置区：窗口按钮和训练流程在本文件配置；CARLA 环境参数在 envparameter.py 配置。
+# 正式 RL 训练用户配置区：只保留训练步数和非 CARLA 训练超参；CARLA 环境参数在 envparameter.py 配置。
 # ==============================================================================
-
-# ------------------------------------------------------------------------------
-# 顶部界面显示按钮
-# ------------------------------------------------------------------------------
-USER_SHOW_CARLA_UE4_WINDOW = False  # True：打开 CARLA UE4 主界面；False：使用离屏渲染。
-USER_SHOW_PYGAME_WINDOW = False  # True：打开 pygame 传感器界面；False：关闭该界面。
-USER_SHOW_OPENCV_PLAYBACK_WINDOW = False  # True：打开 OpenCV 训练图像回放窗口；False：关闭该窗口。
-USER_SHOW_FORMAL_REWARD_COST_IMAGE_WINDOW = True  # True：打开每回合 reward/cost 实时曲线图像窗口；False：关闭该窗口。
 
 # ------------------------------------------------------------------------------
 # 输出目录与运行身份
@@ -145,24 +138,17 @@ USER_RL_TRAINING_START_BUTTON_OPTIONS = {
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False
 
-# ------------------------------------------------------------------------------
-# 自动派生参数：来自 envparameter.py，只读使用，禁止在本文件改环境值。
-# ------------------------------------------------------------------------------
-# 每回合高层步数上限：从唯一环境配置入口读取，避免入口脚本覆盖环境。
-USER_MAX_EPISODE_STEPS = envcfg.USER_MAX_EPISODE_STEPS
-
 # 运行配置汇总：由上方 USER_* 参数自动组装，通常不要直接修改该字典。
 USER_RUNTIME_CONFIG = {
     "output_root": USER_OUTPUT_ROOT,
     "run_name": USER_RUN_NAME,
     "num_steps": USER_NUM_STEPS,
-    "max_episode_steps": USER_MAX_EPISODE_STEPS,
     "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
     "freeze_latent_during_formal_rl": USER_FREEZE_LATENT_DURING_FORMAL_RL,
-    "show_carla_ue4_window": USER_SHOW_CARLA_UE4_WINDOW,
-    "show_pygame_window": USER_SHOW_PYGAME_WINDOW,
-    "show_opencv_display": USER_SHOW_OPENCV_PLAYBACK_WINDOW,
-    "show_reward_cost_window": USER_SHOW_FORMAL_REWARD_COST_IMAGE_WINDOW,
+    "show_carla_ue4_window": envcfg.USER_FORMAL_RL_SHOW_CARLA_UE4_WINDOW,
+    "show_pygame_window": envcfg.USER_FORMAL_RL_SHOW_PYGAME_WINDOW,
+    "show_opencv_display": envcfg.USER_FORMAL_RL_SHOW_OPENCV_DISPLAY,
+    "show_reward_cost_window": envcfg.USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW,
     "eval_interval": USER_EVAL_INTERVAL,
     "record_interval": USER_RECORD_INTERVAL,
     "num_eval_episodes": USER_NUM_EVAL_EPISODES,
@@ -198,38 +184,6 @@ USER_RUNTIME_CONFIG = {
 FORMAL_RL_ENTRYPOINT_SCRIPT = "train_ego_rl.py"
 FORMAL_RL_TRAINING_PHASE = "formal_rl"
 
-LOCKED_FORMAL_CLI_OPTIONS = {
-    "--env-model-dir",
-    "--initial_collection_steps",
-    "--initial-collection-steps",
-    "--initial_learning_steps",
-    "--initial-learning-steps",
-    "--num-vehicles",
-    "--npc-spawn-exclusion-radius",
-    "--desired-speed",
-    "--cost-desired-speed-mps",
-    "--formal-max-steer",
-    "--formal-max-steer-control-delta",
-    "--max-steer-delta",
-    "--max-steer-control-delta",
-    "--min-ego-speed",
-    "--anti-stall-speed",
-    "--min-moving-throttle",
-    "--anti-stall-throttle",
-    "--max-brake",
-    "--show-all-visualization-pages",
-    "--no-show-all-visualization-pages",
-    "--enable-display",
-    "--no-enable-display",
-    "--show-opencv-display",
-    "--no-show-opencv-display",
-    "--carla-render-offscreen",
-    "--no-carla-render-offscreen",
-    "--show-formal-reward-window",
-    "--no-show-formal-reward-window",
-}
-LOCKED_FORMAL_CLI_PREFIXES = ("--tm-", "--no-tm-")
-
 # envmodel 读取目录只读别名：真实路径在 envparameter.py 中统一配置。
 USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
 
@@ -255,39 +209,12 @@ def _is_help_requested(argv):
     return any(arg in ("-h", "--help") for arg in cli_args)
 
 
-def _reject_cli_formal_locked_overrides(argv):
-    cli_args = sys.argv[1:] if argv is None else list(argv)
-    for arg in cli_args:
-        option = arg.split("=", 1)[0]
-        if option in LOCKED_FORMAL_CLI_OPTIONS or option.startswith(
-            LOCKED_FORMAL_CLI_PREFIXES
-        ):
-            raise RuntimeError(
-                "正式 RL 的 envmodel/交通流/速度/actor-only 控制参数只能在 "
-                f"envparameter.py 中统一配置，请删除命令行覆盖：{option}"
-            )
-
-
 def _prepare_locked_environment_model():
     metadata = envcfg.load_environment_model_metadata()
     contract = envcfg.load_environment_model_contract(metadata)
     context = envcfg.load_environment_model_context(metadata)
     envcfg.apply_environment_model_contract(USER_ENVIRONMENT_PARAMS, contract)
     envcfg.apply_environment_model_training_context(USER_ENVIRONMENT_PARAMS, context)
-    safety = contract["algorithm_safety"]
-    USER_ALGORITHM_CONFIG["action_repeat"] = int(safety["action_repeat"])
-    USER_ALGORITHM_CONFIG["budget"] = float(safety["budget"])
-    USER_ALGORITHM_CONFIG["gamma_c"] = float(safety["gamma_c"])
-    USER_ALGORITHM_CONFIG["max_episode_steps"] = USER_ENVIRONMENT_PARAMS[
-        "max_time_episode"
-    ]
-    USER_CLI_DEFAULTS["desired_speed"] = USER_ENVIRONMENT_PARAMS["desired_speed"]
-    USER_CLI_DEFAULTS["cost_desired_speed_mps"] = USER_ENVIRONMENT_PARAMS[
-        "cost_desired_speed_mps"
-    ]
-    USER_CLI_DEFAULTS["max_episode_steps"] = USER_ENVIRONMENT_PARAMS[
-        "max_time_episode"
-    ]
     envcfg.validate_formal_rl_locked_to_envmodel(
         USER_ENVIRONMENT_PARAMS,
         USER_ALGORITHM_CONFIG,
@@ -305,17 +232,17 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"ENV_MODEL_SOURCE={metadata.get('source_log_dir')}")
     print(f"NUM_STEPS={USER_NUM_STEPS}")
     print(f"NPC_VEHICLES={USER_ENVIRONMENT_PARAMS['number_of_vehicles']}")
-    print(f"EGO_SPEED={USER_ENVIRONMENT_PARAMS['target_speed_mps']:.1f}m/s")
+    print(f"EGO_SPEED={USER_ENVIRONMENT_PARAMS['target_speed_mps']:.6f}m/s")
     print(f"BUDGET={USER_ALGORITHM_CONFIG['budget']}")
     print("FORMAL_RL_CONTROL=actor_only_no_pid_no_anti_stall_no_steer_clamp")
     print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")
     print(f"FREEZE_LATENT_DURING_FORMAL_RL={USER_FREEZE_LATENT_DURING_FORMAL_RL}")
-    print(f"REWARD_COST_WINDOW={USER_SHOW_FORMAL_REWARD_COST_IMAGE_WINDOW}")
+    print(f"REWARD_COST_WINDOW={envcfg.USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW}")
     print("=" * 72)
 
 
-def main(argv=None):
-    _reject_cli_formal_locked_overrides(argv)
+def _run(argv=None):
+    envcfg.reject_carla_environment_cli_overrides(argv, FORMAL_RL_ENTRYPOINT_SCRIPT)
     if not _is_help_requested(argv):
         metadata = _prepare_locked_environment_model()
         _print_formal_rl_startup_banner(metadata)
@@ -324,7 +251,20 @@ def main(argv=None):
         training_phase=FORMAL_RL_TRAINING_PHASE,
         default_overrides=USER_CLI_DEFAULTS,
         algo_config_overrides=USER_ALGORITHM_CONFIG,
+        environment_params_overrides=USER_ENVIRONMENT_PARAMS,
     )
+
+
+def main(argv=None):
+    with runtime_logging_context(
+        "train_ego_rl",
+        argv=argv,
+        user_runtime_config=USER_RUNTIME_CONFIG,
+        environment_params=USER_ENVIRONMENT_PARAMS,
+        algorithm_config=USER_ALGORITHM_CONFIG,
+        cli_defaults=USER_CLI_DEFAULTS,
+    ):
+        _run(argv)
 
 
 if __name__ == "__main__":
