@@ -26,6 +26,12 @@ USER_RUN_NAME = "envmodel"
 # 初始环境采集步数：只采集真实 CARLA 交互数据，不更新策略。
 USER_INITIAL_COLLECTION_STEPS = 2000
 
+# 采集课程比例：由 USER_INITIAL_COLLECTION_STEPS 自动换算成三阶段步数。
+# 默认 2000 步时为 explore=400、mixed=700、strict=900。
+USER_COLLECTION_EXPLORE_FRACTION = 0.20
+USER_COLLECTION_MIXED_FRACTION = 0.35
+USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.45
+
 # 初始 latent/envmodel 学习步数：使用已采集 replay 预训练环境模型。
 USER_INITIAL_LEARNING_STEPS = 80000
 
@@ -133,6 +139,9 @@ USER_RUNTIME_CONFIG = {
     "output_root": USER_OUTPUT_ROOT,
     "run_name": USER_RUN_NAME,
     "initial_collection_steps": USER_INITIAL_COLLECTION_STEPS,
+    "collection_explore_fraction": USER_COLLECTION_EXPLORE_FRACTION,
+    "collection_mixed_fraction": USER_COLLECTION_MIXED_FRACTION,
+    "collection_strict_route_fraction": USER_COLLECTION_STRICT_ROUTE_FRACTION,
     "initial_learning_steps": USER_INITIAL_LEARNING_STEPS,
     "num_steps": ENV_MODEL_INTERNAL_PROGRESS_STEPS,
     "show_carla_ue4_window": envcfg.USER_ENV_MODEL_SHOW_CARLA_UE4_WINDOW,

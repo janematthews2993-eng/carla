@@ -90,6 +90,23 @@ def test_collection_curriculum_plan_accepts_entrypoint_fractions():
     assert plan["strict_start_fraction"] == pytest.approx(0.75)
 
 
+def test_train_env_model_exposes_collection_fraction_config():
+    import train_env_model
+
+    assert train_env_model.USER_COLLECTION_EXPLORE_FRACTION == pytest.approx(0.20)
+    assert train_env_model.USER_COLLECTION_MIXED_FRACTION == pytest.approx(0.35)
+    assert train_env_model.USER_COLLECTION_STRICT_ROUTE_FRACTION == pytest.approx(0.45)
+    assert train_env_model.USER_RUNTIME_CONFIG["collection_explore_fraction"] == pytest.approx(
+        0.20
+    )
+    assert train_env_model.USER_RUNTIME_CONFIG["collection_mixed_fraction"] == pytest.approx(
+        0.35
+    )
+    assert train_env_model.USER_RUNTIME_CONFIG[
+        "collection_strict_route_fraction"
+    ] == pytest.approx(0.45)
+
+
 def test_collection_curriculum_weights_grow_and_actions_stay_bounded():
     env = _CollectionEnv()
     env.collection_strict_route_enabled = False
