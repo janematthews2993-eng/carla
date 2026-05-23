@@ -457,6 +457,12 @@ USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 0
 # 离路终止宽限步数：0 表示离路立即按终止处理。
 USER_OFFROAD_TERMINAL_GRACE_STEPS = 0
 
+# envmodel 采集阶段压实线/离路宽限步数：过滤单帧传感器抖动，正式 RL 不使用。
+USER_COLLECTION_SOLID_OR_OFFROAD_TERMINAL_GRACE_STEPS = 8
+
+# envmodel 采集阶段离路宽限步数：过滤单帧离路误触发，正式 RL 不使用。
+USER_COLLECTION_OFFROAD_TERMINAL_GRACE_STEPS = 8
+
 # 是否启用离路终止：True 表示车辆离开道路即终止。
 USER_TERMINATE_ON_OFFROAD = True
 
@@ -1033,6 +1039,8 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "collection_random_steer_limit",
     "collection_action_brake_cap",
     "collection_pid_noise_brake_cap",
+    "collection_solid_or_offroad_terminal_grace_steps",
+    "collection_offroad_terminal_grace_steps",
     "terminate_on_offroad",
     "formal_terminate_on_solid_or_offroad",
     "solid_or_offroad_terminal_grace_steps",
@@ -1336,8 +1344,14 @@ def _base_environment_params(runtime_config=None):
             "solid_or_offroad_terminal_grace_steps": (
                 USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS
             ),
+            "collection_solid_or_offroad_terminal_grace_steps": (
+                USER_COLLECTION_SOLID_OR_OFFROAD_TERMINAL_GRACE_STEPS
+            ),
             "terminate_on_offroad": USER_TERMINATE_ON_OFFROAD,
             "offroad_terminal_grace_steps": USER_OFFROAD_TERMINAL_GRACE_STEPS,
+            "collection_offroad_terminal_grace_steps": (
+                USER_COLLECTION_OFFROAD_TERMINAL_GRACE_STEPS
+            ),
             "terminate_on_route_deviation": USER_TERMINATE_ON_ROUTE_DEVIATION,
             "route_deviation_terminal_distance": (
                 USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M

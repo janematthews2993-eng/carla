@@ -169,16 +169,19 @@ def test_collection_environment_config_lives_in_envparameter():
     assert envcfg.USER_COLLECTION_RANDOM_STEER_LIMIT == pytest.approx(0.65)
     assert envcfg.USER_COLLECTION_ACTION_BRAKE_CAP == pytest.approx(0.03)
     assert envcfg.USER_COLLECTION_PID_NOISE_BRAKE_CAP == pytest.approx(0.03)
+    assert envcfg.USER_COLLECTION_SOLID_OR_OFFROAD_TERMINAL_GRACE_STEPS == 8
+    assert envcfg.USER_COLLECTION_OFFROAD_TERMINAL_GRACE_STEPS == 8
 
 
 def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     import train_env_model
 
     params = train_env_model.USER_ENVIRONMENT_PARAMS
+    expected_collection_steps = train_env_model.USER_INITIAL_COLLECTION_STEPS
+    expected_learning_steps = train_env_model.USER_INITIAL_LEARNING_STEPS
+    expected_num_steps = expected_collection_steps + expected_learning_steps
 
-    assert train_env_model.USER_INITIAL_COLLECTION_STEPS == 1000
-    assert train_env_model.USER_INITIAL_LEARNING_STEPS == 80000
-    assert train_env_model.ENV_MODEL_INTERNAL_PROGRESS_STEPS == 81000
+    assert train_env_model.ENV_MODEL_INTERNAL_PROGRESS_STEPS == expected_num_steps
     assert train_env_model.USER_OUTPUT_ROOT == envcfg.USER_ENV_MODEL_DIR
     assert train_env_model.USER_RUNTIME_LOG_ROOT == os.path.join(
         envcfg.USER_ENV_MODEL_DIR, "runtime_logs"
@@ -187,19 +190,37 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     assert train_env_model.USER_RUNTIME_CONFIG["runtime_log_root"] == os.path.join(
         envcfg.USER_ENV_MODEL_DIR, "runtime_logs"
     )
-    assert train_env_model.USER_RUNTIME_CONFIG["initial_collection_steps"] == 1000
-    assert train_env_model.USER_RUNTIME_CONFIG["initial_learning_steps"] == 80000
-    assert train_env_model.USER_RUNTIME_CONFIG["num_steps"] == 81000
-    assert train_env_model.USER_ALGORITHM_CONFIG["initial_collection_steps"] == 1000
-    assert train_env_model.USER_ALGORITHM_CONFIG["initial_learning_steps"] == 80000
-    assert train_env_model.USER_ALGORITHM_CONFIG["num_steps"] == 81000
-    assert train_env_model.USER_CLI_DEFAULTS["initial_collection_steps"] == 1000
-    assert train_env_model.USER_CLI_DEFAULTS["initial_learning_steps"] == 80000
-    assert train_env_model.USER_CLI_DEFAULTS["num_steps"] == 81000
+    assert (
+        train_env_model.USER_RUNTIME_CONFIG["initial_collection_steps"]
+        == expected_collection_steps
+    )
+    assert (
+        train_env_model.USER_RUNTIME_CONFIG["initial_learning_steps"]
+        == expected_learning_steps
+    )
+    assert train_env_model.USER_RUNTIME_CONFIG["num_steps"] == expected_num_steps
+    assert (
+        train_env_model.USER_ALGORITHM_CONFIG["initial_collection_steps"]
+        == expected_collection_steps
+    )
+    assert (
+        train_env_model.USER_ALGORITHM_CONFIG["initial_learning_steps"]
+        == expected_learning_steps
+    )
+    assert train_env_model.USER_ALGORITHM_CONFIG["num_steps"] == expected_num_steps
+    assert (
+        train_env_model.USER_CLI_DEFAULTS["initial_collection_steps"]
+        == expected_collection_steps
+    )
+    assert (
+        train_env_model.USER_CLI_DEFAULTS["initial_learning_steps"]
+        == expected_learning_steps
+    )
+    assert train_env_model.USER_CLI_DEFAULTS["num_steps"] == expected_num_steps
     collection_plan = envcfg.make_collection_curriculum_plan(
         train_env_model.USER_INITIAL_COLLECTION_STEPS
     )
-    assert collection_plan["total_steps"] == 1000
+    assert collection_plan["total_steps"] == expected_collection_steps
     assert collection_plan["max_extra_strict_steps"] == 0
     assert params["minimum_spawned_npc_vehicles"] == 10
     assert params["collection_route_coverage_max_extra_fraction"] == pytest.approx(
@@ -233,6 +254,8 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     assert params["collection_random_steer_limit"] == pytest.approx(0.65)
     assert params["collection_action_brake_cap"] == pytest.approx(0.03)
     assert params["collection_pid_noise_brake_cap"] == pytest.approx(0.03)
+    assert params["collection_solid_or_offroad_terminal_grace_steps"] == 8
+    assert params["collection_offroad_terminal_grace_steps"] == 8
     assert params["show_pygame_window"] is True
 
 

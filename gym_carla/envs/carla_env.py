@@ -406,6 +406,15 @@ class CarlaEnv(gym.Env):
             0,
             int(params['solid_or_offroad_terminal_grace_steps']),
         )
+        self.collection_solid_or_offroad_terminal_grace_steps = max(
+            0,
+            int(
+                params.get(
+                    'collection_solid_or_offroad_terminal_grace_steps',
+                    self.solid_or_offroad_terminal_grace_steps,
+                )
+            ),
+        )
         self.terminate_on_route_deviation = bool(params['terminate_on_route_deviation'])
         self.route_deviation_terminal_distance = max(
             0.0,
@@ -441,6 +450,15 @@ class CarlaEnv(gym.Env):
             0,
             int(params['offroad_terminal_grace_steps']),
         )
+        self.collection_offroad_terminal_grace_steps = max(
+            0,
+            int(
+                params.get(
+                    'collection_offroad_terminal_grace_steps',
+                    self.offroad_terminal_grace_steps,
+                )
+            ),
+        )
         self.route_deviation_grace_steps = max(
             0,
             int(params['route_deviation_grace_steps']),
@@ -449,9 +467,11 @@ class CarlaEnv(gym.Env):
         self.offroad_consecutive_steps = 0
         self.solid_or_offroad_consecutive_steps = 0
         self.route_deviation_consecutive_steps = 0
-        self._effective_offroad_terminal_grace_steps = self.offroad_terminal_grace_steps
+        self._effective_offroad_terminal_grace_steps = (
+            self._active_offroad_terminal_grace_steps()
+        )
         self._effective_solid_or_offroad_terminal_grace_steps = (
-            self.solid_or_offroad_terminal_grace_steps
+            self._active_solid_or_offroad_terminal_grace_steps()
         )
         self._effective_route_deviation_grace_steps = self.route_deviation_grace_steps
         self._last_offroad_active = False
@@ -619,6 +639,14 @@ class CarlaEnv(gym.Env):
 
     def set_collection_mode(self, enabled: bool):
         self.collection_mode = bool(enabled)
+        self._effective_offroad_terminal_grace_steps = (
+            self._effective_terminal_grace(self._active_offroad_terminal_grace_steps())
+        )
+        self._effective_solid_or_offroad_terminal_grace_steps = (
+            self._effective_terminal_grace(
+                self._active_solid_or_offroad_terminal_grace_steps()
+            )
+        )
         if not self.collection_mode:
             self._route_guided_control_pending = None
             self._last_route_guided_diagnostics = {}
@@ -913,6 +941,15 @@ class CarlaEnv(gym.Env):
 
         max_reset_retries = self.reset_max_retries
         last_reset_error = None
+
+        def reset_stage(stage, reset_attempt, **payload):
+            payload.update({
+                "stage": stage,
+                "reset_attempt": reset_attempt + 1,
+                "episode_token": int(self.episode_token),
+            })
+            self._runtime_event("carla_reset_stage", payload)
+
         for reset_attempt in range(max_reset_retries):  # NOSONAR
                 self._runtime_event(
                     "carla_reset_start",
@@ -923,6 +960,7 @@ class CarlaEnv(gym.Env):
                     },
                 )
                 self.episode_token += 1
+                reset_stage("clear_actors_start", reset_attempt)
                 self._deactivate_sensor_managers()
                 # Delete NPC
                 self._clear_all_actors()
@@ -930,6 +968,7 @@ class CarlaEnv(gym.Env):
                 self.vehicle_list.clear()
                 self.walker_list.clear()
                 self.walker_ai_list.clear()
+                reset_stage("clear_actors_complete", reset_attempt)
 
                 # Clear local route planer
                 self.local_route_planer = None
@@ -995,11 +1034,13 @@ class CarlaEnv(gym.Env):
                 self.solid_or_offroad_consecutive_steps = 0
                 self.route_deviation_consecutive_steps = 0
                 self._effective_offroad_terminal_grace_steps = (
-                    self._effective_terminal_grace(self.offroad_terminal_grace_steps)
+                    self._effective_terminal_grace(
+                        self._active_offroad_terminal_grace_steps()
+                    )
                 )
                 self._effective_solid_or_offroad_terminal_grace_steps = (
                     self._effective_terminal_grace(
-                        self.solid_or_offroad_terminal_grace_steps
+                        self._active_solid_or_offroad_terminal_grace_steps()
                     )
                 )
                 self._effective_route_deviation_grace_steps = (
@@ -1042,13 +1083,16 @@ class CarlaEnv(gym.Env):
 
                 self.time_step = 0
                 # Traffic Manager
+                reset_stage("traffic_manager_start", reset_attempt)
                 self._set_synchronous_mode(True)
                 self._set_traffic_manager()
+                reset_stage("traffic_manager_complete", reset_attempt)
 
                 # Spawn the ego vehicle 
     
                 ego_spawn_times = 0
                 ego_spawned = False
+                reset_stage("ego_spawn_start", reset_attempt)
                 while ego_spawn_times < self.max_ego_spawn_times:
                     self.start_transform = vec2carla_transform(self.start)
                     if self._try_spawn_ego_vehicle_at(self.start_transform):
@@ -1058,6 +1102,11 @@ class CarlaEnv(gym.Env):
                         print("Spawn vehicle Again!")
                         ego_spawn_times += 1
                         time.sleep(self.ego_spawn_retry_sleep)
+                reset_stage(
+                    "ego_spawn_complete" if ego_spawned else "ego_spawn_failed",
+                    reset_attempt,
+                    ego_spawn_attempts=int(ego_spawn_times + (1 if ego_spawned else 0)),
+                )
                 if not ego_spawned:
                     last_reset_error = RuntimeError(
                         f"Failed to spawn ego after {self.max_ego_spawn_times} tries "
@@ -1076,6 +1125,7 @@ class CarlaEnv(gym.Env):
 
                 # Spawn surrounding vehicles. The configured number is the target
                 # NPC count, excluding the ego vehicle.
+                reset_stage("npc_spawn_start", reset_attempt)
                 self.number_of_vehicles = self._effective_npc_vehicle_count()
                 requested_npc_vehicles = max(0, int(self.number_of_vehicles))
                 self.requested_npc_vehicles = requested_npc_vehicles
@@ -1104,6 +1154,13 @@ class CarlaEnv(gym.Env):
                         float(self.npc_base1_spawn_radius_m),
                     ))
                 self.spawned_npc_vehicles = spawned_npc_vehicles
+                reset_stage(
+                    "npc_spawn_complete",
+                    reset_attempt,
+                    requested_npc_vehicles=int(requested_npc_vehicles),
+                    spawned_npc_vehicles=int(spawned_npc_vehicles),
+                    spawn_candidates=int(len(vehicle_spawn_candidates)),
+                )
                 minimum_spawned = min(
                     requested_npc_vehicles,
                     int(self.minimum_spawned_npc_vehicles),
@@ -1138,11 +1195,12 @@ class CarlaEnv(gym.Env):
                 while count > 0:
                     if self._try_spawn_random_walker_at(random.choice(self.walker_spawn_points)):
                         count -= 1
-                    
+
                 # Reset Display_manager
                 self.display_manager.clear()
 
                 # Add sensors
+                reset_stage("sensor_setup_start", reset_attempt)
                 self.collision_sensor = CollisionSensor(
                     self.ego,
                     episode_token=self.episode_token,
@@ -1203,8 +1261,14 @@ class CarlaEnv(gym.Env):
                     episode_token=self.episode_token,
                     episode_token_getter=self._current_episode_token)
                 self.sensor_list.append(self.lidar.sensor)
+                reset_stage(
+                    "sensor_setup_complete",
+                    reset_attempt,
+                    sensor_count=int(len(self.sensor_list)),
+                )
 
                 # Set destination
+                reset_stage("route_setup_start", reset_attempt)
                 start_transform = self.ego.get_transform()
     
                 self.dest_transform = vec2carla_transform(self.destination)
@@ -1228,6 +1292,12 @@ class CarlaEnv(gym.Env):
                     self._route_progress_and_deviation(start_transform.location)
                 )
                 self._last_route_progress_delta = 0.0
+                reset_stage(
+                    "route_setup_complete",
+                    reset_attempt,
+                    route_length=int(len(route)),
+                    route_deviation_m=float(self._last_route_deviation),
+                )
 
                 if self._route_guided_pid_enabled():
                     self.controller = VehiclePIDController(
@@ -1262,6 +1332,12 @@ class CarlaEnv(gym.Env):
                 warmup_ticks = max(3, self.physics_ticks_per_step)
                 if self._route_guided_pid_enabled():
                     warmup_ticks = max(warmup_ticks, self.route_guided_reset_warmup_ticks)
+                reset_stage(
+                    "reset_warmup_start",
+                    reset_attempt,
+                    warmup_ticks=int(warmup_ticks),
+                    route_guided_used=bool(self._route_guided_pid_enabled()),
+                )
                 for _ in range(warmup_ticks):
                     if self._route_guided_pid_enabled():
                         warmup_action = self.route_guided_action()
@@ -1283,6 +1359,7 @@ class CarlaEnv(gym.Env):
                             route_guided_used=self._route_guided_pid_enabled(),
                         )
                     )
+                reset_stage("reset_warmup_complete", reset_attempt)
                 if self.local_route_planer is not None:
                     self.local_waypoints, _, self.front_vehicle, _ = (
                         self.local_route_planer.run_step()
@@ -1295,7 +1372,8 @@ class CarlaEnv(gym.Env):
                     self._last_route_progress_delta = 0.0
                     self._motion_counters_refreshed_step = -1
                 # local birdeye render first in order to have bev data
-                
+
+                reset_stage("obs_build_start", reset_attempt)
                 self.local_birdeye_render.render()
                 self.lidar.birdeye = self.local_birdeye_render.data
                 self.display_manager.render()
@@ -1303,6 +1381,7 @@ class CarlaEnv(gym.Env):
                 obs = self._get_obs()
                 self.info.update(self._get_cost())
                 self.info.update(self._get_step_info(False))
+                reset_stage("obs_build_complete", reset_attempt)
                 self._runtime_event(
                     "carla_reset_complete",
                     {
@@ -1990,7 +2069,7 @@ class CarlaEnv(gym.Env):
 
     def _effective_terminal_grace(self, base_grace):
         base_grace = max(0, int(base_grace))
-        if not self.formal_curriculum_enabled:
+        if self.collection_mode or not self.formal_curriculum_enabled:
             return base_grace
         progress = float(self.formal_curriculum_total_steps) / float(
             max(1, self.formal_curriculum_warmup_steps)
@@ -1999,6 +2078,19 @@ class CarlaEnv(gym.Env):
         initial_grace = int(math.ceil(base_grace * self.formal_curriculum_initial_grace_multiplier))
         final_grace = base_grace
         return int(round(initial_grace + (final_grace - initial_grace) * progress))
+
+    def _active_offroad_terminal_grace_steps(self):
+        if getattr(self, "collection_mode", False):
+            return max(0, int(getattr(self, "collection_offroad_terminal_grace_steps", 0)))
+        return max(0, int(getattr(self, "offroad_terminal_grace_steps", 0)))
+
+    def _active_solid_or_offroad_terminal_grace_steps(self):
+        if getattr(self, "collection_mode", False):
+            return max(
+                0,
+                int(getattr(self, "collection_solid_or_offroad_terminal_grace_steps", 0)),
+            )
+        return max(0, int(getattr(self, "solid_or_offroad_terminal_grace_steps", 0)))
 
     @classmethod
     def _lane_marking_type_name(cls, marking):
@@ -2242,11 +2334,13 @@ class CarlaEnv(gym.Env):
             self._effective_terminal_grace(self.route_deviation_grace_steps)
         )
         self._effective_offroad_terminal_grace_steps = (
-            self._effective_terminal_grace(self.offroad_terminal_grace_steps)
+            self._effective_terminal_grace(
+                self._active_offroad_terminal_grace_steps()
+            )
         )
         self._effective_solid_or_offroad_terminal_grace_steps = (
             self._effective_terminal_grace(
-                self.solid_or_offroad_terminal_grace_steps
+                self._active_solid_or_offroad_terminal_grace_steps()
             )
         )
 

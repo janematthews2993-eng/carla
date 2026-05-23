@@ -47,6 +47,10 @@ def _base_terminal_env(collection_mode=True):
     env.collection_stalled_consecutive_steps = 0
     env.collection_stalled_terminal_grace_steps = 24
     env._last_route_progress_delta = 0.0
+    env._last_boundary_violation = {}
+    env.applied_control = np.array([0.0, 0.0, 0.0], dtype=np.float32)
+    env.steer_safety_clamped = False
+    env._get_state = lambda: np.array([0.0, 0.0, 0.0], dtype=np.float32)
     return env
 
 
@@ -140,6 +144,104 @@ def _base_recovery_env(speed=0.0, progress=0.0, deviation=0.0, yaw=0.0):
     )
     env._get_state = lambda: np.array([0.0, yaw, 0.0], dtype=np.float32)
     return env
+
+
+def test_collection_solid_or_offroad_grace_delays_single_frame_terminal():
+    env = _base_terminal_env(collection_mode=True)
+    env.formal_terminate_on_solid_or_offroad = True
+    env._effective_solid_or_offroad_terminal_grace_steps = 8
+
+    def refresh_violation_counters():
+        env._last_solid_or_offroad_active = True
+        env.solid_or_offroad_consecutive_steps = 1
+        env._last_offroad_active = False
+        env.offroad_consecutive_steps = 0
+        env._last_boundary_violation = {"source": "wheel_offroad", "wheel_index": 1}
+
+    env._refresh_violation_counters = refresh_violation_counters
+
+    assert env._terminal() is False
+    assert env.terminal_reason == ""
+
+
+def test_collection_solid_or_offroad_grace_still_terminates_after_limit():
+    env = _base_terminal_env(collection_mode=True)
+    env.formal_terminate_on_solid_or_offroad = True
+    env._effective_solid_or_offroad_terminal_grace_steps = 8
+
+    def refresh_violation_counters():
+        env._last_solid_or_offroad_active = True
+        env.solid_or_offroad_consecutive_steps = 9
+        env._last_offroad_active = False
+        env.offroad_consecutive_steps = 0
+        env._last_boundary_violation = {"source": "wheel_offroad", "wheel_index": 1}
+
+    env._refresh_violation_counters = refresh_violation_counters
+
+    assert env._terminal() is True
+    assert env.isSolidOrOffroad is True
+    assert env.terminal_reason == "solid_or_offroad_wheel"
+
+
+def test_formal_solid_or_offroad_keeps_zero_grace_terminal():
+    env = _base_terminal_env(collection_mode=False)
+    env.formal_terminate_on_solid_or_offroad = True
+    env._effective_solid_or_offroad_terminal_grace_steps = 0
+
+    def refresh_violation_counters():
+        env._last_solid_or_offroad_active = True
+        env.solid_or_offroad_consecutive_steps = 1
+        env._last_offroad_active = False
+        env.offroad_consecutive_steps = 0
+        env._last_boundary_violation = {"source": "lane_invasion_sensor"}
+
+    env._refresh_violation_counters = refresh_violation_counters
+
+    assert env._terminal() is True
+    assert env.terminal_reason == "solid_or_offroad_wheel"
+
+
+def test_collection_offroad_grace_delays_then_terminates():
+    env = _base_terminal_env(collection_mode=True)
+    env._effective_offroad_terminal_grace_steps = 8
+
+    def refresh_single_frame():
+        env._last_solid_or_offroad_active = False
+        env.solid_or_offroad_consecutive_steps = 0
+        env._last_offroad_active = True
+        env.offroad_consecutive_steps = 1
+
+    env._refresh_violation_counters = refresh_single_frame
+
+    assert env._terminal() is False
+    assert env.terminal_reason == ""
+
+    def refresh_after_limit():
+        env._last_solid_or_offroad_active = False
+        env.solid_or_offroad_consecutive_steps = 0
+        env._last_offroad_active = True
+        env.offroad_consecutive_steps = 9
+
+    env._refresh_violation_counters = refresh_after_limit
+
+    assert env._terminal() is True
+    assert env.terminal_reason == "off_drivable_road"
+
+
+def test_formal_offroad_keeps_zero_grace_terminal():
+    env = _base_terminal_env(collection_mode=False)
+    env._effective_offroad_terminal_grace_steps = 0
+
+    def refresh_violation_counters():
+        env._last_solid_or_offroad_active = False
+        env.solid_or_offroad_consecutive_steps = 0
+        env._last_offroad_active = True
+        env.offroad_consecutive_steps = 1
+
+    env._refresh_violation_counters = refresh_violation_counters
+
+    assert env._terminal() is True
+    assert env.terminal_reason == "off_drivable_road"
 
 
 def test_route_deviation_grace_zero_terminates_same_step():
