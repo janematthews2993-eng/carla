@@ -198,10 +198,10 @@ USER_DOWNLOAD_NPC_TM_DISTANCE_M = 2.0
 # ------------------------------------------------------------------------------
 # 交通流参数：按下载目录基线对齐。
 # NPC 目标车辆数：不包含 ego 车，影响环境交通密度。
-USER_NPC_VEHICLES = 0
+USER_NPC_VEHICLES = 50
 
-# NPC 最少成功生成数：0 NPC 采集时不能强制要求生成车辆。
-USER_MINIMUM_SPAWNED_NPC_VEHICLES = 0
+# NPC 最少成功生成数：目标 50 NPC 时至少生成 10 辆，避免静默采集空交通。
+USER_MINIMUM_SPAWNED_NPC_VEHICLES = min(10, USER_NPC_VEHICLES)
 
 # NPC 生成模式：使用 base1 规则保持与下载目录的随机生成行为一致。
 USER_NPC_SPAWN_MODE = "base1"
@@ -552,9 +552,9 @@ USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS = 40000
 
 # 采集三阶段比例：早期强随机、中期混合、末期 strict route PID。
 # 真实步数由 train_env_model.py 的 USER_INITIAL_COLLECTION_STEPS 自动计算。
-USER_COLLECTION_EXPLORE_FRACTION = 0.45
-USER_COLLECTION_MIXED_FRACTION = 0.40
-USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.15
+USER_COLLECTION_EXPLORE_FRACTION = 0.25
+USER_COLLECTION_MIXED_FRACTION = 0.25
+USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.50
 
 # 采集纯随机起步比例：前 12% 不混入全局路线 PID，除非触发恢复或 strict。
 USER_COLLECTION_PURE_RANDOM_FRACTION = 0.12
@@ -746,23 +746,23 @@ def make_collection_curriculum_plan(
         USER_COLLECTION_EXPLORE_FRACTION
         if explore_fraction is None
         else explore_fraction,
-        0.45,
+        USER_COLLECTION_EXPLORE_FRACTION,
     )
     mixed_fraction = _clamped_fraction(
         USER_COLLECTION_MIXED_FRACTION if mixed_fraction is None else mixed_fraction,
-        0.40,
+        USER_COLLECTION_MIXED_FRACTION,
     )
     strict_fraction = _clamped_fraction(
         USER_COLLECTION_STRICT_ROUTE_FRACTION
         if strict_route_fraction is None
         else strict_route_fraction,
-        0.15,
+        USER_COLLECTION_STRICT_ROUTE_FRACTION,
     )
     fraction_sum = explore_fraction + mixed_fraction + strict_fraction
     if fraction_sum <= 0.0:
-        explore_fraction = 0.45
-        mixed_fraction = 0.40
-        strict_fraction = 0.15
+        explore_fraction = USER_COLLECTION_EXPLORE_FRACTION
+        mixed_fraction = USER_COLLECTION_MIXED_FRACTION
+        strict_fraction = USER_COLLECTION_STRICT_ROUTE_FRACTION
         fraction_sum = 1.0
     explore_fraction /= fraction_sum
     mixed_fraction /= fraction_sum
@@ -792,7 +792,9 @@ def make_collection_curriculum_plan(
         explore_steps = int(round(total_steps * explore_fraction))
         strict_route_steps = int(round(total_steps * strict_fraction))
         explore_steps = max(1, min(total_steps - 2, explore_steps))
-        strict_route_steps = max(1, min(total_steps - explore_steps - 1, strict_route_steps))
+        strict_route_steps = max(
+            1, min(total_steps - explore_steps - 1, strict_route_steps)
+        )
         mixed_steps = total_steps - explore_steps - strict_route_steps
         if mixed_steps <= 0:
             if explore_steps >= strict_route_steps and explore_steps > 1:
@@ -1234,12 +1236,8 @@ def _base_environment_params(runtime_config=None):
                 USER_DOWNLOAD_EGO_COST_SPEED_LIMIT_KMH
             ),
             "download_npc_speed_policy": USER_DOWNLOAD_NPC_SPEED_POLICY,
-            "download_npc_tm_speed_difference": (
-                USER_DOWNLOAD_NPC_TM_SPEED_DIFFERENCE
-            ),
-            "download_npc_tm_target_speed_mps": (
-                USER_DOWNLOAD_NPC_TM_TARGET_SPEED_MPS
-            ),
+            "download_npc_tm_speed_difference": (USER_DOWNLOAD_NPC_TM_SPEED_DIFFERENCE),
+            "download_npc_tm_target_speed_mps": (USER_DOWNLOAD_NPC_TM_TARGET_SPEED_MPS),
             "download_npc_tm_ignore_lights_percentage": (
                 USER_DOWNLOAD_NPC_TM_IGNORE_LIGHTS_PERCENTAGE
             ),
@@ -1448,9 +1446,7 @@ def _base_environment_params(runtime_config=None):
             "collection_explore_fraction": (
                 collection_curriculum_plan["explore_fraction"]
             ),
-            "collection_mixed_fraction": (
-                collection_curriculum_plan["mixed_fraction"]
-            ),
+            "collection_mixed_fraction": (collection_curriculum_plan["mixed_fraction"]),
             "collection_strict_route_fraction": (
                 collection_curriculum_plan["strict_route_fraction"]
             ),

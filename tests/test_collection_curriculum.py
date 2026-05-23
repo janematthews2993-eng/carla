@@ -94,22 +94,22 @@ def test_collection_curriculum_plan_scales_from_total_steps():
     plan_40000 = make_collection_curriculum_plan(40000)
     plan_5000 = make_collection_curriculum_plan(5000)
 
-    assert plan_2000["explore_steps"] == 900
-    assert plan_2000["mixed_steps"] == 800
-    assert plan_2000["strict_route_steps"] == 300
-    assert plan_2000["strict_start_step"] == 1700
+    assert plan_2000["explore_steps"] == 500
+    assert plan_2000["mixed_steps"] == 500
+    assert plan_2000["strict_route_steps"] == 1000
+    assert plan_2000["strict_start_step"] == 1000
     assert plan_2000["max_extra_strict_steps"] == 1000
 
-    assert plan_40000["explore_steps"] == 18000
-    assert plan_40000["mixed_steps"] == 16000
-    assert plan_40000["strict_route_steps"] == 6000
-    assert plan_40000["strict_start_step"] == 34000
+    assert plan_40000["explore_steps"] == 10000
+    assert plan_40000["mixed_steps"] == 10000
+    assert plan_40000["strict_route_steps"] == 20000
+    assert plan_40000["strict_start_step"] == 20000
     assert plan_40000["max_extra_strict_steps"] == 4000
 
-    assert plan_5000["explore_steps"] == 2250
-    assert plan_5000["mixed_steps"] == 2000
-    assert plan_5000["strict_route_steps"] == 750
-    assert plan_5000["strict_start_step"] == 4250
+    assert plan_5000["explore_steps"] == 1250
+    assert plan_5000["mixed_steps"] == 1250
+    assert plan_5000["strict_route_steps"] == 2500
+    assert plan_5000["strict_start_step"] == 2500
     assert plan_5000["max_extra_strict_steps"] == 1000
 
 
@@ -132,9 +132,9 @@ def test_collection_environment_config_lives_in_envparameter():
     assert not any(
         key.startswith("collection_") for key in train_env_model.USER_RUNTIME_CONFIG
     )
-    assert envcfg.USER_COLLECTION_EXPLORE_FRACTION == pytest.approx(0.45)
-    assert envcfg.USER_COLLECTION_MIXED_FRACTION == pytest.approx(0.40)
-    assert envcfg.USER_COLLECTION_STRICT_ROUTE_FRACTION == pytest.approx(0.15)
+    assert envcfg.USER_COLLECTION_EXPLORE_FRACTION == pytest.approx(0.25)
+    assert envcfg.USER_COLLECTION_MIXED_FRACTION == pytest.approx(0.25)
+    assert envcfg.USER_COLLECTION_STRICT_ROUTE_FRACTION == pytest.approx(0.50)
     assert envcfg.USER_COLLECTION_PURE_RANDOM_FRACTION == pytest.approx(0.12)
     assert envcfg.USER_COLLECTION_ROUTE_MIX_START == pytest.approx(0.00)
     assert envcfg.USER_COLLECTION_ACTION_NOISE_START == pytest.approx(0.34)
@@ -168,6 +168,7 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
 
     params = train_env_model.USER_ENVIRONMENT_PARAMS
 
+    assert params["minimum_spawned_npc_vehicles"] == 10
     assert params["collection_route_mix_start"] == pytest.approx(0.00)
     assert params["collection_pure_random_fraction"] == pytest.approx(0.12)
     assert params["collection_action_noise_start"] == pytest.approx(0.34)
@@ -230,11 +231,12 @@ def test_train_safe_common_cannot_override_collection_curriculum():
     env_params = train_safe_common._make_env_params(args, "roundabout")
     config = train_safe_common._make_config(args)
 
-    assert env_params["collection_explore_fraction"] == pytest.approx(0.45)
-    assert env_params["collection_mixed_fraction"] == pytest.approx(0.40)
-    assert env_params["collection_strict_route_fraction"] == pytest.approx(0.15)
+    assert env_params["minimum_spawned_npc_vehicles"] == 10
+    assert env_params["collection_explore_fraction"] == pytest.approx(0.25)
+    assert env_params["collection_mixed_fraction"] == pytest.approx(0.25)
+    assert env_params["collection_strict_route_fraction"] == pytest.approx(0.50)
     assert config["collection_curriculum_plan"]["explore_fraction"] == pytest.approx(
-        0.45
+        0.25
     )
     assert "collection_explore_fraction" not in config
     assert "collection_action_noise_start" not in config
