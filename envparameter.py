@@ -7,6 +7,7 @@
 
 import hashlib
 import json
+import math
 import os
 import sys
 
@@ -499,6 +500,11 @@ USER_COLLECTION_ROUTE_MIX_START = 0.10
 USER_COLLECTION_ROUTE_MIX_END = 0.90
 USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS = 40000
 
+# 采集三阶段比例：早期强随机、中期混合、末期 strict route PID。
+# 真实步数由 train_env_model.py 的 USER_INITIAL_COLLECTION_STEPS 自动计算。
+USER_COLLECTION_EXPLORE_FRACTION = 0.35
+USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.20
+
 # 采集动作噪声：早期大噪声，后期保留少量探索。
 USER_COLLECTION_ACTION_NOISE_START = 0.85
 USER_COLLECTION_ACTION_NOISE_END = 0.18
@@ -510,8 +516,19 @@ USER_COLLECTION_RANDOM_BURST_PROB_END = 0.06
 # 采集末期是否强制执行 route-guided PID：True 表示末期忽略随机动作，保证完整路线采集。
 USER_COLLECTION_STRICT_ROUTE_ENABLED = True
 
-# 采集进度达到该比例后进入末期强制路线阶段；0.80 表示最后 20% 采集严格沿全局路线跑。
-USER_COLLECTION_STRICT_ROUTE_START_FRACTION = 0.80
+# 采集进度达到该比例后进入末期强制路线阶段；由末期 strict route 比例自动推导。
+USER_COLLECTION_STRICT_ROUTE_START_FRACTION = (
+    1.0 - USER_COLLECTION_STRICT_ROUTE_FRACTION
+)
+
+# 是否要求 strict route 阶段至少完整覆盖一次起点到终点。
+USER_COLLECTION_ROUTE_COVERAGE_REQUIRED = True
+
+# 覆盖不足时最多额外 strict route 采集比例。
+USER_COLLECTION_ROUTE_COVERAGE_MAX_EXTRA_FRACTION = 0.10
+
+# 覆盖不足时额外 strict route 采集最少步数。
+USER_COLLECTION_ROUTE_COVERAGE_MIN_EXTRA_STEPS = 1000
 
 # 采集偏离恢复距离阈值：偏离全局路线超过该距离时临时 route PID 接管，单位米。
 USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M = 3.5
@@ -617,6 +634,120 @@ def clone_config_value(value):
     if isinstance(value, tuple):
         return tuple(clone_config_value(item) for item in value)
     return value
+
+
+def _clamped_fraction(value, default=0.0):
+    try:
+        fraction = float(value)
+    except (TypeError, ValueError):
+        fraction = float(default)
+    if not math.isfinite(fraction):
+        fraction = float(default)
+    return max(0.0, min(1.0, fraction))
+
+
+def make_collection_curriculum_plan(total_steps):
+    """按采集总步数生成早期强随机/中期混合/末期 strict route 三阶段计划。"""
+    try:
+        total_steps = int(total_steps)
+    except (TypeError, ValueError):
+        total_steps = 0
+    total_steps = max(0, total_steps)
+
+    explore_fraction = _clamped_fraction(USER_COLLECTION_EXPLORE_FRACTION, 0.35)
+    strict_fraction = _clamped_fraction(USER_COLLECTION_STRICT_ROUTE_FRACTION, 0.20)
+    if explore_fraction + strict_fraction > 1.0:
+        scale = 1.0 / max(1e-9, explore_fraction + strict_fraction)
+        explore_fraction *= scale
+        strict_fraction *= scale
+
+    strict_start_fraction = 1.0 - strict_fraction
+    mixed_fraction = max(0.0, strict_start_fraction - explore_fraction)
+
+    if total_steps <= 0:
+        explore_steps = 0
+        mixed_steps = 0
+        strict_route_steps = 0
+        strict_start_step = 0
+        max_extra_strict_steps = 0
+    elif total_steps == 1:
+        explore_steps = 0
+        mixed_steps = 0
+        strict_route_steps = 1
+        strict_start_step = 0
+        max_extra_strict_steps = 0
+    elif total_steps == 2:
+        explore_steps = 1
+        mixed_steps = 0
+        strict_route_steps = 1
+        strict_start_step = 1
+        max_extra_strict_steps = 0
+    else:
+        explore_steps = int(round(total_steps * explore_fraction))
+        strict_route_steps = int(round(total_steps * strict_fraction))
+        explore_steps = max(1, min(total_steps - 2, explore_steps))
+        strict_route_steps = max(1, min(total_steps - explore_steps - 1, strict_route_steps))
+        mixed_steps = total_steps - explore_steps - strict_route_steps
+        if mixed_steps <= 0:
+            if explore_steps >= strict_route_steps and explore_steps > 1:
+                explore_steps -= 1
+            elif strict_route_steps > 1:
+                strict_route_steps -= 1
+            mixed_steps = total_steps - explore_steps - strict_route_steps
+        strict_start_step = explore_steps + mixed_steps
+        max_extra_strict_steps = (
+            max(
+                int(USER_COLLECTION_ROUTE_COVERAGE_MIN_EXTRA_STEPS),
+                int(
+                    math.ceil(
+                        total_steps
+                        * _clamped_fraction(
+                            USER_COLLECTION_ROUTE_COVERAGE_MAX_EXTRA_FRACTION,
+                            0.10,
+                        )
+                    )
+                ),
+            )
+            if USER_COLLECTION_ROUTE_COVERAGE_REQUIRED
+            else 0
+        )
+
+    if total_steps <= 2:
+        max_extra_strict_steps = (
+            max(
+                int(USER_COLLECTION_ROUTE_COVERAGE_MIN_EXTRA_STEPS),
+                int(
+                    math.ceil(
+                        max(1, total_steps)
+                        * _clamped_fraction(
+                            USER_COLLECTION_ROUTE_COVERAGE_MAX_EXTRA_FRACTION,
+                            0.10,
+                        )
+                    )
+                ),
+            )
+            if USER_COLLECTION_ROUTE_COVERAGE_REQUIRED and total_steps > 0
+            else 0
+        )
+
+    return {
+        "total_steps": int(total_steps),
+        "explore_fraction": float(explore_fraction),
+        "mixed_fraction": float(mixed_fraction),
+        "strict_route_fraction": float(strict_fraction),
+        "explore_end_fraction": float(explore_fraction),
+        "strict_start_fraction": float(strict_start_fraction),
+        "explore_steps": int(explore_steps),
+        "mixed_steps": int(mixed_steps),
+        "strict_route_steps": int(strict_route_steps),
+        "strict_start_step": int(strict_start_step),
+        "route_coverage_required": bool(USER_COLLECTION_ROUTE_COVERAGE_REQUIRED),
+        "max_extra_strict_fraction": float(
+            _clamped_fraction(USER_COLLECTION_ROUTE_COVERAGE_MAX_EXTRA_FRACTION, 0.10)
+        ),
+        "min_extra_strict_steps": int(USER_COLLECTION_ROUTE_COVERAGE_MIN_EXTRA_STEPS),
+        "max_extra_strict_steps": int(max_extra_strict_steps),
+    }
 
 
 def get_base_environment_params():
@@ -758,12 +889,18 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "collection_route_mix_start",
     "collection_route_mix_end",
     "collection_route_mix_warmup_steps",
+    "collection_explore_fraction",
+    "collection_strict_route_fraction",
+    "collection_explore_end_fraction",
     "collection_action_noise_start",
     "collection_action_noise_end",
     "collection_random_burst_prob_start",
     "collection_random_burst_prob_end",
     "collection_strict_route_enabled",
     "collection_strict_route_start_fraction",
+    "collection_route_coverage_required",
+    "collection_route_coverage_max_extra_fraction",
+    "collection_route_coverage_min_extra_steps",
     "collection_recovery_route_deviation_m",
     "collection_recovery_yaw_rad",
     "collection_recovery_min_speed_mps",
@@ -943,6 +1080,9 @@ def _visualization_params(runtime_config=None):
 def _base_environment_params(runtime_config=None):
     environment_params = get_base_environment_params()
     visualization_params = _visualization_params(runtime_config)
+    collection_curriculum_plan = make_collection_curriculum_plan(
+        USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS
+    )
     environment_params.update(
         {
             "number_of_vehicles": USER_NPC_VEHICLES,
@@ -1145,6 +1285,15 @@ def _base_environment_params(runtime_config=None):
             "collection_route_mix_warmup_steps": (
                 USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS
             ),
+            "collection_explore_fraction": (
+                collection_curriculum_plan["explore_fraction"]
+            ),
+            "collection_strict_route_fraction": (
+                collection_curriculum_plan["strict_route_fraction"]
+            ),
+            "collection_explore_end_fraction": (
+                collection_curriculum_plan["explore_end_fraction"]
+            ),
             "collection_action_noise_start": USER_COLLECTION_ACTION_NOISE_START,
             "collection_action_noise_end": USER_COLLECTION_ACTION_NOISE_END,
             "collection_random_burst_prob_start": (
@@ -1155,7 +1304,16 @@ def _base_environment_params(runtime_config=None):
             ),
             "collection_strict_route_enabled": USER_COLLECTION_STRICT_ROUTE_ENABLED,
             "collection_strict_route_start_fraction": (
-                USER_COLLECTION_STRICT_ROUTE_START_FRACTION
+                collection_curriculum_plan["strict_start_fraction"]
+            ),
+            "collection_route_coverage_required": (
+                USER_COLLECTION_ROUTE_COVERAGE_REQUIRED
+            ),
+            "collection_route_coverage_max_extra_fraction": (
+                collection_curriculum_plan["max_extra_strict_fraction"]
+            ),
+            "collection_route_coverage_min_extra_steps": (
+                USER_COLLECTION_ROUTE_COVERAGE_MIN_EXTRA_STEPS
             ),
             "collection_recovery_route_deviation_m": (
                 USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M
@@ -1256,11 +1414,15 @@ def make_algorithm_config(phase, runtime_config):
         ),
     }
     if phase == "env_model":
+        initial_collection_steps = _runtime_value(
+            runtime_config, "initial_collection_steps"
+        )
         config.update(
             {
                 "start_lagrange": _runtime_value(runtime_config, "start_lagrange"),
-                "initial_collection_steps": _runtime_value(
-                    runtime_config, "initial_collection_steps"
+                "initial_collection_steps": initial_collection_steps,
+                "collection_curriculum_plan": make_collection_curriculum_plan(
+                    initial_collection_steps
                 ),
                 "initial_learning_steps": _runtime_value(
                     runtime_config, "initial_learning_steps"
@@ -1275,6 +1437,7 @@ def make_algorithm_config(phase, runtime_config):
             {
                 "start_lagrange": _runtime_value(runtime_config, "start_lagrange"),
                 "initial_collection_steps": 0,
+                "collection_curriculum_plan": make_collection_curriculum_plan(0),
                 "initial_learning_steps": 0,
                 "collect_with_policy": False,
                 "formal_offline_warmup_updates": _runtime_value(
@@ -1654,12 +1817,18 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "collection_route_mix_start",
         "collection_route_mix_end",
         "collection_route_mix_warmup_steps",
+        "collection_explore_fraction",
+        "collection_strict_route_fraction",
+        "collection_explore_end_fraction",
         "collection_action_noise_start",
         "collection_action_noise_end",
         "collection_random_burst_prob_start",
         "collection_random_burst_prob_end",
         "collection_strict_route_enabled",
         "collection_strict_route_start_fraction",
+        "collection_route_coverage_required",
+        "collection_route_coverage_max_extra_fraction",
+        "collection_route_coverage_min_extra_steps",
         "collection_recovery_route_deviation_m",
         "collection_recovery_yaw_rad",
         "collection_recovery_min_speed_mps",

@@ -10,6 +10,8 @@ if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
 from slac.algo import LatentPolicySafetyCriticSlac
+from slac.trainer import Trainer
+from envparameter import make_collection_curriculum_plan
 
 
 class _ActionSpace:
@@ -24,6 +26,7 @@ class _CollectionEnv:
     route_guided_collection = True
     collection_route_mix_start = 0.10
     collection_route_mix_end = 0.90
+    collection_explore_end_fraction = 0.35
     collection_action_noise_start = 0.0
     collection_action_noise_end = 0.0
     collection_random_burst_prob_start = 0.0
@@ -51,6 +54,23 @@ def _algo():
     return algo
 
 
+def test_collection_curriculum_plan_scales_from_total_steps():
+    plan_40000 = make_collection_curriculum_plan(40000)
+    plan_5000 = make_collection_curriculum_plan(5000)
+
+    assert plan_40000["explore_steps"] == 14000
+    assert plan_40000["mixed_steps"] == 18000
+    assert plan_40000["strict_route_steps"] == 8000
+    assert plan_40000["strict_start_step"] == 32000
+    assert plan_40000["max_extra_strict_steps"] == 4000
+
+    assert plan_5000["explore_steps"] == 1750
+    assert plan_5000["mixed_steps"] == 2250
+    assert plan_5000["strict_route_steps"] == 1000
+    assert plan_5000["strict_start_step"] == 4000
+    assert plan_5000["max_extra_strict_steps"] == 1000
+
+
 def test_collection_curriculum_weights_grow_and_actions_stay_bounded():
     env = _CollectionEnv()
     env.collection_strict_route_enabled = False
@@ -73,6 +93,31 @@ def test_collection_curriculum_weights_grow_and_actions_stay_bounded():
     assert env.diagnostics["collection_random_weight"] == pytest.approx(0.10)
 
 
+def test_collection_curriculum_piecewise_explore_mixed_strict():
+    env = _CollectionEnv()
+    env.collection_action_noise_start = 0.85
+    env.collection_action_noise_end = 0.18
+    env.collection_random_burst_prob_start = 0.35
+    env.collection_random_burst_prob_end = 0.06
+    algo = _algo()
+
+    env.collection_progress_fraction = 0.0
+    algo._sample_collection_action(env)
+    assert algo.last_collection_curriculum_info["collection_phase"] == "explore"
+    assert algo.last_collection_curriculum_info["collection_route_weight"] == pytest.approx(0.10)
+    assert algo.last_collection_curriculum_info["collection_action_noise_scale"] == pytest.approx(0.85)
+
+    env.collection_progress_fraction = 0.35
+    algo._sample_collection_action(env)
+    assert algo.last_collection_curriculum_info["collection_phase"] == "mixed"
+    assert algo.last_collection_curriculum_info["collection_route_weight"] == pytest.approx(0.26)
+
+    env.collection_progress_fraction = 1.0
+    action = algo._sample_collection_action(env)
+    assert action == pytest.approx(np.array([0.25, 0.50], dtype=np.float32))
+    assert algo.last_collection_curriculum_info["collection_phase"] == "strict_route"
+
+
 def test_collection_curriculum_strict_route_overrides_randomness():
     env = _CollectionEnv()
     env.collection_progress_fraction = 1.0
@@ -93,3 +138,15 @@ def test_formal_guard_rejects_collection_recovery_leak():
         LatentPolicySafetyCriticSlac._assert_formal_collection_guards_disabled(
             {"collection_recovery_active": True}
         )
+
+
+def test_collection_coverage_success_requires_strict_route_success():
+    assert Trainer._strict_route_success_info(
+        {"terminal_reason": "success", "collection_strict_route_active": True}
+    )
+    assert not Trainer._strict_route_success_info(
+        {"terminal_reason": "collision", "collection_strict_route_active": True}
+    )
+    assert not Trainer._strict_route_success_info(
+        {"terminal_reason": "success", "collection_phase": "mixed"}
+    )

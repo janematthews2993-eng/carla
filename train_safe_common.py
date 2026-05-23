@@ -194,6 +194,9 @@ def _make_config(args):
     config["seed"] = args.seed
     config["buffer_size"] = args.buffer_size
     config["max_episode_steps"] = envcfg.USER_MAX_EPISODE_STEPS
+    config["collection_curriculum_plan"] = envcfg.make_collection_curriculum_plan(
+        config["initial_collection_steps"]
+    )
     return config
 
 
@@ -278,6 +281,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
             ),
             "training_schedule": {
                 "initial_collection_steps": int(config["initial_collection_steps"]),
+                "collection_curriculum_plan": config.get(
+                    "collection_curriculum_plan", {}
+                ),
                 "initial_learning_steps": int(config["initial_learning_steps"]),
                 "num_steps": int(config["num_steps"]),
                 "eval_interval": int(config["eval_interval"]),
@@ -381,6 +387,15 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "collection_route_mix_warmup_steps": int(
                     env_params["collection_route_mix_warmup_steps"]
                 ),
+                "collection_explore_fraction": float(
+                    env_params["collection_explore_fraction"]
+                ),
+                "collection_strict_route_fraction": float(
+                    env_params["collection_strict_route_fraction"]
+                ),
+                "collection_explore_end_fraction": float(
+                    env_params["collection_explore_end_fraction"]
+                ),
                 "collection_action_noise_start": float(
                     env_params["collection_action_noise_start"]
                 ),
@@ -398,6 +413,15 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 ),
                 "collection_strict_route_start_fraction": float(
                     env_params["collection_strict_route_start_fraction"]
+                ),
+                "collection_route_coverage_required": bool(
+                    env_params["collection_route_coverage_required"]
+                ),
+                "collection_route_coverage_max_extra_fraction": float(
+                    env_params["collection_route_coverage_max_extra_fraction"]
+                ),
+                "collection_route_coverage_min_extra_steps": int(
+                    env_params["collection_route_coverage_min_extra_steps"]
                 ),
                 "collection_recovery_route_deviation_m": float(
                     env_params["collection_recovery_route_deviation_m"]
@@ -769,6 +793,7 @@ def _run_scenario(args, scenario, device):
             num_steps=config["num_steps"],
             initial_learning_steps=config["initial_learning_steps"],
             initial_collection_steps=config["initial_collection_steps"],
+            collection_curriculum_plan=config.get("collection_curriculum_plan", {}),
             collect_with_policy=config["collect_with_policy"],
             num_sequences=config["num_sequences"],
             eval_interval=config["eval_interval"],

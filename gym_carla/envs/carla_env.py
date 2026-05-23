@@ -246,6 +246,19 @@ class CarlaEnv(gym.Env):
             1,
             int(params['collection_route_mix_warmup_steps']),
         )
+        self.collection_explore_fraction = float(
+            np.clip(params.get('collection_explore_fraction', 0.35), 0.0, 1.0)
+        )
+        self.collection_strict_route_fraction = float(
+            np.clip(params.get('collection_strict_route_fraction', 0.20), 0.0, 1.0)
+        )
+        self.collection_explore_end_fraction = float(
+            np.clip(
+                params.get('collection_explore_end_fraction', self.collection_explore_fraction),
+                0.0,
+                1.0,
+            )
+        )
         self.collection_action_noise_start = float(
             np.clip(params['collection_action_noise_start'], 0.0, 1.0)
         )
@@ -263,6 +276,16 @@ class CarlaEnv(gym.Env):
         )
         self.collection_strict_route_start_fraction = float(
             np.clip(params['collection_strict_route_start_fraction'], 0.0, 1.0)
+        )
+        self.collection_route_coverage_required = bool(
+            params.get('collection_route_coverage_required', True)
+        )
+        self.collection_route_coverage_max_extra_fraction = float(
+            np.clip(params.get('collection_route_coverage_max_extra_fraction', 0.10), 0.0, 1.0)
+        )
+        self.collection_route_coverage_min_extra_steps = max(
+            0,
+            int(params.get('collection_route_coverage_min_extra_steps', 1000)),
         )
         self.collection_recovery_route_deviation_m = max(
             0.0,
@@ -2630,7 +2653,7 @@ class CarlaEnv(gym.Env):
         progress = float(self.collection_progress_fraction)
         if progress >= self.collection_strict_route_start_fraction:
             return "route_dominant"
-        if progress >= 0.50:
+        if progress >= self.collection_explore_end_fraction:
             return "mixed"
         return "explore"
 
@@ -3919,6 +3942,13 @@ class CarlaEnv(gym.Env):
                 "collection_action_curriculum": "route_random_mixture",
                 "collection_route_mix_start": float(self.collection_route_mix_start),
                 "collection_route_mix_end": float(self.collection_route_mix_end),
+                "collection_explore_fraction": float(self.collection_explore_fraction),
+                "collection_strict_route_fraction": float(
+                    self.collection_strict_route_fraction
+                ),
+                "collection_explore_end_fraction": float(
+                    self.collection_explore_end_fraction
+                ),
                 "collection_action_noise_start": float(self.collection_action_noise_start),
                 "collection_action_noise_end": float(self.collection_action_noise_end),
                 "collection_random_burst_prob_start": float(
@@ -3932,6 +3962,15 @@ class CarlaEnv(gym.Env):
                 ),
                 "collection_strict_route_start_fraction": float(
                     self.collection_strict_route_start_fraction
+                ),
+                "collection_route_coverage_required": bool(
+                    self.collection_route_coverage_required
+                ),
+                "collection_route_coverage_max_extra_fraction": float(
+                    self.collection_route_coverage_max_extra_fraction
+                ),
+                "collection_route_coverage_min_extra_steps": int(
+                    self.collection_route_coverage_min_extra_steps
                 ),
                 "collection_recovery_route_deviation_m": float(
                     self.collection_recovery_route_deviation_m
@@ -4126,8 +4165,12 @@ class CarlaEnv(gym.Env):
             "route_progress_delta": float(self._last_route_progress_delta),
             "route_progress": float(self._last_route_progress),
             "collection_progress_step": int(self.collection_progress_step),
+            "collection_progress_total": int(self.collection_progress_total),
             "collection_progress_fraction": float(self.collection_progress_fraction),
             "collection_phase": self._collection_phase(),
+            "collection_explore_end_fraction": float(
+                self.collection_explore_end_fraction
+            ),
             "collection_strict_route_active": bool(self.collection_strict_route_active),
             "collection_strict_route_start_fraction": float(
                 self.collection_strict_route_start_fraction

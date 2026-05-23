@@ -1316,14 +1316,12 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         noise_end = self._env_float(env, "collection_action_noise_end", 0.18)
         burst_start = self._env_float(env, "collection_random_burst_prob_start", 0.35)
         burst_end = self._env_float(env, "collection_random_burst_prob_end", 0.06)
+        explore_end = self._env_float(env, "collection_explore_end_fraction", 0.35)
         strict_enabled = self._env_bool(env, "collection_strict_route_enabled", False)
         strict_start = self._env_float(env, "collection_strict_route_start_fraction", 1.0)
+        explore_end = float(np.clip(explore_end, 0.0, 1.0))
+        strict_start = float(np.clip(strict_start, explore_end, 1.0))
         strict_active = strict_enabled and progress >= strict_start
-
-        route_weight = float(np.clip(route_start + (route_end - route_start) * progress, 0.0, 1.0))
-        random_weight = 1.0 - route_weight
-        noise_scale = float(np.clip(noise_start + (noise_end - noise_start) * progress, 0.0, 1.0))
-        burst_prob = float(np.clip(burst_start + (burst_end - burst_start) * progress, 0.0, 1.0))
         route_action = np.clip(np.asarray(route_action, dtype=np.float32), low, high)
 
         if strict_active:
@@ -1338,6 +1336,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             self.random_action = action.astype(np.float32, copy=True)
             self.last_collection_curriculum_info = {
                 "collection_progress_fraction": progress,
+                "collection_explore_end_fraction": explore_end,
+                "collection_strict_route_start_fraction": strict_start,
                 "collection_phase": phase,
                 "collection_route_weight": route_weight,
                 "collection_random_weight": random_weight,
@@ -1351,6 +1351,30 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
                 "collection_random_action_steer": float(random_action[1]),
             }
             return action
+
+        route_mid = route_start + 0.20 * (route_end - route_start)
+        noise_mid = noise_start + 0.30 * (noise_end - noise_start)
+        burst_mid = burst_start + 0.35 * (burst_end - burst_start)
+
+        def interpolate(left, right, fraction):
+            return float(np.clip(left + (right - left) * fraction, 0.0, 1.0))
+
+        if explore_end > 0.0 and progress < explore_end:
+            local_progress = float(np.clip(progress / explore_end, 0.0, 1.0))
+            phase = "explore"
+            route_weight = interpolate(route_start, route_mid, local_progress)
+            noise_scale = interpolate(noise_start, noise_mid, local_progress)
+            burst_prob = interpolate(burst_start, burst_mid, local_progress)
+        else:
+            denominator = max(1e-9, strict_start - explore_end)
+            local_progress = float(
+                np.clip((progress - explore_end) / denominator, 0.0, 1.0)
+            )
+            phase = "mixed"
+            route_weight = interpolate(route_mid, route_end, local_progress)
+            noise_scale = interpolate(noise_mid, noise_end, local_progress)
+            burst_prob = interpolate(burst_mid, burst_end, local_progress)
+        random_weight = 1.0 - route_weight
 
         burst = bool(self.rng.random() < burst_prob)
         target_random = self.rng.uniform(low=low, high=high, size=self.action_shape).astype(np.float32)
@@ -1369,14 +1393,10 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         action = route_weight * route_action + random_weight * random_action + noise
         action = np.clip(action, low, high).astype(np.float32)
         self.random_action = action.astype(np.float32, copy=True)
-        if route_weight >= 0.75:
-            phase = "route_dominant"
-        elif route_weight >= 0.35:
-            phase = "mixed"
-        else:
-            phase = "explore"
         self.last_collection_curriculum_info = {
             "collection_progress_fraction": progress,
+            "collection_explore_end_fraction": explore_end,
+            "collection_strict_route_start_fraction": strict_start,
             "collection_phase": phase,
             "collection_route_weight": route_weight,
             "collection_random_weight": random_weight,
