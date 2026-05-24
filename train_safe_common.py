@@ -412,6 +412,12 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "formal_offline_warmup_updates": int(
                     config.get("formal_offline_warmup_updates", 0)
                 ),
+                "formal_bc_warmup_updates": int(
+                    config.get("formal_bc_warmup_updates", 0)
+                ),
+                "formal_action_warmup_steps": int(
+                    config.get("formal_action_warmup_steps", 0)
+                ),
                 "freeze_latent_during_formal_rl": bool(
                     config.get("freeze_latent_during_formal_rl", False)
                 ),
@@ -801,6 +807,10 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_offline_warmup_updates must be >= 0."
             )
+        if int(config.get("formal_bc_warmup_updates", 0)) < 0:
+            raise ValueError("train_ego_rl.py formal_bc_warmup_updates must be >= 0.")
+        if int(config.get("formal_action_warmup_steps", 0)) < 0:
+            raise ValueError("train_ego_rl.py formal_action_warmup_steps must be >= 0.")
         if not bool(config.get("freeze_latent_during_formal_rl", False)):
             raise ValueError("train_ego_rl.py must freeze latent/envmodel parameters.")
 
@@ -988,6 +998,19 @@ def _run_scenario(args, scenario, device):
         record_interval=config["record_interval"],
         action_low=env.action_space.low,
         action_high=env.action_space.high,
+        formal_action_warmup_steps=int(config.get("formal_action_warmup_steps", 0)),
+        formal_initial_steer_limit=float(
+            config.get("formal_initial_steer_limit", 1.0)
+        ),
+        formal_steer_limit=float(config.get("formal_steer_limit", 1.0)),
+        formal_steer_throttle_threshold=float(
+            config.get("formal_steer_throttle_threshold", 1.0)
+        ),
+        formal_steer_throttle_cap=float(config.get("formal_steer_throttle_cap", 1.0)),
+        formal_action_prior_weight=float(
+            config.get("formal_action_prior_weight", 0.0)
+        ),
+        formal_bc_loss_weight=float(config.get("formal_bc_loss_weight", 1.0)),
     )
 
     trainer = Trainer(
@@ -1023,6 +1046,7 @@ def _run_scenario(args, scenario, device):
             formal_offline_warmup_updates=int(
                 config.get("formal_offline_warmup_updates", 0)
             ),
+            formal_bc_warmup_updates=int(config.get("formal_bc_warmup_updates", 0)),
             freeze_latent_during_formal_rl=bool(
                 config.get("freeze_latent_during_formal_rl", False)
             ),

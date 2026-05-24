@@ -621,6 +621,13 @@ class SafetyCriticSlacAlgorithm:
         episode_horizon=None,
         action_low=None,
         action_high=None,
+        formal_action_warmup_steps=0,
+        formal_initial_steer_limit=1.0,
+        formal_steer_limit=1.0,
+        formal_steer_throttle_threshold=1.0,
+        formal_steer_throttle_cap=1.0,
+        formal_action_prior_weight=0.0,
+        formal_bc_loss_weight=1.0,
     ):
         np.random.seed(seed)
         self.rng = np.random.default_rng(seed)
@@ -712,7 +719,24 @@ class SafetyCriticSlacAlgorithm:
             self.action_bias,
         ) = _make_action_bounds(action_shape, action_low, action_high, device)
         self.last_raw_policy_action = None
+        self.last_unshaped_policy_action = None
         self.last_scaled_policy_action = None
+        self.formal_env_step = 0
+        self.formal_action_warmup_steps = max(0, int(formal_action_warmup_steps))
+        self.formal_initial_steer_limit = float(
+            np.clip(abs(float(formal_initial_steer_limit)), 0.0, 1.0)
+        )
+        self.formal_steer_limit = float(
+            np.clip(abs(float(formal_steer_limit)), 0.0, 1.0)
+        )
+        self.formal_steer_throttle_threshold = float(
+            np.clip(abs(float(formal_steer_throttle_threshold)), 0.0, 1.0)
+        )
+        self.formal_steer_throttle_cap = float(
+            np.clip(float(formal_steer_throttle_cap), -1.0, 1.0)
+        )
+        self.formal_action_prior_weight = max(0.0, float(formal_action_prior_weight))
+        self.formal_bc_loss_weight = max(0.0, float(formal_bc_loss_weight))
 
         self.epoch_costreturns = []
         self.epoch_rewardreturns = []
@@ -735,10 +759,81 @@ class SafetyCriticSlacAlgorithm:
     def _scale_action_tensor(self, action):
         return action * self.action_scale + self.action_bias
 
+    def _unscale_action_tensor(self, action):
+        return torch.clamp((action - self.action_bias) / self.action_scale, -1.0, 1.0)
+
     def _scale_action_np(self, action):
         action = np.asarray(action, dtype=np.float32)
         scaled = action * self.action_scale.detach().cpu().numpy() + self.action_bias.detach().cpu().numpy()
         return np.clip(scaled, self.action_low_np, self.action_high_np)
+
+    def set_formal_env_step(self, step):
+        self.formal_env_step = max(0, int(step))
+
+    def _formal_warmup_fraction(self):
+        if self.formal_action_warmup_steps <= 0:
+            return 1.0
+        return float(
+            np.clip(
+                float(self.formal_env_step) / float(self.formal_action_warmup_steps),
+                0.0,
+                1.0,
+            )
+        )
+
+    def _current_formal_steer_limit(self):
+        fraction = self._formal_warmup_fraction()
+        return float(
+            self.formal_initial_steer_limit
+            + fraction * (self.formal_steer_limit - self.formal_initial_steer_limit)
+        )
+
+    def _apply_formal_action_safety_np(self, raw_action):
+        raw = np.asarray(raw_action, dtype=np.float32).copy()
+        shaped = raw.copy()
+        steer_limit = self._current_formal_steer_limit()
+        steer_limited = False
+        throttle_limited = False
+        if shaped.shape[0] >= 2:
+            before = float(shaped[1])
+            shaped[1] = float(np.clip(shaped[1], -steer_limit, steer_limit))
+            steer_limited = abs(before - float(shaped[1])) > 1e-6
+        if (
+            shaped.shape[0] >= 2
+            and abs(float(raw[1])) >= self.formal_steer_throttle_threshold
+            and shaped[0] > self.formal_steer_throttle_cap
+        ):
+            shaped[0] = self.formal_steer_throttle_cap
+            throttle_limited = True
+        return shaped, {
+            "fraction": self._formal_warmup_fraction(),
+            "steer_limit": steer_limit,
+            "steer_limited": steer_limited,
+            "throttle_limited": throttle_limited,
+            "unshaped": raw,
+        }
+
+    def _formal_action_prior_loss(self, policy_action, replay_action=None):
+        if self.formal_action_prior_weight <= 0.0:
+            return policy_action.new_tensor(0.0)
+        fraction = min(1.0, max(0.0, self._formal_warmup_fraction()))
+        weight = self.formal_action_prior_weight * (1.0 - 0.75 * fraction)
+        if weight <= 0.0:
+            return policy_action.new_tensor(0.0)
+        loss = policy_action.new_tensor(0.0)
+        if policy_action.size(-1) >= 2:
+            steer = policy_action[:, 1]
+            loss = loss + 0.20 * torch.mean(steer.pow(2))
+            loss = loss + torch.mean(
+                torch.nn.functional.relu(torch.abs(steer) - 0.60).pow(2)
+            )
+        if policy_action.size(-1) >= 1:
+            accel = policy_action[:, 0]
+            loss = loss + 0.30 * torch.mean(torch.nn.functional.relu(-accel).pow(2))
+        if replay_action is not None:
+            replay_raw = self._unscale_action_tensor(replay_action.detach())
+            loss = loss + 0.05 * torch.mean((policy_action - replay_raw).pow(2))
+        return weight * loss
 
     def _executed_action_from_info(self, info, fallback):
         action = info.get("executed_action", fallback)
@@ -756,6 +851,18 @@ class SafetyCriticSlacAlgorithm:
             info["policy_raw_action_accel"] = float(raw[0])
             info["policy_raw_action_steer"] = float(raw[1])
             info["actor_raw_action"] = raw.astype(np.float32, copy=True)
+        if self.last_unshaped_policy_action is not None:
+            raw = np.asarray(self.last_unshaped_policy_action, dtype=np.float32)
+            info["policy_unshaped_action_accel"] = float(raw[0])
+            info["policy_unshaped_action_steer"] = float(raw[1])
+        info["policy_action_warmup_fraction"] = self._formal_warmup_fraction()
+        info["policy_steer_limit"] = self._current_formal_steer_limit()
+        info["policy_steer_limited"] = bool(
+            getattr(self, "last_policy_steer_limited", False)
+        )
+        info["policy_throttle_limited"] = bool(
+            getattr(self, "last_policy_throttle_limited", False)
+        )
         info["actor_scaled_action"] = env_action.astype(np.float32, copy=True)
         if "final_control_action" in info:
             final_control = np.asarray(info["final_control_action"], dtype=np.float32)
@@ -1088,6 +1195,13 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         episode_horizon=None,
         action_low=None,
         action_high=None,
+        formal_action_warmup_steps=0,
+        formal_initial_steer_limit=1.0,
+        formal_steer_limit=1.0,
+        formal_steer_throttle_threshold=1.0,
+        formal_steer_throttle_cap=1.0,
+        formal_action_prior_weight=0.0,
+        formal_bc_loss_weight=1.0,
     ):
         np.random.seed(seed)
         self.rng = np.random.default_rng(seed)
@@ -1178,7 +1292,24 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             self.action_bias,
         ) = _make_action_bounds(action_shape, action_low, action_high, device)
         self.last_raw_policy_action = None
+        self.last_unshaped_policy_action = None
         self.last_scaled_policy_action = None
+        self.formal_env_step = 0
+        self.formal_action_warmup_steps = max(0, int(formal_action_warmup_steps))
+        self.formal_initial_steer_limit = float(
+            np.clip(abs(float(formal_initial_steer_limit)), 0.0, 1.0)
+        )
+        self.formal_steer_limit = float(
+            np.clip(abs(float(formal_steer_limit)), 0.0, 1.0)
+        )
+        self.formal_steer_throttle_threshold = float(
+            np.clip(abs(float(formal_steer_throttle_threshold)), 0.0, 1.0)
+        )
+        self.formal_steer_throttle_cap = float(
+            np.clip(float(formal_steer_throttle_cap), -1.0, 1.0)
+        )
+        self.formal_action_prior_weight = max(0.0, float(formal_action_prior_weight))
+        self.formal_bc_loss_weight = max(0.0, float(formal_bc_loss_weight))
 
         self.epoch_costreturns = []
         self.epoch_rewardreturns = []
@@ -1225,6 +1356,18 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             info["policy_raw_action_accel"] = float(raw[0])
             info["policy_raw_action_steer"] = float(raw[1])
             info["actor_raw_action"] = raw.astype(np.float32, copy=True)
+        if self.last_unshaped_policy_action is not None:
+            raw = np.asarray(self.last_unshaped_policy_action, dtype=np.float32)
+            info["policy_unshaped_action_accel"] = float(raw[0])
+            info["policy_unshaped_action_steer"] = float(raw[1])
+        info["policy_action_warmup_fraction"] = self._formal_warmup_fraction()
+        info["policy_steer_limit"] = self._current_formal_steer_limit()
+        info["policy_steer_limited"] = bool(
+            getattr(self, "last_policy_steer_limited", False)
+        )
+        info["policy_throttle_limited"] = bool(
+            getattr(self, "last_policy_throttle_limited", False)
+        )
         info["actor_scaled_action"] = env_action.astype(np.float32, copy=True)
         if "final_control_action" in info:
             final_control = np.asarray(info["final_control_action"], dtype=np.float32)
@@ -1613,8 +1756,12 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         with torch.no_grad():
             action = self.actor.sample(z)[0][0]
         raw_action = action.cpu().numpy()[0]
-        scaled_action = self._scale_action_np(raw_action)
-        self.last_raw_policy_action = raw_action
+        shaped_action, safety_info = self._apply_formal_action_safety_np(raw_action)
+        scaled_action = self._scale_action_np(shaped_action)
+        self.last_unshaped_policy_action = safety_info["unshaped"]
+        self.last_raw_policy_action = shaped_action
+        self.last_policy_steer_limited = safety_info["steer_limited"]
+        self.last_policy_throttle_limited = safety_info["throttle_limited"]
         self.last_scaled_policy_action = scaled_action
         return scaled_action
 
@@ -1623,8 +1770,12 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         with torch.no_grad():
             action = self.actor(z)
         raw_action = action.cpu().numpy()[0][0]
-        scaled_action = self._scale_action_np(raw_action)
-        self.last_raw_policy_action = raw_action
+        shaped_action, safety_info = self._apply_formal_action_safety_np(raw_action)
+        scaled_action = self._scale_action_np(shaped_action)
+        self.last_unshaped_policy_action = safety_info["unshaped"]
+        self.last_raw_policy_action = shaped_action
+        self.last_policy_steer_limited = safety_info["steer_limited"]
+        self.last_policy_throttle_limited = safety_info["throttle_limited"]
         self.last_scaled_policy_action = scaled_action
         return scaled_action
 
@@ -1721,7 +1872,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
 
         return t
 
-    def update_actor(self, z, feature_action, writer):
+    def update_actor(self, z, feature_action, writer, replay_action=None):
         del feature_action
         policy_action, log_pi = self.actor.sample(z)
         action = self._scale_action_tensor(policy_action)
@@ -1730,7 +1881,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         c1 = torch.min(c1, c2)
         
         # The last term is "-c1" because our cost is always postive. 
-        loss_actor = -torch.mean(torch.min(q1, q2) - self.alpha * log_pi - (self.lagrange.detach()) * c1, dim=0)
+        loss_actor_base = -torch.mean(torch.min(q1, q2) - self.alpha * log_pi - (self.lagrange.detach()) * c1, dim=0)
+        loss_prior = self._formal_action_prior_loss(policy_action, replay_action)
+        loss_actor = loss_actor_base + loss_prior
 
         self.optim_actor.zero_grad()
         loss_actor.backward(retain_graph=False)
@@ -1750,9 +1903,30 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         
         if self.learning_steps_sac % self.record_interval == 0:
             writer.add_scalar(LOSS_ACTOR, loss_actor.item(), self.learning_steps_sac)
+            writer.add_scalar("loss/actor_base", loss_actor_base.item(), self.learning_steps_sac)
+            writer.add_scalar("loss/actor_action_prior", loss_prior.item(), self.learning_steps_sac)
             writer.add_scalar(LOSS_ALPHA, loss_alpha.item(), self.learning_steps_sac)
             writer.add_scalar(STATS_ALPHA, self.alpha.item(), self.learning_steps_sac)
             writer.add_scalar(STATS_ENTROPY, entropy.item(), self.learning_steps_sac)
+
+    def update_actor_bc(self, writer):
+        state_, action_, _, _, _ = self.buffer.sample_sac(self.batch_size_sac)
+        z, _, replay_action, _, _ = self.prepare_batch(state_, action_)
+        target_raw = self._unscale_action_tensor(replay_action.detach())
+        policy_action = self.actor(z)
+        loss_bc = torch.nn.functional.mse_loss(policy_action, target_raw)
+        loss_prior = self._formal_action_prior_loss(policy_action, replay_action)
+        loss = self.formal_bc_loss_weight * loss_bc + loss_prior
+
+        self.optim_actor.zero_grad()
+        loss.backward(retain_graph=False)
+        torch.nn.utils.clip_grad_norm_(self.actor.parameters(), self.grad_clip_norm*2)
+        self.optim_actor.step()
+
+        if writer is not None:
+            writer.add_scalar("loss/formal_actor_bc", loss_bc.item(), self.learning_steps_sac)
+            writer.add_scalar("loss/formal_actor_bc_prior", loss_prior.item(), self.learning_steps_sac)
+        return float(loss.detach().cpu().item())
 
     def update_latent(self, writer):
         self.learning_steps_latent += 1
@@ -1813,7 +1987,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
 
         self.update_critic(z, next_z, action, next_feature_action, reward, done, writer)
         self.update_safety_critic(z, next_z, action, next_feature_action, cost, done, writer)
-        self.update_actor(z, feature_action, writer)
+        self.update_actor(z, feature_action, writer, replay_action=action)
         soft_update(self.critic_target, self.critic, self.tau)
         soft_update(self.safety_critic_target, self.safety_critic, self.tau)
     

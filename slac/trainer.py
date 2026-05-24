@@ -102,6 +102,7 @@ class TrainerSettings:
     training_context: object = None
     console_progress_only: bool = False
     formal_offline_warmup_updates: int = 0
+    formal_bc_warmup_updates: int = 0
     freeze_latent_during_formal_rl: bool = False
 
 
@@ -160,6 +161,10 @@ class Trainer:
         self.formal_offline_warmup_updates = max(
             0,
             int(settings.formal_offline_warmup_updates),
+        )
+        self.formal_bc_warmup_updates = max(
+            0,
+            int(settings.formal_bc_warmup_updates),
         )
         self.freeze_latent_during_formal_rl = bool(
             settings.freeze_latent_during_formal_rl
@@ -221,6 +226,8 @@ class Trainer:
         self.show_formal_reward_window = settings.show_formal_reward_window
         self._require_display_for_requested_windows()
         self._formal_reward_history = []
+        self._formal_episode_window = deque(maxlen=50)
+        self._formal_action_window = deque(maxlen=500)
         self._formal_reward_window_name = "Formal RL Reward Cost"
         self._formal_reward_window_ready = False
         self.resume_training = settings.resume_training
@@ -265,6 +272,12 @@ class Trainer:
             "formal_throttle_cap",
             "route_target_index",
             "terminal",
+            "policy_action_warmup_fraction",
+            "policy_steer_limit",
+            "policy_steer_limited",
+            "policy_throttle_limited",
+            "policy_unshaped_action_accel",
+            "policy_unshaped_action_steer",
         )
         self._validate_training_phase_boundaries()
 
@@ -2048,6 +2061,21 @@ class Trainer:
         scalars["action/steer_saturation_rate"] = float(
             abs(float(info.get("control_steer", 0.0))) >= 0.98 * max(1e-6, steer_limit)
         )
+        scalars["policy/action_warmup_fraction"] = info.get(
+            "policy_action_warmup_fraction"
+        )
+        scalars["policy/steer_limit"] = info.get("policy_steer_limit")
+        scalars["policy/steer_limited"] = float(
+            info.get("policy_steer_limited", False)
+        )
+        scalars["policy/throttle_limited"] = float(
+            info.get("policy_throttle_limited", False)
+        )
+        self._formal_action_window.append(scalars["action/steer_saturation_rate"])
+        if self._formal_action_window:
+            scalars["diagnostics/steer_saturation_rate_500"] = float(
+                np.mean(self._formal_action_window)
+            )
         for tag, value in scalars.items():
             if value is not None:
                 self.writer.add_scalar(tag, float(value), step_env)
@@ -2089,6 +2117,69 @@ class Trainer:
         if cost_return is not None:
             self.writer.add_scalar("episode/cost_return_train", cost_return, step_env)
             self.writer.add_scalar("episode/cost_return", cost_return, step_env)
+        self._formal_episode_window.append(
+            {
+                "length": float(episode_summary["length"]),
+                "reward": float(0.0 if reward_return is None else reward_return),
+                "cost": float(0.0 if cost_return is None else cost_return),
+                "offroad": float(episode_summary.get("offroad", 0.0)),
+                "collision": float(episode_summary.get("collision", 0.0)),
+                "solid": float(episode_summary.get("solid_or_offroad_wheel", 0.0)),
+            }
+        )
+        if self._formal_episode_window:
+            window = list(self._formal_episode_window)
+            self.writer.add_scalar(
+                "diagnostics/episode_length_median_50",
+                float(np.median([item["length"] for item in window])),
+                step_env,
+            )
+            self.writer.add_scalar(
+                "diagnostics/reward_return_mean_50",
+                float(np.mean([item["reward"] for item in window])),
+                step_env,
+            )
+            self.writer.add_scalar(
+                "diagnostics/cost_return_mean_50",
+                float(np.mean([item["cost"] for item in window])),
+                step_env,
+            )
+            self.writer.add_scalar(
+                "diagnostics/offroad_collision_rate_50",
+                float(
+                    np.mean(
+                        [
+                            max(item["offroad"], item["collision"], item["solid"])
+                            for item in window
+                        ]
+                    )
+                ),
+                step_env,
+            )
+            if len(window) >= 30:
+                median_length = float(np.median([item["length"] for item in window[-30:]]))
+                bad_rate = float(
+                    np.mean(
+                        [
+                            max(item["offroad"], item["collision"], item["solid"])
+                            for item in window[-30:]
+                        ]
+                    )
+                )
+                if bad_rate >= 0.90 and median_length <= 50.0:
+                    self._runtime_event(
+                        "formal_rl_early_failure_diagnostic",
+                        {
+                            "step_env": int(step_env),
+                            "bad_rate_30": bad_rate,
+                            "median_length_30": median_length,
+                        },
+                    )
+                    raise RuntimeError(
+                        "Formal RL early failure: offroad/collision storm remains "
+                        f"bad_rate_30={bad_rate:.3f} median_length_30={median_length:.1f}. "
+                        "Check formal_step_debug.csv before restarting."
+                    )
         if reward_return is not None or cost_return is not None:
             self._update_formal_reward_window(step_env, reward_return, cost_return)
 
@@ -2352,6 +2443,63 @@ class Trainer:
             {"updates": updates, "learning_steps_sac": int(self.algo.learning_steps_sac)},
         )
 
+    def _run_formal_bc_warmup(self):
+        updates = int(self.formal_bc_warmup_updates)
+        if updates <= 0:
+            return
+        replay_samples = self._current_replay_samples()
+        batch_size_sac = int(getattr(self.algo, "batch_size_sac", 0))
+        required_samples = max(batch_size_sac, 1)
+        if replay_samples < required_samples:
+            raise RuntimeError(
+                "formal BC warmup requires enough envmodel replay samples: "
+                f"replay_samples={replay_samples} < required={required_samples}"
+            )
+        if not hasattr(self.algo, "update_actor_bc"):
+            raise RuntimeError("formal BC warmup requires algo.update_actor_bc().")
+        if not self.console_progress_only:
+            print(
+                "# Formal actor BC warmup: "
+                f"updates={updates} replay_samples={replay_samples}"
+            )
+        self._runtime_event(
+            "formal_bc_warmup_start",
+            {"updates": updates, "replay_samples": replay_samples},
+        )
+        if self.console_progress_only:
+            warmup_steps = range(1, updates + 1)
+            bar = None
+        else:
+            bar = tqdm(
+                range(1, updates + 1),
+                desc="Formal actor BC warmup",
+                total=updates,
+                unit="update",
+                dynamic_ncols=True,
+                mininterval=5.0,
+            )
+            warmup_steps = bar
+        for update in warmup_steps:
+            loss = self.algo.update_actor_bc(self.writer)
+            self._runtime_training_step(
+                "formal_bc_warmup",
+                {
+                    "warmup_update": int(update),
+                    "warmup_updates": int(updates),
+                    "bc_loss": float(loss),
+                    "replay_buffer_samples": replay_samples,
+                },
+            )
+            if bar is not None:
+                bar.set_postfix_str(f"bc_loss={float(loss):.5f}", refresh=False)
+            if update % max(1, self.algo.record_interval) == 0:
+                self.writer.add_scalar("formal/bc_warmup_update", update, update)
+        self.writer.flush()
+        self._runtime_event(
+            "formal_bc_warmup_complete",
+            {"updates": updates},
+        )
+
     def _run_formal_rl_phase(
         self,
         collection_step,
@@ -2396,6 +2544,8 @@ class Trainer:
                 t,
             )
             self._set_formal_curriculum_step((step - 1) * self.action_repeat)
+            if hasattr(self.algo, "set_formal_env_step"):
+                self.algo.set_formal_env_step((step - 1) * self.action_repeat)
             t = self.algo.step(self.env, self.ob, t, False, self.writer)
             self.algo.update_lag(t, self.writer)
             if not self.freeze_latent_during_formal_rl:
@@ -2549,6 +2699,7 @@ class Trainer:
                         "environment collection steps are not counted. "
                         "formal_rl_step=0"
                     )
+                self._run_formal_bc_warmup()
                 self._run_formal_offline_warmup()
             self._set_collection_mode(False)
             t = self._reset_training_episode()
@@ -2630,6 +2781,7 @@ class Trainer:
                         "environment collection steps are not counted. "
                         "formal_rl_step=0"
                     )
+                    self._run_formal_bc_warmup()
                     self._run_formal_offline_warmup()
                 self._set_collection_mode(False)
                 t = self._reset_training_episode()

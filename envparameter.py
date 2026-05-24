@@ -1628,6 +1628,30 @@ def make_algorithm_config(phase, runtime_config):
                 "formal_offline_warmup_updates": _runtime_value(
                     runtime_config, "formal_offline_warmup_updates"
                 ),
+                "formal_bc_warmup_updates": _runtime_optional(
+                    runtime_config, "formal_bc_warmup_updates", 0
+                ),
+                "formal_action_warmup_steps": _runtime_optional(
+                    runtime_config, "formal_action_warmup_steps", 0
+                ),
+                "formal_initial_steer_limit": _runtime_optional(
+                    runtime_config, "formal_initial_steer_limit", 1.0
+                ),
+                "formal_steer_limit": _runtime_optional(
+                    runtime_config, "formal_steer_limit", 1.0
+                ),
+                "formal_steer_throttle_threshold": _runtime_optional(
+                    runtime_config, "formal_steer_throttle_threshold", 1.0
+                ),
+                "formal_steer_throttle_cap": _runtime_optional(
+                    runtime_config, "formal_steer_throttle_cap", 1.0
+                ),
+                "formal_action_prior_weight": _runtime_optional(
+                    runtime_config, "formal_action_prior_weight", 0.0
+                ),
+                "formal_bc_loss_weight": _runtime_optional(
+                    runtime_config, "formal_bc_loss_weight", 1.0
+                ),
                 "freeze_latent_during_formal_rl": (
                     _runtime_value(runtime_config, "freeze_latent_during_formal_rl")
                 ),

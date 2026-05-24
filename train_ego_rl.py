@@ -27,8 +27,20 @@ USER_RUN_NAME = "active"
 # 正式 RL 总环境步数：只控制 train_ego_rl.py 的 actor/critic 正式训练长度。
 USER_NUM_STEPS = 300000
 
-# 正式 RL 进入 CARLA 前，先只用 envmodel/replay_buffer.pt 更新 actor/critic/safety critic。
-USER_FORMAL_OFFLINE_WARMUP_UPDATES = 5000
+# 正式 RL 禁止先用小 replay 做离线 SAC；该路径会把随机 actor 推向满舵。
+USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
+
+# 正式 RL 进入 CARLA 前，只用 envmodel/replay_buffer.pt 对 actor 做行为克隆安全启动。
+USER_FORMAL_BC_WARMUP_UPDATES = 3000
+
+# 正式 RL 早期动作保护：只约束策略输出，不改变 envmodel 绑定的环境签名。
+USER_FORMAL_ACTION_WARMUP_STEPS = 20000
+USER_FORMAL_INITIAL_STEER_LIMIT = 0.45
+USER_FORMAL_STEER_LIMIT = 0.80
+USER_FORMAL_STEER_THROTTLE_THRESHOLD = 0.65
+USER_FORMAL_STEER_THROTTLE_CAP = 0.35
+USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.25
+USER_FORMAL_BC_LOSS_WEIGHT = 1.0
 
 # 正式 RL 是否冻结 latent/envmodel；用户要求不重新训练 envmodel，默认 True。
 USER_FREEZE_LATENT_DURING_FORMAL_RL = True
@@ -144,6 +156,14 @@ USER_RUNTIME_CONFIG = {
     "run_name": USER_RUN_NAME,
     "num_steps": USER_NUM_STEPS,
     "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
+    "formal_bc_warmup_updates": USER_FORMAL_BC_WARMUP_UPDATES,
+    "formal_action_warmup_steps": USER_FORMAL_ACTION_WARMUP_STEPS,
+    "formal_initial_steer_limit": USER_FORMAL_INITIAL_STEER_LIMIT,
+    "formal_steer_limit": USER_FORMAL_STEER_LIMIT,
+    "formal_steer_throttle_threshold": USER_FORMAL_STEER_THROTTLE_THRESHOLD,
+    "formal_steer_throttle_cap": USER_FORMAL_STEER_THROTTLE_CAP,
+    "formal_action_prior_weight": USER_FORMAL_ACTION_PRIOR_WEIGHT,
+    "formal_bc_loss_weight": USER_FORMAL_BC_LOSS_WEIGHT,
     "freeze_latent_during_formal_rl": USER_FREEZE_LATENT_DURING_FORMAL_RL,
     "show_carla_ue4_window": envcfg.USER_FORMAL_RL_SHOW_CARLA_UE4_WINDOW,
     "show_pygame_window": envcfg.USER_FORMAL_RL_SHOW_PYGAME_WINDOW,
@@ -360,6 +380,16 @@ def _validate_formal_rl_static_locks():
             errors.append(
                 f"{label}.formal_offline_warmup_updates={formal_warmup_updates}"
             )
+        try:
+            formal_bc_updates = int(config.get("formal_bc_warmup_updates", 0))
+        except (TypeError, ValueError):
+            errors.append(
+                f"{label}.formal_bc_warmup_updates="
+                f"{config.get('formal_bc_warmup_updates')!r}"
+            )
+            continue
+        if formal_bc_updates < 0:
+            errors.append(f"{label}.formal_bc_warmup_updates={formal_bc_updates}")
     if not bool(USER_ALGORITHM_CONFIG.get("freeze_latent_during_formal_rl", False)):
         errors.append("algo.freeze_latent_during_formal_rl=False")
     if _normalize_env_model_dir(USER_ENV_MODEL_DIR) != _normalize_env_model_dir(
@@ -431,9 +461,11 @@ def _print_formal_rl_startup_banner(metadata):
     )
     print(
         "FORMAL_RL_CONTROL="
-        "actor_only_no_pid_no_anti_stall_no_steer_clamp_with_replay_warmup"
+        "actor_only_no_pid_no_anti_stall_no_steer_clamp_with_bc_warmup"
     )
     print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")
+    print(f"FORMAL_BC_WARMUP_UPDATES={USER_FORMAL_BC_WARMUP_UPDATES}")
+    print(f"FORMAL_ACTION_WARMUP_STEPS={USER_FORMAL_ACTION_WARMUP_STEPS}")
     print(f"FREEZE_LATENT_DURING_FORMAL_RL={USER_FREEZE_LATENT_DURING_FORMAL_RL}")
     print(f"REWARD_COST_WINDOW={envcfg.USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW}")
     print("=" * 72)
@@ -456,6 +488,7 @@ def _run_formal_rl_preflight(argv=None):
         f"initial_collection_steps={USER_CLI_DEFAULTS['initial_collection_steps']} "
         f"initial_learning_steps={USER_CLI_DEFAULTS['initial_learning_steps']} "
         f"formal_offline_warmup_updates={USER_FORMAL_OFFLINE_WARMUP_UPDATES} "
+        f"formal_bc_warmup_updates={USER_FORMAL_BC_WARMUP_UPDATES} "
         "direct_formal_rl_training=1 "
         f"env_model_dir={USER_ENV_MODEL_DIR} "
         f"env_model_phase={metadata.get('phase')} "
