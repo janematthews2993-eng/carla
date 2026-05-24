@@ -27,8 +27,8 @@ USER_RUN_NAME = "active"
 # 正式 RL 总环境步数：只控制 train_ego_rl.py 的 actor/critic 正式训练长度。
 USER_NUM_STEPS = 300000
 
-# 正式 RL 从 envmodel replay 离线 warmup 的 SAC/safety critic 更新次数。
-USER_FORMAL_OFFLINE_WARMUP_UPDATES = 1000
+# 正式 RL 必须直接进入 CARLA 交互训练；禁止离线 warmup 挡住正式 RL 阶段。
+USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
 
 # 正式 RL 是否冻结 latent/envmodel；用户要求不重新训练 envmodel，默认 True。
 USER_FREEZE_LATENT_DURING_FORMAL_RL = True
@@ -342,6 +342,16 @@ def _validate_formal_rl_static_locks():
         )
     if bool(USER_ALGORITHM_CONFIG.get("collect_with_policy", True)):
         errors.append("algo.collect_with_policy=True")
+    if int(USER_RUNTIME_CONFIG.get("formal_offline_warmup_updates", -1)) != 0:
+        errors.append(
+            "runtime.formal_offline_warmup_updates="
+            f"{USER_RUNTIME_CONFIG.get('formal_offline_warmup_updates')}"
+        )
+    if int(USER_ALGORITHM_CONFIG.get("formal_offline_warmup_updates", -1)) != 0:
+        errors.append(
+            "algo.formal_offline_warmup_updates="
+            f"{USER_ALGORITHM_CONFIG.get('formal_offline_warmup_updates')}"
+        )
     if not bool(USER_ALGORITHM_CONFIG.get("freeze_latent_during_formal_rl", False)):
         errors.append("algo.freeze_latent_during_formal_rl=False")
     if _normalize_env_model_dir(USER_ENV_MODEL_DIR) != _normalize_env_model_dir(
@@ -434,6 +444,8 @@ def _run_formal_rl_preflight(argv=None):
         f"training_start_mode={USER_CLI_DEFAULTS['training_start_mode']} "
         f"initial_collection_steps={USER_CLI_DEFAULTS['initial_collection_steps']} "
         f"initial_learning_steps={USER_CLI_DEFAULTS['initial_learning_steps']} "
+        f"formal_offline_warmup_updates={USER_FORMAL_OFFLINE_WARMUP_UPDATES} "
+        "direct_formal_rl_training=1 "
         f"env_model_dir={USER_ENV_MODEL_DIR} "
         f"env_model_phase={metadata.get('phase')} "
         f"collection_step={metadata.get('collection_step')} "

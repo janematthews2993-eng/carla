@@ -797,6 +797,11 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError("train_ego_rl.py forbids envmodel pretraining.")
         if bool(config.get("collect_with_policy", False)):
             raise ValueError("train_ego_rl.py forbids envmodel data collection policy.")
+        if int(config.get("formal_offline_warmup_updates", 0)) != 0:
+            raise ValueError(
+                "train_ego_rl.py must enter formal RL training directly; "
+                "offline warmup is disabled."
+            )
         if not bool(config.get("freeze_latent_during_formal_rl", False)):
             raise ValueError("train_ego_rl.py must freeze latent/envmodel parameters.")
 

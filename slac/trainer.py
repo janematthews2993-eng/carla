@@ -280,6 +280,10 @@ class Trainer:
                 raise RuntimeError("formal_rl 入口禁止环境模型预训练。")
             if self.collect_with_policy:
                 raise RuntimeError("formal_rl 入口禁止环境采集策略。")
+            if self.formal_offline_warmup_updates != 0:
+                raise RuntimeError(
+                    "formal_rl 入口必须直接进入正式 RL 训练，禁止 offline warmup。"
+                )
             if not self.freeze_latent_during_formal_rl:
                 raise RuntimeError("formal_rl 入口必须冻结 latent/envmodel。")
 
