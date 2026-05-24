@@ -3,6 +3,7 @@
 
 import json
 import os
+import runpy
 import sys
 
 import envparameter as envcfg
@@ -179,6 +180,8 @@ USER_RUNTIME_CONFIG = {
 USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
 ENV_MODEL_ENTRYPOINT_SCRIPT = "train_env_model.py"
 ENV_MODEL_TRAINING_PHASE = "env_model"
+FORMAL_RL_ENTRYPOINT_SCRIPT = "train_ego_rl.py"
+FORMAL_RL_TRAINING_PHASE = "formal_rl"
 
 # 算法配置派生值：由 USER_RUNTIME_CONFIG 生成，传给共享训练器。
 USER_ALGORITHM_CONFIG = envcfg.make_algorithm_config("env_model", USER_RUNTIME_CONFIG)
@@ -192,6 +195,7 @@ USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(
 USER_CLI_DEFAULTS = envcfg.make_cli_defaults("env_model", USER_RUNTIME_CONFIG)
 
 FORCE_ENVMODEL_RETRAIN_FLAG = "--force-envmodel-retrain"
+ENVMODEL_HANDOFF_PREFLIGHT_ENV = "SAFE_E2E_ENVMODEL_HANDOFF_PREFLIGHT"
 
 LOCKED_ENVMODEL_STEP_CLI_OPTIONS = frozenset(
     {
@@ -257,16 +261,48 @@ def _existing_envmodel_is_complete(metadata):
     return True
 
 
-def reject_accidental_envmodel_retrain(force_retrain):
+def _formal_rl_handoff_argv():
+    target_script = os.path.join(envcfg.PROJECT_ROOT, FORMAL_RL_ENTRYPOINT_SCRIPT)
+    argv = [
+        target_script,
+        "--env-model-dir",
+        os.path.abspath(USER_ENV_MODEL_DIR),
+    ]
+    if os.environ.get(ENVMODEL_HANDOFF_PREFLIGHT_ENV, "").strip() == "1":
+        argv.append("--formal-rl-preflight")
+    return argv
+
+
+def handoff_to_formal_rl_if_envmodel_complete(force_retrain):
     metadata = _load_existing_envmodel_metadata()
     if force_retrain or not _existing_envmodel_is_complete(metadata):
-        return
-    raise RuntimeError(
-        "已存在完整 envmodel，train_env_model.py 默认禁止重新采集。"
-        "你刚才实际启动的是 train_env_model.py，不是 train_ego_rl.py。"
-        "正式 RL 请运行 train_ego_rl.py 或 VS Code 配置 `Train Ego RL FORMAL ONLY`。"
-        f"确需重训 envmodel 时才添加 {FORCE_ENVMODEL_RETRAIN_FLAG}。"
-    )
+        return False
+
+    os.environ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
+    os.environ["CUDA_VISIBLE_DEVICES"] = "0"
+    os.environ["SAFE_E2E_EXPECT_ENTRYPOINT"] = FORMAL_RL_ENTRYPOINT_SCRIPT
+    os.environ["SAFE_E2E_EXPECT_PHASE"] = FORMAL_RL_TRAINING_PHASE
+
+    target_argv = _formal_rl_handoff_argv()
+    print("=" * 72)
+    print("ENVMODEL_COMPLETE_HANDOFF_TO_FORMAL_RL=1")
+    print(f"SOURCE_ENTRYPOINT={ENV_MODEL_ENTRYPOINT_SCRIPT}")
+    print(f"TARGET_ENTRYPOINT={FORMAL_RL_ENTRYPOINT_SCRIPT}")
+    print(f"TARGET_PHASE={FORMAL_RL_TRAINING_PHASE}")
+    print("WILL_COLLECT_ENVIRONMENT_DATA=0")
+    print(f"ENV_MODEL_DIR={os.path.abspath(USER_ENV_MODEL_DIR)}")
+    print(f"ENV_MODEL_PHASE={metadata.get('phase')}")
+    print("=" * 72)
+    sys.stdout.flush()
+    sys.stderr.flush()
+
+    previous_argv = sys.argv[:]
+    try:
+        sys.argv = target_argv
+        runpy.run_path(target_argv[0], run_name="__main__")
+    finally:
+        sys.argv = previous_argv
+    return True
 
 
 def reject_envmodel_step_cli_overrides(argv):
@@ -302,7 +338,6 @@ def _run(argv=None):
     )
     reject_envmodel_step_cli_overrides(cli_args)
     if not _is_help_requested(cli_args):
-        reject_accidental_envmodel_retrain(force_retrain)
         _print_env_model_startup_banner()
     cli(
         argv=cli_args,
@@ -314,6 +349,10 @@ def _run(argv=None):
 
 
 def main(argv=None):
+    force_retrain, cli_args = _extract_force_envmodel_retrain_flag(argv)
+    if not _is_help_requested(cli_args):
+        if handoff_to_formal_rl_if_envmodel_complete(force_retrain):
+            return
     with runtime_logging_context(
         "train_env_model",
         argv=argv,
