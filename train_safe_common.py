@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import os
+import sys
 from datetime import datetime
 
 os.environ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
@@ -28,6 +29,9 @@ from slac.env import make_carla
 from slac.trainer import Trainer, TrainerSettings
 
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
+SAFE_E2E_EXPECT_ENTRYPOINT_ENV = "SAFE_E2E_EXPECT_ENTRYPOINT"
+SAFE_E2E_EXPECT_PHASE_ENV = "SAFE_E2E_EXPECT_PHASE"
+PROJECT_ENTRYPOINT_SCRIPTS = {"train_ego_rl.py", "train_env_model.py"}
 
 # ========================= 共享训练默认值：CARLA 环境参数只从 envparameter.py 读取 =========================
 
@@ -167,6 +171,92 @@ def _scenario_names(args):
             raise ValueError("--model_dir cannot be combined with --scenario all")
         return ["roundabout", "merge", "intersection"]
     return [args.scenario]
+
+
+def _entrypoint_name(value):
+    return os.path.basename(os.path.normpath(str(value or "")))
+
+
+def _current_process_entrypoint_name():
+    if not sys.argv:
+        return ""
+    return _entrypoint_name(sys.argv[0])
+
+
+def validate_entrypoint_environment_expectation(entrypoint_script, training_phase):
+    expected_entrypoint = os.environ.get(SAFE_E2E_EXPECT_ENTRYPOINT_ENV, "").strip()
+    expected_phase = os.environ.get(SAFE_E2E_EXPECT_PHASE_ENV, "").strip()
+    actual_entrypoint = _entrypoint_name(entrypoint_script)
+    actual_phase = str(training_phase)
+    process_entrypoint = _current_process_entrypoint_name()
+    errors = []
+    if expected_entrypoint and actual_entrypoint != expected_entrypoint:
+        errors.append(
+            f"{SAFE_E2E_EXPECT_ENTRYPOINT_ENV}={expected_entrypoint} "
+            f"actual={actual_entrypoint}"
+        )
+    if expected_phase and actual_phase != expected_phase:
+        errors.append(
+            f"{SAFE_E2E_EXPECT_PHASE_ENV}={expected_phase} actual={actual_phase}"
+        )
+    if (
+        expected_entrypoint
+        and process_entrypoint in PROJECT_ENTRYPOINT_SCRIPTS
+        and process_entrypoint != expected_entrypoint
+    ):
+        errors.append(
+            f"process_entrypoint={process_entrypoint} expected={expected_entrypoint}"
+        )
+    if errors:
+        raise RuntimeError(
+            "SAFE_E2E entrypoint guard failed before CARLA: " + "; ".join(errors)
+        )
+
+
+def _same_real_path(actual, expected):
+    actual_path = os.path.realpath(os.path.abspath(os.path.expanduser(actual)))
+    expected_path = os.path.realpath(os.path.abspath(os.path.expanduser(expected)))
+    return actual_path == expected_path
+
+
+def _validate_runtime_entrypoint_guard(args):
+    entrypoint_script = _entrypoint_name(getattr(args, "entrypoint_script", ""))
+    phase = str(getattr(args, "training_phase", "full"))
+    validate_entrypoint_environment_expectation(entrypoint_script, phase)
+    if phase != "formal_rl":
+        return
+
+    errors = []
+    if entrypoint_script != "train_ego_rl.py":
+        errors.append(f"entrypoint_script={entrypoint_script}")
+    if args.play:
+        errors.append("play=True")
+    if args.scenario != "roundabout":
+        errors.append(f"scenario={args.scenario}")
+    if args.training_start_mode not in ("restart_formal_rl", "resume_latest"):
+        errors.append(f"training_start_mode={args.training_start_mode}")
+    if int(args.initial_collection_steps) != 0:
+        errors.append(f"initial_collection_steps={args.initial_collection_steps}")
+    if int(args.initial_learning_steps) != 0:
+        errors.append(f"initial_learning_steps={args.initial_learning_steps}")
+    if bool(getattr(args, "collect_with_policy", False)):
+        errors.append("collect_with_policy=True")
+    if not _same_real_path(args.env_model_dir, DEFAULT_ENV_MODEL_DIR):
+        errors.append(
+            f"env_model_dir={os.path.abspath(args.env_model_dir)} "
+            f"expected={DEFAULT_ENV_MODEL_DIR}"
+        )
+    if errors:
+        raise RuntimeError("FORMAL_RL_ENTRY_GUARD=FAIL " + "; ".join(errors))
+    print(
+        "FORMAL_RL_ENTRY_GUARD=PASS "
+        f"entrypoint={entrypoint_script} "
+        f"phase={phase} "
+        f"training_start_mode={args.training_start_mode} "
+        f"initial_collection_steps={int(args.initial_collection_steps)} "
+        f"initial_learning_steps={int(args.initial_learning_steps)} "
+        f"env_model_dir={os.path.realpath(os.path.abspath(args.env_model_dir))}"
+    )
 
 
 def _make_env_params(args, scenario):
@@ -643,6 +733,11 @@ def _apply_training_start_mode(args):
         args.resume_training = False
         return
     if getattr(args, "training_phase", "full") == "formal_rl":
+        if args.training_start_mode == "restart_from_collection":
+            raise ValueError(
+                "formal_rl 入口禁止 restart_from_collection；"
+                "正式训练必须使用 restart_formal_rl 或 resume_latest。"
+            )
         if args.resume_training is not None:
             args.training_start_mode = (
                 "resume_latest" if args.resume_training else "restart_formal_rl"
@@ -965,6 +1060,7 @@ def _run_scenario(args, scenario, device):
 def main(args):
     _apply_visualization_defaults(args)
     _apply_training_start_mode(args)
+    _validate_runtime_entrypoint_guard(args)
     _validate_split_training_entrypoint_args(args)
     scenarios = _scenario_names(args)
     _configure_training_performance(args)

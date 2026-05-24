@@ -1,0 +1,106 @@
+# ruff: noqa: E402
+import json
+import os
+import sys
+
+import pytest
+
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
+
+import envparameter as envcfg
+import train_ego_rl
+import train_env_model
+import train_safe_common
+from slac.trainer import Trainer
+
+
+def _formal_args(argv=None):
+    parser = train_safe_common.build_parser(
+        default_overrides=train_ego_rl.USER_CLI_DEFAULTS
+    )
+    args = parser.parse_args(argv or [])
+    args.training_phase = train_ego_rl.FORMAL_RL_TRAINING_PHASE
+    args.env_model_source_dir = args.env_model_dir
+    args.algo_config_overrides = train_ego_rl.USER_ALGORITHM_CONFIG
+    args.environment_params_overrides = envcfg.clone_config_value(
+        train_ego_rl.USER_ENVIRONMENT_PARAMS
+    )
+    return args
+
+
+def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
+    monkeypatch.delenv(train_safe_common.SAFE_E2E_EXPECT_ENTRYPOINT_ENV, raising=False)
+    monkeypatch.delenv(train_safe_common.SAFE_E2E_EXPECT_PHASE_ENV, raising=False)
+    args = _formal_args()
+
+    train_safe_common._apply_visualization_defaults(args)
+    train_safe_common._apply_training_start_mode(args)
+    train_safe_common._validate_runtime_entrypoint_guard(args)
+    train_safe_common._validate_split_training_entrypoint_args(args)
+    config = train_safe_common._make_config(args)
+    train_safe_common._validate_split_training_entrypoint_config(args, config)
+
+    assert args.training_phase == "formal_rl"
+    assert args.training_start_mode == "restart_formal_rl"
+    assert args.resume_training is False
+    assert args.initial_collection_steps == 0
+    assert args.initial_learning_steps == 0
+    assert config["initial_collection_steps"] == 0
+    assert config["initial_learning_steps"] == 0
+    assert config["collect_with_policy"] is False
+    assert config["freeze_latent_during_formal_rl"] is True
+    assert os.path.realpath(args.env_model_dir) == os.path.realpath(
+        os.path.join(ROOT_DIR, "envmodel")
+    )
+
+
+def test_train_ego_rl_rejects_collection_start_mode():
+    args = _formal_args(["--training-start-mode", "restart_from_collection"])
+
+    with pytest.raises(ValueError, match="restart_from_collection"):
+        train_safe_common._apply_training_start_mode(args)
+
+
+def test_expected_formal_env_rejects_train_env_model(monkeypatch):
+    parser = train_safe_common.build_parser(
+        default_overrides=train_env_model.USER_CLI_DEFAULTS
+    )
+    args = parser.parse_args([])
+    args.training_phase = train_env_model.ENV_MODEL_TRAINING_PHASE
+    monkeypatch.setenv(
+        train_safe_common.SAFE_E2E_EXPECT_ENTRYPOINT_ENV,
+        train_ego_rl.FORMAL_RL_ENTRYPOINT_SCRIPT,
+    )
+    monkeypatch.setenv(
+        train_safe_common.SAFE_E2E_EXPECT_PHASE_ENV,
+        train_ego_rl.FORMAL_RL_TRAINING_PHASE,
+    )
+
+    with pytest.raises(RuntimeError, match="SAFE_E2E entrypoint guard failed"):
+        train_safe_common._validate_runtime_entrypoint_guard(args)
+
+
+def test_formal_rl_trainer_cannot_enter_collection_phase():
+    trainer = object.__new__(Trainer)
+    trainer.training_phase = "formal_rl"
+
+    with pytest.raises(RuntimeError, match="禁止进入环境采集阶段"):
+        Trainer._run_collection_phase(trainer, 0, 0, 0, 0)
+
+
+def test_vscode_default_launch_is_formal_only():
+    with open(os.path.join(ROOT_DIR, ".vscode", "launch.json"), encoding="utf-8") as f:
+        launch = json.load(f)
+
+    formal = launch["configurations"][0]
+    assert formal["name"] == "Train Ego RL FORMAL ONLY"
+    assert formal["program"] == "${workspaceFolder}/train_ego_rl.py"
+    assert formal["env"]["SAFE_E2E_EXPECT_ENTRYPOINT"] == "train_ego_rl.py"
+    assert formal["env"]["SAFE_E2E_EXPECT_PHASE"] == "formal_rl"
+    assert formal["env"]["CUDA_VISIBLE_DEVICES"] == "0"
+    assert formal["args"] == [
+        "--env-model-dir",
+        os.path.join(ROOT_DIR, "envmodel"),
+    ]

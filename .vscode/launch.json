@@ -14,6 +14,8 @@
         "PATH": "/home/li/桌面/safe_e2e_env/bin:${env:PATH}",
         "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
         "CUDA_VISIBLE_DEVICES": "0",
+        "SAFE_E2E_EXPECT_ENTRYPOINT": "train_ego_rl.py",
+        "SAFE_E2E_EXPECT_PHASE": "formal_rl",
         "DISPLAY": "${env:DISPLAY}",
         "WAYLAND_DISPLAY": "${env:WAYLAND_DISPLAY}",
         "XAUTHORITY": "${env:XAUTHORITY}"
@@ -36,6 +38,8 @@
         "PATH": "/home/li/桌面/safe_e2e_env/bin:${env:PATH}",
         "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
         "CUDA_VISIBLE_DEVICES": "0",
+        "SAFE_E2E_EXPECT_ENTRYPOINT": "train_env_model.py",
+        "SAFE_E2E_EXPECT_PHASE": "env_model",
         "DISPLAY": "${env:DISPLAY}",
         "WAYLAND_DISPLAY": "${env:WAYLAND_DISPLAY}",
         "XAUTHORITY": "${env:XAUTHORITY}"

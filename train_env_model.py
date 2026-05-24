@@ -6,7 +6,7 @@ import sys
 
 import envparameter as envcfg
 from runtime_logging import runtime_logging_context
-from train_safe_common import cli
+from train_safe_common import cli, validate_entrypoint_environment_expectation
 
 # ==============================================================================
 # envmodel 采集和训练用户配置区：只保留训练步数和非 CARLA 训练超参；CARLA 环境参数在 envparameter.py 配置。
@@ -176,6 +176,8 @@ USER_RUNTIME_CONFIG = {
 
 # envmodel 输出目录别名：真实路径在 envparameter.py 中统一配置。
 USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
+ENV_MODEL_ENTRYPOINT_SCRIPT = "train_env_model.py"
+ENV_MODEL_TRAINING_PHASE = "env_model"
 
 # 算法配置派生值：由 USER_RUNTIME_CONFIG 生成，传给共享训练器。
 USER_ALGORITHM_CONFIG = envcfg.make_algorithm_config("env_model", USER_RUNTIME_CONFIG)
@@ -213,12 +215,29 @@ def reject_envmodel_step_cli_overrides(argv):
             )
 
 
+def _print_env_model_startup_banner():
+    print("=" * 72)
+    print(f"ENTRYPOINT={ENV_MODEL_ENTRYPOINT_SCRIPT}")
+    print(f"TRAINING_PHASE={ENV_MODEL_TRAINING_PHASE}")
+    print("WILL_COLLECT_ENVIRONMENT_DATA=1")
+    print(f"INITIAL_COLLECTION_STEPS={USER_INITIAL_COLLECTION_STEPS}")
+    print(f"INITIAL_LEARNING_STEPS={USER_INITIAL_LEARNING_STEPS}")
+    print(f"ENV_MODEL_DIR={os.path.abspath(USER_ENV_MODEL_DIR)}")
+    print("=" * 72)
+
+
 def _run(argv=None):
     envcfg.reject_carla_environment_cli_overrides(argv, "train_env_model.py")
+    validate_entrypoint_environment_expectation(
+        ENV_MODEL_ENTRYPOINT_SCRIPT,
+        ENV_MODEL_TRAINING_PHASE,
+    )
     reject_envmodel_step_cli_overrides(argv)
+    if not any(arg in ("-h", "--help") for arg in (sys.argv[1:] if argv is None else argv)):
+        _print_env_model_startup_banner()
     cli(
         argv=argv,
-        training_phase="env_model",
+        training_phase=ENV_MODEL_TRAINING_PHASE,
         default_overrides=USER_CLI_DEFAULTS,
         algo_config_overrides=USER_ALGORITHM_CONFIG,
         environment_params_overrides=USER_ENVIRONMENT_PARAMS,

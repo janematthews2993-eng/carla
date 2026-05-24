@@ -6,7 +6,7 @@ import sys
 
 import envparameter as envcfg
 from runtime_logging import runtime_logging_context
-from train_safe_common import cli
+from train_safe_common import cli, validate_entrypoint_environment_expectation
 
 # ==============================================================================
 # 正式 RL 训练用户配置区：只保留训练步数和非 CARLA 训练超参；CARLA 环境参数在 envparameter.py 配置。
@@ -259,8 +259,12 @@ def _prepare_locked_environment_model():
 
 def _print_formal_rl_startup_banner(metadata):
     print("=" * 72)
+    print("FORMAL_RL_ENTRY_GUARD=STATIC_OK")
     print(f"ENTRYPOINT={FORMAL_RL_ENTRYPOINT_SCRIPT}")
     print(f"TRAINING_PHASE={FORMAL_RL_TRAINING_PHASE}")
+    print(f"TRAINING_START_MODE={USER_CLI_DEFAULTS['training_start_mode']}")
+    print(f"INITIAL_COLLECTION_STEPS={USER_CLI_DEFAULTS['initial_collection_steps']}")
+    print(f"INITIAL_LEARNING_STEPS={USER_CLI_DEFAULTS['initial_learning_steps']}")
     print(f"ENV_MODEL_DIR={USER_ENV_MODEL_DIR}")
     print(f"ENV_MODEL_SOURCE={metadata.get('source_log_dir')}")
     print(f"NUM_STEPS={USER_NUM_STEPS}")
@@ -283,6 +287,10 @@ def _print_formal_rl_startup_banner(metadata):
 
 def _run(argv=None):
     envcfg.reject_carla_environment_cli_overrides(argv, FORMAL_RL_ENTRYPOINT_SCRIPT)
+    validate_entrypoint_environment_expectation(
+        FORMAL_RL_ENTRYPOINT_SCRIPT,
+        FORMAL_RL_TRAINING_PHASE,
+    )
     help_requested = _is_help_requested(argv)
     if not help_requested:
         _reject_wrong_env_model_dir_cli_override(argv)
