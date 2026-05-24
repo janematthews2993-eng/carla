@@ -1088,6 +1088,26 @@ def main(args):
 
 def build_parser(default_overrides=None):
     default_config = get_default_config()
+    entrypoint_phase = (default_overrides or {}).get("training_phase")
+    training_start_mode_choices = [
+        "resume_latest",
+        "restart_from_collection",
+        "restart_formal_rl",
+    ]
+    training_start_mode_help = (
+        "resume_latest resumes the latest checkpoint; "
+        "restart_from_collection starts envmodel collection; "
+        "restart_formal_rl starts formal RL from envmodel"
+    )
+    if entrypoint_phase == "formal_rl":
+        training_start_mode_choices = ["resume_latest", "restart_formal_rl"]
+        training_start_mode_help = (
+            "resume_latest resumes a formal RL checkpoint; "
+            "restart_formal_rl starts formal RL from envmodel"
+        )
+    elif entrypoint_phase == "env_model":
+        training_start_mode_choices = ["restart_from_collection"]
+        training_start_mode_help = "restart_from_collection starts envmodel collection"
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--domain_name",
@@ -1208,12 +1228,8 @@ def build_parser(default_overrides=None):
         "--training-start-mode",
         type=str,
         default=USER_TRAINING_START_MODE,
-        choices=["resume_latest", "restart_from_collection", "restart_formal_rl"],
-        help=(
-            "resume_latest resumes the latest checkpoint; "
-            "restart_from_collection starts envmodel collection; "
-            "restart_formal_rl starts formal RL from envmodel"
-        ),
+        choices=training_start_mode_choices,
+        help=training_start_mode_help,
     )
     parser.add_argument(
         "--resume-training",

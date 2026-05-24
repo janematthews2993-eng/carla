@@ -201,14 +201,41 @@ USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(
 USER_CLI_DEFAULTS = envcfg.make_cli_defaults(
     FORMAL_RL_TRAINING_PHASE, USER_RUNTIME_CONFIG
 )
-if USER_CLI_DEFAULTS.get("training_start_mode") == "restart_from_collection":
-    USER_CLI_DEFAULTS["training_start_mode"] = "restart_formal_rl"
+
+FORMAL_RL_PREFLIGHT_FLAG = "--formal-rl-preflight"
+FORMAL_RL_ALLOWED_START_MODES = frozenset({"restart_formal_rl", "resume_latest"})
+FORMAL_RL_LOCKED_STEP_CLI_OPTIONS = frozenset(
+    {
+        "--initial_collection_steps",
+        "--initial-collection-steps",
+        "--initial_learning_steps",
+        "--initial-learning-steps",
+    }
+)
 
 
 def _is_help_requested(argv):
     # 帮助参数只展示 CLI 说明，不触发 envmodel 契约检查。
-    cli_args = sys.argv[1:] if argv is None else list(argv)
+    cli_args = _argv_list(argv)
     return any(arg in ("-h", "--help") for arg in cli_args)
+
+
+def _argv_list(argv):
+    return sys.argv[1:] if argv is None else list(argv)
+
+
+def _extract_formal_rl_preflight_flag(argv):
+    cli_args = _argv_list(argv)
+    filtered_args = []
+    preflight = False
+    for arg in cli_args:
+        if arg == FORMAL_RL_PREFLIGHT_FLAG:
+            preflight = True
+            continue
+        if arg.startswith(f"{FORMAL_RL_PREFLIGHT_FLAG}="):
+            raise RuntimeError(f"{FORMAL_RL_PREFLIGHT_FLAG} 不接受取值。")
+        filtered_args.append(arg)
+    return preflight, filtered_args
 
 
 def _normalize_env_model_dir(path):
@@ -216,7 +243,7 @@ def _normalize_env_model_dir(path):
 
 
 def _reject_wrong_env_model_dir_cli_override(argv):
-    cli_args = sys.argv[1:] if argv is None else list(argv)
+    cli_args = _argv_list(argv)
     expected = _normalize_env_model_dir(USER_ENV_MODEL_DIR)
     values = []
     index = 0
@@ -242,8 +269,114 @@ def _reject_wrong_env_model_dir_cli_override(argv):
             )
 
 
+def _reject_formal_rl_collection_cli_overrides(argv):
+    cli_args = _argv_list(argv)
+    for arg in cli_args:
+        option = arg.split("=", 1)[0]
+        if option in FORMAL_RL_LOCKED_STEP_CLI_OPTIONS:
+            raise RuntimeError(
+                "train_ego_rl.py 禁止覆盖采集/环境模型预训练步数；"
+                f"请删除命令行参数：{option}"
+            )
+
+
+def _reject_wrong_training_start_mode_cli_override(argv):
+    cli_args = _argv_list(argv)
+    index = 0
+    while index < len(cli_args):
+        arg = cli_args[index]
+        value = None
+        if arg == "--training-start-mode":
+            if index + 1 >= len(cli_args) or cli_args[index + 1].startswith("--"):
+                raise RuntimeError(
+                    "--training-start-mode 必须是 restart_formal_rl 或 resume_latest。"
+                )
+            value = cli_args[index + 1]
+            index += 2
+        elif arg.startswith("--training-start-mode="):
+            value = arg.split("=", 1)[1]
+            index += 1
+        else:
+            index += 1
+        if value is not None and value not in FORMAL_RL_ALLOWED_START_MODES:
+            raise RuntimeError(
+                "train_ego_rl.py 只能进入正式 RL，禁止启动模式："
+                f"{value}"
+            )
+
+
+def _reject_formal_rl_dangerous_cli_overrides(argv):
+    _reject_formal_rl_collection_cli_overrides(argv)
+    _reject_wrong_training_start_mode_cli_override(argv)
+    _reject_wrong_env_model_dir_cli_override(argv)
+
+
+def _validate_formal_rl_static_locks():
+    errors = []
+    cli_mode = USER_CLI_DEFAULTS.get("training_start_mode")
+    if cli_mode not in FORMAL_RL_ALLOWED_START_MODES:
+        errors.append(f"cli.training_start_mode={cli_mode}")
+    if USER_CLI_DEFAULTS.get("training_phase") != FORMAL_RL_TRAINING_PHASE:
+        errors.append(f"cli.training_phase={USER_CLI_DEFAULTS.get('training_phase')}")
+    if USER_CLI_DEFAULTS.get("entrypoint_script") != FORMAL_RL_ENTRYPOINT_SCRIPT:
+        errors.append(
+            f"cli.entrypoint_script={USER_CLI_DEFAULTS.get('entrypoint_script')}"
+        )
+    if int(USER_CLI_DEFAULTS.get("initial_collection_steps", -1)) != 0:
+        errors.append(
+            f"cli.initial_collection_steps={USER_CLI_DEFAULTS.get('initial_collection_steps')}"
+        )
+    if int(USER_CLI_DEFAULTS.get("initial_learning_steps", -1)) != 0:
+        errors.append(
+            f"cli.initial_learning_steps={USER_CLI_DEFAULTS.get('initial_learning_steps')}"
+        )
+    if int(USER_ALGORITHM_CONFIG.get("initial_collection_steps", -1)) != 0:
+        errors.append(
+            "algo.initial_collection_steps="
+            f"{USER_ALGORITHM_CONFIG.get('initial_collection_steps')}"
+        )
+    if int(USER_ALGORITHM_CONFIG.get("initial_learning_steps", -1)) != 0:
+        errors.append(
+            "algo.initial_learning_steps="
+            f"{USER_ALGORITHM_CONFIG.get('initial_learning_steps')}"
+        )
+    if bool(USER_ALGORITHM_CONFIG.get("collect_with_policy", True)):
+        errors.append("algo.collect_with_policy=True")
+    if not bool(USER_ALGORITHM_CONFIG.get("freeze_latent_during_formal_rl", False)):
+        errors.append("algo.freeze_latent_during_formal_rl=False")
+    if _normalize_env_model_dir(USER_ENV_MODEL_DIR) != _normalize_env_model_dir(
+        envcfg.USER_ENV_MODEL_DIR
+    ):
+        errors.append(
+            f"env_model_dir={USER_ENV_MODEL_DIR} expected={envcfg.USER_ENV_MODEL_DIR}"
+        )
+    if errors:
+        raise RuntimeError("FORMAL_RL_STATIC_LOCK=FAIL " + "; ".join(errors))
+
+
+def _validate_formal_rl_envmodel_metadata(metadata):
+    phase = str(metadata.get("phase", ""))
+    if phase != "latent_pretraining_complete":
+        raise RuntimeError(
+            "FORMAL_RL_ENVMODEL=FAIL "
+            f"metadata.phase={phase}; expected=latent_pretraining_complete"
+        )
+    for key in ("collection_step", "latent_pretrain_step", "replay_samples"):
+        try:
+            value = int(metadata.get(key, 0))
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError(
+                f"FORMAL_RL_ENVMODEL=FAIL metadata.{key}={metadata.get(key)!r}"
+            ) from exc
+        if value <= 0:
+            raise RuntimeError(
+                f"FORMAL_RL_ENVMODEL=FAIL metadata.{key}={value}; expected>0"
+            )
+
+
 def _prepare_locked_environment_model():
     metadata = envcfg.load_environment_model_metadata()
+    _validate_formal_rl_envmodel_metadata(metadata)
     contract = envcfg.load_environment_model_contract(metadata)
     context = envcfg.load_environment_model_context(metadata)
     envcfg.apply_environment_model_contract(USER_ENVIRONMENT_PARAMS, contract)
@@ -285,19 +418,47 @@ def _print_formal_rl_startup_banner(metadata):
     print("=" * 72)
 
 
+def _run_formal_rl_preflight(argv=None):
+    validate_entrypoint_environment_expectation(
+        FORMAL_RL_ENTRYPOINT_SCRIPT,
+        FORMAL_RL_TRAINING_PHASE,
+    )
+    envcfg.reject_carla_environment_cli_overrides(argv, FORMAL_RL_ENTRYPOINT_SCRIPT)
+    _reject_formal_rl_dangerous_cli_overrides(argv)
+    _validate_formal_rl_static_locks()
+    metadata = _prepare_locked_environment_model()
+    print(
+        "FORMAL_RL_PREFLIGHT=PASS "
+        f"entrypoint={FORMAL_RL_ENTRYPOINT_SCRIPT} "
+        f"phase={FORMAL_RL_TRAINING_PHASE} "
+        f"training_start_mode={USER_CLI_DEFAULTS['training_start_mode']} "
+        f"initial_collection_steps={USER_CLI_DEFAULTS['initial_collection_steps']} "
+        f"initial_learning_steps={USER_CLI_DEFAULTS['initial_learning_steps']} "
+        f"env_model_dir={USER_ENV_MODEL_DIR} "
+        f"env_model_phase={metadata.get('phase')} "
+        f"collection_step={metadata.get('collection_step')} "
+        f"latent_pretrain_step={metadata.get('latent_pretrain_step')}"
+    )
+
+
 def _run(argv=None):
+    preflight, cli_args = _extract_formal_rl_preflight_flag(argv)
+    if preflight:
+        _run_formal_rl_preflight(cli_args)
+        return
     envcfg.reject_carla_environment_cli_overrides(argv, FORMAL_RL_ENTRYPOINT_SCRIPT)
     validate_entrypoint_environment_expectation(
         FORMAL_RL_ENTRYPOINT_SCRIPT,
         FORMAL_RL_TRAINING_PHASE,
     )
-    help_requested = _is_help_requested(argv)
+    help_requested = _is_help_requested(cli_args)
     if not help_requested:
-        _reject_wrong_env_model_dir_cli_override(argv)
+        _reject_formal_rl_dangerous_cli_overrides(cli_args)
+        _validate_formal_rl_static_locks()
         metadata = _prepare_locked_environment_model()
         _print_formal_rl_startup_banner(metadata)
     cli(
-        argv=argv,
+        argv=cli_args,
         training_phase=FORMAL_RL_TRAINING_PHASE,
         default_overrides=USER_CLI_DEFAULTS,
         algo_config_overrides=USER_ALGORITHM_CONFIG,

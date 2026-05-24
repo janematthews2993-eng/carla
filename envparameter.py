@@ -1803,19 +1803,21 @@ def _latest_unfinished_run_name(runtime_config):
 
 def resolve_formal_run_defaults(runtime_config):
     start_mode = _selected_training_start_mode(runtime_config)
-    if start_mode in ("restart_formal_rl", "restart_from_collection"):
+    if start_mode == "restart_formal_rl":
         return (
             _runtime_value(runtime_config, "run_name"),
-            "restart_from_collection",
+            "restart_formal_rl",
             False,
         )
+    if start_mode == "restart_from_collection":
+        raise ValueError("formal_rl 启动模式禁止 restart_from_collection。")
     if start_mode == "resume_latest_unfinished":
         run_name = _latest_unfinished_run_name(runtime_config)
         if run_name is not None:
             return run_name, "resume_latest", True
         return (
             _runtime_value(runtime_config, "run_name"),
-            "restart_from_collection",
+            "restart_formal_rl",
             False,
         )
     raise ValueError(f"未知正式 RL 训练启动模式：{start_mode}")
