@@ -1237,6 +1237,13 @@ def build_parser(default_overrides=None):
         default=None,
         help="Legacy compatibility flag; when set, overrides training-start-mode",
     )
+    if entrypoint_phase == "env_model":
+        parser.add_argument(
+            "--force-envmodel-retrain",
+            action="store_true",
+            default=False,
+            help="Allow envmodel collection even when a complete envmodel already exists",
+        )
     parser.add_argument(
         "--checkpoint-interval",
         type=int,

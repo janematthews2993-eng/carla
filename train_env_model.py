@@ -1,6 +1,7 @@
 # ruff: noqa: E402
 """训练 envmodel：只执行环境采集和 latent 预训练。"""
 
+import json
 import os
 import sys
 
@@ -190,6 +191,8 @@ USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(
 # CLI 默认值派生值：保证 train_env_model.py 固定以 env_model 阶段启动。
 USER_CLI_DEFAULTS = envcfg.make_cli_defaults("env_model", USER_RUNTIME_CONFIG)
 
+FORCE_ENVMODEL_RETRAIN_FLAG = "--force-envmodel-retrain"
+
 LOCKED_ENVMODEL_STEP_CLI_OPTIONS = frozenset(
     {
         "--initial_collection_steps",
@@ -202,9 +205,73 @@ LOCKED_ENVMODEL_STEP_CLI_OPTIONS = frozenset(
 )
 
 
+def _argv_list(argv):
+    return sys.argv[1:] if argv is None else list(argv)
+
+
+def _extract_force_envmodel_retrain_flag(argv):
+    cli_args = _argv_list(argv)
+    force_retrain = False
+    for arg in cli_args:
+        if arg == FORCE_ENVMODEL_RETRAIN_FLAG:
+            force_retrain = True
+            continue
+        if arg.startswith(f"{FORCE_ENVMODEL_RETRAIN_FLAG}="):
+            raise RuntimeError(f"{FORCE_ENVMODEL_RETRAIN_FLAG} 不接受取值。")
+    return force_retrain, cli_args
+
+
+def _is_help_requested(argv):
+    return any(arg in ("-h", "--help") for arg in _argv_list(argv))
+
+
+def _load_existing_envmodel_metadata():
+    metadata_path = os.path.join(USER_ENV_MODEL_DIR, "metadata.json")
+    if not os.path.exists(metadata_path):
+        return None
+    try:
+        with open(metadata_path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, json.JSONDecodeError) as exc:
+        raise RuntimeError(f"envmodel metadata 无法读取：{metadata_path}") from exc
+
+
+def _existing_envmodel_is_complete(metadata):
+    if not isinstance(metadata, dict):
+        return False
+    if str(metadata.get("phase", "")) != "latent_pretraining_complete":
+        return False
+    required_paths = [
+        os.path.join(USER_ENV_MODEL_DIR, "latent.pth"),
+        os.path.join(USER_ENV_MODEL_DIR, "replay_buffer.pt"),
+        os.path.join(USER_ENV_MODEL_DIR, "metadata.json"),
+    ]
+    if any(not os.path.exists(path) for path in required_paths):
+        return False
+    for key in ("collection_step", "latent_pretrain_step", "replay_samples"):
+        try:
+            if int(metadata.get(key, 0)) <= 0:
+                return False
+        except (TypeError, ValueError):
+            return False
+    return True
+
+
+def reject_accidental_envmodel_retrain(force_retrain):
+    metadata = _load_existing_envmodel_metadata()
+    if force_retrain or not _existing_envmodel_is_complete(metadata):
+        return
+    raise RuntimeError(
+        "已存在完整 envmodel，train_env_model.py 默认禁止重新采集。"
+        "你刚才实际启动的是 train_env_model.py，不是 train_ego_rl.py。"
+        "正式 RL 请运行 train_ego_rl.py 或 VS Code 配置 `Train Ego RL FORMAL ONLY`。"
+        f"确需重训 envmodel 时才添加 {FORCE_ENVMODEL_RETRAIN_FLAG}。"
+    )
+
+
 def reject_envmodel_step_cli_overrides(argv):
     """禁止 CLI 覆盖 envmodel 采集/学习步数，步数只能改本文件 USER_* 常量。"""
-    cli_args = sys.argv[1:] if argv is None else list(argv)
+    cli_args = _argv_list(argv)
     for arg in cli_args:
         option = arg.split("=", 1)[0]
         if option in LOCKED_ENVMODEL_STEP_CLI_OPTIONS:
@@ -227,16 +294,18 @@ def _print_env_model_startup_banner():
 
 
 def _run(argv=None):
-    envcfg.reject_carla_environment_cli_overrides(argv, "train_env_model.py")
+    force_retrain, cli_args = _extract_force_envmodel_retrain_flag(argv)
+    envcfg.reject_carla_environment_cli_overrides(cli_args, "train_env_model.py")
     validate_entrypoint_environment_expectation(
         ENV_MODEL_ENTRYPOINT_SCRIPT,
         ENV_MODEL_TRAINING_PHASE,
     )
-    reject_envmodel_step_cli_overrides(argv)
-    if not any(arg in ("-h", "--help") for arg in (sys.argv[1:] if argv is None else argv)):
+    reject_envmodel_step_cli_overrides(cli_args)
+    if not _is_help_requested(cli_args):
+        reject_accidental_envmodel_retrain(force_retrain)
         _print_env_model_startup_banner()
     cli(
-        argv=argv,
+        argv=cli_args,
         training_phase=ENV_MODEL_TRAINING_PHASE,
         default_overrides=USER_CLI_DEFAULTS,
         algo_config_overrides=USER_ALGORITHM_CONFIG,
