@@ -50,17 +50,62 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["initial_collection_steps"] == 0
     assert config["initial_learning_steps"] == 0
     assert config["collect_with_policy"] is False
+    assert (
+        config["formal_offline_warmup_updates"]
+        == train_ego_rl.USER_FORMAL_OFFLINE_WARMUP_UPDATES
+    )
+    assert config["formal_offline_warmup_updates"] > 0
     assert config["freeze_latent_during_formal_rl"] is True
     assert os.path.realpath(args.env_model_dir) == os.path.realpath(
         os.path.join(ROOT_DIR, "envmodel")
     )
 
 
-def test_train_ego_rl_rejects_collection_start_mode():
-    args = _formal_args(["--training-start-mode", "restart_from_collection"])
+def test_formal_rl_allows_replay_warmup_without_collection(monkeypatch):
+    monkeypatch.delenv(train_safe_common.SAFE_E2E_EXPECT_ENTRYPOINT_ENV, raising=False)
+    monkeypatch.delenv(train_safe_common.SAFE_E2E_EXPECT_PHASE_ENV, raising=False)
+    args = _formal_args()
+    args.algo_config_overrides = dict(
+        train_ego_rl.USER_ALGORITHM_CONFIG,
+        formal_offline_warmup_updates=123,
+    )
 
-    with pytest.raises(ValueError, match="restart_from_collection"):
-        train_safe_common._apply_training_start_mode(args)
+    train_safe_common._apply_visualization_defaults(args)
+    train_safe_common._apply_training_start_mode(args)
+    train_safe_common._validate_runtime_entrypoint_guard(args)
+    train_safe_common._validate_split_training_entrypoint_args(args)
+    config = train_safe_common._make_config(args)
+    train_safe_common._validate_split_training_entrypoint_config(args, config)
+
+    assert config["initial_collection_steps"] == 0
+    assert config["initial_learning_steps"] == 0
+    assert config["collect_with_policy"] is False
+    assert config["formal_offline_warmup_updates"] == 123
+    assert config["freeze_latent_during_formal_rl"] is True
+
+
+def test_formal_rl_rejects_negative_replay_warmup(monkeypatch):
+    monkeypatch.delenv(train_safe_common.SAFE_E2E_EXPECT_ENTRYPOINT_ENV, raising=False)
+    monkeypatch.delenv(train_safe_common.SAFE_E2E_EXPECT_PHASE_ENV, raising=False)
+    args = _formal_args()
+    args.algo_config_overrides = dict(
+        train_ego_rl.USER_ALGORITHM_CONFIG,
+        formal_offline_warmup_updates=-1,
+    )
+
+    train_safe_common._apply_visualization_defaults(args)
+    train_safe_common._apply_training_start_mode(args)
+    train_safe_common._validate_runtime_entrypoint_guard(args)
+    train_safe_common._validate_split_training_entrypoint_args(args)
+    config = train_safe_common._make_config(args)
+
+    with pytest.raises(ValueError, match="formal_offline_warmup_updates"):
+        train_safe_common._validate_split_training_entrypoint_config(args, config)
+
+
+def test_train_ego_rl_rejects_collection_start_mode():
+    with pytest.raises(SystemExit):
+        _formal_args(["--training-start-mode", "restart_from_collection"])
 
 
 def test_expected_formal_env_rejects_train_env_model(monkeypatch):

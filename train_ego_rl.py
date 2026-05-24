@@ -27,8 +27,8 @@ USER_RUN_NAME = "active"
 # 正式 RL 总环境步数：只控制 train_ego_rl.py 的 actor/critic 正式训练长度。
 USER_NUM_STEPS = 300000
 
-# 正式 RL 必须直接进入 CARLA 交互训练；禁止离线 warmup 挡住正式 RL 阶段。
-USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
+# 正式 RL 进入 CARLA 前，先只用 envmodel/replay_buffer.pt 更新 actor/critic/safety critic。
+USER_FORMAL_OFFLINE_WARMUP_UPDATES = 5000
 
 # 正式 RL 是否冻结 latent/envmodel；用户要求不重新训练 envmodel，默认 True。
 USER_FREEZE_LATENT_DURING_FORMAL_RL = True
@@ -105,8 +105,8 @@ USER_LR_LATENT = 1e-4
 # 初始熵系数：控制 SAC 探索熵项初值。
 USER_START_ALPHA = 4e-3
 
-# 正式 RL 阶段安全拉格朗日乘子初值。
-USER_START_LAGRANGE = 0.1
+# 正式 RL 阶段安全拉格朗日乘子初值；过大会把冷启动策略压成原地不动。
+USER_START_LAGRANGE = 0.02
 
 # episode 级 cost 预算：正式 RL 启动后必须等于 envmodel 契约。
 USER_BUDGET = 75.0
@@ -342,16 +342,24 @@ def _validate_formal_rl_static_locks():
         )
     if bool(USER_ALGORITHM_CONFIG.get("collect_with_policy", True)):
         errors.append("algo.collect_with_policy=True")
-    if int(USER_RUNTIME_CONFIG.get("formal_offline_warmup_updates", -1)) != 0:
-        errors.append(
-            "runtime.formal_offline_warmup_updates="
-            f"{USER_RUNTIME_CONFIG.get('formal_offline_warmup_updates')}"
-        )
-    if int(USER_ALGORITHM_CONFIG.get("formal_offline_warmup_updates", -1)) != 0:
-        errors.append(
-            "algo.formal_offline_warmup_updates="
-            f"{USER_ALGORITHM_CONFIG.get('formal_offline_warmup_updates')}"
-        )
+    for label, config in (
+        ("runtime", USER_RUNTIME_CONFIG),
+        ("algo", USER_ALGORITHM_CONFIG),
+    ):
+        try:
+            formal_warmup_updates = int(
+                config.get("formal_offline_warmup_updates", 0)
+            )
+        except (TypeError, ValueError):
+            errors.append(
+                f"{label}.formal_offline_warmup_updates="
+                f"{config.get('formal_offline_warmup_updates')!r}"
+            )
+            continue
+        if formal_warmup_updates < 0:
+            errors.append(
+                f"{label}.formal_offline_warmup_updates={formal_warmup_updates}"
+            )
     if not bool(USER_ALGORITHM_CONFIG.get("freeze_latent_during_formal_rl", False)):
         errors.append("algo.freeze_latent_during_formal_rl=False")
     if _normalize_env_model_dir(USER_ENV_MODEL_DIR) != _normalize_env_model_dir(
@@ -421,7 +429,10 @@ def _print_formal_rl_startup_banner(metadata):
         f"opencv={USER_ENVIRONMENT_PARAMS['show_opencv_display']} "
         f"reward_cost={USER_ENVIRONMENT_PARAMS['show_formal_reward_window']}"
     )
-    print("FORMAL_RL_CONTROL=actor_only_no_pid_no_anti_stall_no_steer_clamp")
+    print(
+        "FORMAL_RL_CONTROL="
+        "actor_only_no_pid_no_anti_stall_no_steer_clamp_with_replay_warmup"
+    )
     print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")
     print(f"FREEZE_LATENT_DURING_FORMAL_RL={USER_FREEZE_LATENT_DURING_FORMAL_RL}")
     print(f"REWARD_COST_WINDOW={envcfg.USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW}")
