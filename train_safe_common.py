@@ -421,6 +421,15 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "formal_action_warmup_steps": int(
                     config.get("formal_action_warmup_steps", 0)
                 ),
+                "formal_min_start_accel": float(
+                    config.get("formal_min_start_accel", 0.0)
+                ),
+                "formal_min_start_accel_steps": int(
+                    config.get("formal_min_start_accel_steps", 0)
+                ),
+                "formal_online_replay_action_prior": bool(
+                    config.get("formal_online_replay_action_prior", False)
+                ),
                 "freeze_latent_during_formal_rl": bool(
                     config.get("freeze_latent_during_formal_rl", False)
                 ),
@@ -820,6 +829,15 @@ def _validate_split_training_entrypoint_config(args, config):
             )
         if int(config.get("formal_action_warmup_steps", 0)) < 0:
             raise ValueError("train_ego_rl.py formal_action_warmup_steps must be >= 0.")
+        if int(config.get("formal_min_start_accel_steps", 0)) < 0:
+            raise ValueError(
+                "train_ego_rl.py formal_min_start_accel_steps must be >= 0."
+            )
+        formal_min_start_accel = float(config.get("formal_min_start_accel", 0.0))
+        if formal_min_start_accel < 0.0 or formal_min_start_accel > 1.0:
+            raise ValueError(
+                "train_ego_rl.py formal_min_start_accel must be in [0, 1]."
+            )
         if not bool(config.get("freeze_latent_during_formal_rl", False)):
             raise ValueError("train_ego_rl.py must freeze latent/envmodel parameters.")
 
@@ -1016,10 +1034,17 @@ def _run_scenario(args, scenario, device):
             config.get("formal_steer_throttle_threshold", 1.0)
         ),
         formal_steer_throttle_cap=float(config.get("formal_steer_throttle_cap", 1.0)),
+        formal_min_start_accel=float(config.get("formal_min_start_accel", 0.0)),
+        formal_min_start_accel_steps=int(
+            config.get("formal_min_start_accel_steps", 0)
+        ),
         formal_action_prior_weight=float(
             config.get("formal_action_prior_weight", 0.0)
         ),
         formal_bc_loss_weight=float(config.get("formal_bc_loss_weight", 1.0)),
+        formal_online_replay_action_prior=bool(
+            config.get("formal_online_replay_action_prior", False)
+        ),
     )
 
     trainer = Trainer(

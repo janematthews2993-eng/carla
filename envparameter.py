@@ -1650,11 +1650,20 @@ def make_algorithm_config(phase, runtime_config):
                 "formal_steer_throttle_cap": _runtime_optional(
                     runtime_config, "formal_steer_throttle_cap", 1.0
                 ),
+                "formal_min_start_accel": _runtime_optional(
+                    runtime_config, "formal_min_start_accel", 0.0
+                ),
+                "formal_min_start_accel_steps": _runtime_optional(
+                    runtime_config, "formal_min_start_accel_steps", 0
+                ),
                 "formal_action_prior_weight": _runtime_optional(
                     runtime_config, "formal_action_prior_weight", 0.0
                 ),
                 "formal_bc_loss_weight": _runtime_optional(
                     runtime_config, "formal_bc_loss_weight", 1.0
+                ),
+                "formal_online_replay_action_prior": _runtime_optional(
+                    runtime_config, "formal_online_replay_action_prior", False
                 ),
                 "freeze_latent_during_formal_rl": (
                     _runtime_value(runtime_config, "freeze_latent_during_formal_rl")

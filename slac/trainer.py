@@ -2081,6 +2081,10 @@ class Trainer:
         scalars["policy/throttle_limited"] = float(
             info.get("policy_throttle_limited", False)
         )
+        scalars["policy/start_accel_floor"] = info.get("policy_start_accel_floor")
+        scalars["policy/start_accel_floor_applied"] = float(
+            info.get("policy_start_accel_floor_applied", False)
+        )
         self._formal_action_window.append(scalars["action/steer_saturation_rate"])
         if self._formal_action_window:
             scalars["diagnostics/steer_saturation_rate_500"] = float(

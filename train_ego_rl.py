@@ -42,8 +42,11 @@ USER_FORMAL_INITIAL_STEER_LIMIT = 0.30
 USER_FORMAL_STEER_LIMIT = 0.80
 USER_FORMAL_STEER_THROTTLE_THRESHOLD = 0.30
 USER_FORMAL_STEER_THROTTLE_CAP = 0.42
+USER_FORMAL_MIN_START_ACCEL = 0.16
+USER_FORMAL_MIN_START_ACCEL_STEPS = 15000
 USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.35
 USER_FORMAL_BC_LOSS_WEIGHT = 1.0
+USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = False
 
 # 正式 RL 是否冻结 latent/envmodel；用户要求不重新训练 envmodel，默认 True。
 USER_FREEZE_LATENT_DURING_FORMAL_RL = True
@@ -166,8 +169,11 @@ USER_RUNTIME_CONFIG = {
     "formal_steer_limit": USER_FORMAL_STEER_LIMIT,
     "formal_steer_throttle_threshold": USER_FORMAL_STEER_THROTTLE_THRESHOLD,
     "formal_steer_throttle_cap": USER_FORMAL_STEER_THROTTLE_CAP,
+    "formal_min_start_accel": USER_FORMAL_MIN_START_ACCEL,
+    "formal_min_start_accel_steps": USER_FORMAL_MIN_START_ACCEL_STEPS,
     "formal_action_prior_weight": USER_FORMAL_ACTION_PRIOR_WEIGHT,
     "formal_bc_loss_weight": USER_FORMAL_BC_LOSS_WEIGHT,
+    "formal_online_replay_action_prior": USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR,
     "freeze_latent_during_formal_rl": USER_FREEZE_LATENT_DURING_FORMAL_RL,
     "show_carla_ue4_window": envcfg.USER_FORMAL_RL_SHOW_CARLA_UE4_WINDOW,
     "show_pygame_window": envcfg.USER_FORMAL_RL_SHOW_PYGAME_WINDOW,
@@ -408,6 +414,26 @@ def _validate_formal_rl_static_locks():
             errors.append(
                 f"{label}.formal_critic_warmup_updates={formal_critic_updates}"
             )
+        try:
+            min_start_steps = int(config.get("formal_min_start_accel_steps", 0))
+        except (TypeError, ValueError):
+            errors.append(
+                f"{label}.formal_min_start_accel_steps="
+                f"{config.get('formal_min_start_accel_steps')!r}"
+            )
+            continue
+        if min_start_steps < 0:
+            errors.append(f"{label}.formal_min_start_accel_steps={min_start_steps}")
+        try:
+            min_start_accel = float(config.get("formal_min_start_accel", 0.0))
+        except (TypeError, ValueError):
+            errors.append(
+                f"{label}.formal_min_start_accel="
+                f"{config.get('formal_min_start_accel')!r}"
+            )
+            continue
+        if not 0.0 <= min_start_accel <= 1.0:
+            errors.append(f"{label}.formal_min_start_accel={min_start_accel}")
     if not bool(USER_ALGORITHM_CONFIG.get("freeze_latent_during_formal_rl", False)):
         errors.append("algo.freeze_latent_during_formal_rl=False")
     if _normalize_env_model_dir(USER_ENV_MODEL_DIR) != _normalize_env_model_dir(
@@ -485,6 +511,12 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"FORMAL_BC_WARMUP_UPDATES={USER_FORMAL_BC_WARMUP_UPDATES}")
     print(f"FORMAL_CRITIC_WARMUP_UPDATES={USER_FORMAL_CRITIC_WARMUP_UPDATES}")
     print(f"FORMAL_ACTION_WARMUP_STEPS={USER_FORMAL_ACTION_WARMUP_STEPS}")
+    print(f"FORMAL_MIN_START_ACCEL={USER_FORMAL_MIN_START_ACCEL}")
+    print(f"FORMAL_MIN_START_ACCEL_STEPS={USER_FORMAL_MIN_START_ACCEL_STEPS}")
+    print(
+        "FORMAL_ONLINE_REPLAY_ACTION_PRIOR="
+        f"{USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR}"
+    )
     print(f"FREEZE_LATENT_DURING_FORMAL_RL={USER_FREEZE_LATENT_DURING_FORMAL_RL}")
     print(f"REWARD_COST_WINDOW={envcfg.USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW}")
     print("=" * 72)
@@ -509,6 +541,9 @@ def _run_formal_rl_preflight(argv=None):
         f"formal_offline_warmup_updates={USER_FORMAL_OFFLINE_WARMUP_UPDATES} "
         f"formal_bc_warmup_updates={USER_FORMAL_BC_WARMUP_UPDATES} "
         f"formal_critic_warmup_updates={USER_FORMAL_CRITIC_WARMUP_UPDATES} "
+        f"formal_min_start_accel={USER_FORMAL_MIN_START_ACCEL} "
+        f"formal_min_start_accel_steps={USER_FORMAL_MIN_START_ACCEL_STEPS} "
+        f"formal_online_replay_action_prior={USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR} "
         "direct_formal_rl_training=1 "
         f"env_model_dir={USER_ENV_MODEL_DIR} "
         f"env_model_phase={metadata.get('phase')} "
