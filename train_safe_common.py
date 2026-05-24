@@ -642,6 +642,20 @@ def _apply_training_start_mode(args):
         args.training_start_mode = "restart_from_collection"
         args.resume_training = False
         return
+    if getattr(args, "training_phase", "full") == "formal_rl":
+        if args.resume_training is not None:
+            args.training_start_mode = (
+                "resume_latest" if args.resume_training else "restart_formal_rl"
+            )
+            return
+        if args.training_start_mode == "resume_latest":
+            args.resume_training = True
+        elif args.training_start_mode in ("restart_formal_rl", "restart_from_collection"):
+            args.training_start_mode = "restart_formal_rl"
+            args.resume_training = False
+        else:
+            raise ValueError(f"Unknown formal RL start mode: {args.training_start_mode}")
+        return
     if args.resume_training is not None:
         args.training_start_mode = (
             "resume_latest" if args.resume_training else "restart_from_collection"
@@ -698,10 +712,13 @@ def _training_run_name(args):
 
 
 def _timestamped_restart_log_dir(args, scenario, run_name):
+    restart_label = (
+        "formal" if getattr(args, "training_phase", "full") == "formal_rl" else "restart"
+    )
     return os.path.join(
         args.output_root,
         scenario,
-        f"{run_name}-restart-{datetime.now().strftime('%Y%m%d-%H%M%S')}",
+        f"{run_name}-{restart_label}-{datetime.now().strftime('%Y%m%d-%H%M%S')}",
     )
 
 
@@ -735,7 +752,7 @@ def _resolve_training_log_dir(args, scenario):
     if args.play:
         return os.path.join(args.output_root, scenario, run_name), False
 
-    if args.training_start_mode == "restart_from_collection" and not args.play:
+    if args.training_start_mode in ("restart_from_collection", "restart_formal_rl") and not args.play:
         return _timestamped_restart_log_dir(args, scenario, run_name), False
 
     log_dir = os.path.join(args.output_root, scenario, run_name)
@@ -1095,10 +1112,11 @@ def build_parser(default_overrides=None):
         "--training-start-mode",
         type=str,
         default=USER_TRAINING_START_MODE,
-        choices=["resume_latest", "restart_from_collection"],
+        choices=["resume_latest", "restart_from_collection", "restart_formal_rl"],
         help=(
             "resume_latest resumes the latest checkpoint; "
-            "restart_from_collection starts a fresh run from initial collection"
+            "restart_from_collection starts envmodel collection; "
+            "restart_formal_rl starts formal RL from envmodel"
         ),
     )
     parser.add_argument(

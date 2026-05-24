@@ -2,25 +2,6 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Train Env Model ONLY",
-      "type": "debugpy",
-      "request": "launch",
-      "program": "${workspaceFolder}/train_env_model.py",
-      "cwd": "${workspaceFolder}",
-      "console": "integratedTerminal",
-      "python": "/home/li/桌面/safe_e2e_env/bin/python",
-      "env": {
-        "VIRTUAL_ENV": "/home/li/桌面/safe_e2e_env",
-        "PATH": "/home/li/桌面/safe_e2e_env/bin:${env:PATH}",
-        "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
-        "CUDA_VISIBLE_DEVICES": "0",
-        "DISPLAY": "${env:DISPLAY}",
-        "WAYLAND_DISPLAY": "${env:WAYLAND_DISPLAY}",
-        "XAUTHORITY": "${env:XAUTHORITY}"
-      },
-      "args": []
-    },
-    {
       "name": "Train Ego RL FORMAL ONLY",
       "type": "debugpy",
       "request": "launch",
@@ -41,6 +22,25 @@
         "--env-model-dir",
         "/home/li/桌面/safe-e2e-driving-main/envmodel"
       ]
+    },
+    {
+      "name": "Train Env Model ONLY",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/train_env_model.py",
+      "cwd": "${workspaceFolder}",
+      "console": "integratedTerminal",
+      "python": "/home/li/桌面/safe_e2e_env/bin/python",
+      "env": {
+        "VIRTUAL_ENV": "/home/li/桌面/safe_e2e_env",
+        "PATH": "/home/li/桌面/safe_e2e_env/bin:${env:PATH}",
+        "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
+        "CUDA_VISIBLE_DEVICES": "0",
+        "DISPLAY": "${env:DISPLAY}",
+        "WAYLAND_DISPLAY": "${env:WAYLAND_DISPLAY}",
+        "XAUTHORITY": "${env:XAUTHORITY}"
+      },
+      "args": []
     }
   ]
 }

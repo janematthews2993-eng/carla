@@ -201,6 +201,8 @@ USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(
 USER_CLI_DEFAULTS = envcfg.make_cli_defaults(
     FORMAL_RL_TRAINING_PHASE, USER_RUNTIME_CONFIG
 )
+if USER_CLI_DEFAULTS.get("training_start_mode") == "restart_from_collection":
+    USER_CLI_DEFAULTS["training_start_mode"] = "restart_formal_rl"
 
 
 def _is_help_requested(argv):

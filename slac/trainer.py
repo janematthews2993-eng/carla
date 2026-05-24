@@ -2510,6 +2510,8 @@ class Trainer:
         final_train_step = self.num_steps // self.action_repeat
 
         if self.training_phase == "formal_rl":
+            if not self.console_progress_only:
+                print("# Enter formal RL branch: skip environment collection and latent pretraining.")
             checkpoint_phase = str(checkpoint.get("phase", "")) if checkpoint else ""
             resume_formal_rl = "formal" in checkpoint_phase or "rl" in checkpoint_phase
             if resume_formal_rl:
