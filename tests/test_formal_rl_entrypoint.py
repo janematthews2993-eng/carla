@@ -135,6 +135,18 @@ def test_formal_rl_trainer_cannot_enter_collection_phase():
         Trainer._run_collection_phase(trainer, 0, 0, 0, 0)
 
 
+def test_formal_rl_trainer_allows_replay_warmup_boundary():
+    trainer = object.__new__(Trainer)
+    trainer.training_phase = "formal_rl"
+    trainer.initial_collection_steps = 0
+    trainer.initial_learning_steps = 0
+    trainer.collect_with_policy = False
+    trainer.formal_offline_warmup_updates = 5000
+    trainer.freeze_latent_during_formal_rl = True
+
+    Trainer._validate_training_phase_boundaries(trainer)
+
+
 def test_vscode_default_launch_is_formal_only():
     with open(os.path.join(ROOT_DIR, ".vscode", "launch.json"), encoding="utf-8") as f:
         launch = json.load(f)
