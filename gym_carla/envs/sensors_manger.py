@@ -60,19 +60,46 @@ class CustomTimer:
 
 class DisplayManager:
     def __init__(self, grid_size, window_size,enable=True):
-        
+        self.enabled = bool(enable)
+        if self.enabled:
+            self._prepare_visible_display()
+
         pygame.init()
         pygame.font.init()
-        self.enabled = bool(enable)
-        
+
         if self.enabled:
-            self.display = pygame.display.set_mode(window_size, pygame.HWSURFACE | pygame.DOUBLEBUF )
+            self.display = pygame.display.set_mode(
+                window_size,
+                pygame.HWSURFACE | pygame.DOUBLEBUF | pygame.SHOWN,
+            )
+            driver = pygame.display.get_driver().lower()
+            if driver in ("dummy", "offscreen"):
+                raise RuntimeError(
+                    "Pygame sensor window is enabled, but SDL selected a hidden "
+                    f"video driver: {driver}"
+                )
+            pygame.display.set_caption("Safe E2E CARLA Sensors")
+            self.display.fill((0, 0, 0))
+            pygame.display.flip()
+            pygame.event.pump()
+            print(f"Pygame sensor window enabled: driver={driver} size={window_size}")
         else:
             self.display = None
 
         self.grid_size = grid_size
         self.window_size = window_size
         self.sensor_list = []
+
+    def _prepare_visible_display(self):
+        if os.name == "nt":
+            return
+        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            raise RuntimeError(
+                "Pygame sensor window is enabled, but DISPLAY/WAYLAND_DISPLAY is missing."
+            )
+        driver = os.environ.get("SDL_VIDEODRIVER", "").lower()
+        if driver in ("dummy", "offscreen"):
+            os.environ.pop("SDL_VIDEODRIVER", None)
 
     def get_window_size(self):
         return [int(self.window_size[0]), int(self.window_size[1])]
@@ -94,6 +121,7 @@ class DisplayManager:
         if not self.render_enabled():
             return
 
+        pygame.event.pump()
         for s in self.sensor_list:
             s.render()
 

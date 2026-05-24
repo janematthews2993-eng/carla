@@ -13,7 +13,10 @@
         "VIRTUAL_ENV": "/home/li/桌面/safe_e2e_env",
         "PATH": "/home/li/桌面/safe_e2e_env/bin:${env:PATH}",
         "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
-        "CUDA_VISIBLE_DEVICES": "0"
+        "CUDA_VISIBLE_DEVICES": "0",
+        "DISPLAY": "${env:DISPLAY}",
+        "WAYLAND_DISPLAY": "${env:WAYLAND_DISPLAY}",
+        "XAUTHORITY": "${env:XAUTHORITY}"
       },
       "args": []
     },
@@ -29,7 +32,10 @@
         "VIRTUAL_ENV": "/home/li/桌面/safe_e2e_env",
         "PATH": "/home/li/桌面/safe_e2e_env/bin:${env:PATH}",
         "CUDA_DEVICE_ORDER": "PCI_BUS_ID",
-        "CUDA_VISIBLE_DEVICES": "0"
+        "CUDA_VISIBLE_DEVICES": "0",
+        "DISPLAY": "${env:DISPLAY}",
+        "WAYLAND_DISPLAY": "${env:WAYLAND_DISPLAY}",
+        "XAUTHORITY": "${env:XAUTHORITY}"
       },
       "args": [
         "--env-model-dir",
