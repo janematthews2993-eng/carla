@@ -799,17 +799,23 @@ class SafetyCriticSlacAlgorithm:
             before = float(shaped[1])
             shaped[1] = float(np.clip(shaped[1], -steer_limit, steer_limit))
             steer_limited = abs(before - float(shaped[1])) > 1e-6
-            steer_for_throttle = max(abs(float(raw[1])), abs(float(shaped[1])))
+            steer_for_throttle = abs(float(shaped[1]))
         else:
             steer_for_throttle = 0.0
         throttle_threshold = max(0.12, self.formal_steer_throttle_threshold)
+        start_accel_cap = None
         early_turn_cap = min(
             self.formal_steer_throttle_cap,
-            0.12 + 0.20 * fraction,
+            0.35 + 0.20 * fraction,
         )
         throttle_cap = early_turn_cap if fraction < 0.50 else self.formal_steer_throttle_cap
         if shaped.shape[0] >= 1 and fraction < 0.15:
-            start_accel_cap = 0.08 + 0.45 * (fraction / 0.15)
+            start_cap_floor = float(
+                np.clip(self.formal_steer_throttle_cap, 0.30, 0.55)
+            )
+            start_accel_cap = start_cap_floor + (
+                0.65 - start_cap_floor
+            ) * (fraction / 0.15)
             if shaped[0] > start_accel_cap:
                 shaped[0] = start_accel_cap
                 throttle_limited = True
@@ -826,6 +832,9 @@ class SafetyCriticSlacAlgorithm:
             "steer_limited": steer_limited,
             "throttle_limited": throttle_limited,
             "unshaped": raw,
+            "steer_for_throttle": steer_for_throttle,
+            "turn_throttle_cap": throttle_cap,
+            "start_accel_cap": start_accel_cap,
         }
 
     def _formal_action_prior_loss(self, policy_action, replay_action=None):
@@ -889,6 +898,19 @@ class SafetyCriticSlacAlgorithm:
         info["policy_throttle_limited"] = bool(
             getattr(self, "last_policy_throttle_limited", False)
         )
+        info["policy_steer_for_throttle"] = float(
+            getattr(self, "last_policy_steer_for_throttle", 0.0)
+        )
+        info["policy_turn_throttle_cap"] = float(
+            getattr(
+                self,
+                "last_policy_turn_throttle_cap",
+                self.formal_steer_throttle_cap,
+            )
+        )
+        start_accel_cap = getattr(self, "last_policy_start_accel_cap", None)
+        if start_accel_cap is not None:
+            info["policy_start_accel_cap"] = float(start_accel_cap)
         info["actor_scaled_action"] = env_action.astype(np.float32, copy=True)
         if "final_control_action" in info:
             final_control = np.asarray(info["final_control_action"], dtype=np.float32)
@@ -1394,6 +1416,19 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         info["policy_throttle_limited"] = bool(
             getattr(self, "last_policy_throttle_limited", False)
         )
+        info["policy_steer_for_throttle"] = float(
+            getattr(self, "last_policy_steer_for_throttle", 0.0)
+        )
+        info["policy_turn_throttle_cap"] = float(
+            getattr(
+                self,
+                "last_policy_turn_throttle_cap",
+                self.formal_steer_throttle_cap,
+            )
+        )
+        start_accel_cap = getattr(self, "last_policy_start_accel_cap", None)
+        if start_accel_cap is not None:
+            info["policy_start_accel_cap"] = float(start_accel_cap)
         info["actor_scaled_action"] = env_action.astype(np.float32, copy=True)
         if "final_control_action" in info:
             final_control = np.asarray(info["final_control_action"], dtype=np.float32)
@@ -1788,6 +1823,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_raw_policy_action = shaped_action
         self.last_policy_steer_limited = safety_info["steer_limited"]
         self.last_policy_throttle_limited = safety_info["throttle_limited"]
+        self.last_policy_steer_for_throttle = safety_info["steer_for_throttle"]
+        self.last_policy_turn_throttle_cap = safety_info["turn_throttle_cap"]
+        self.last_policy_start_accel_cap = safety_info["start_accel_cap"]
         self.last_scaled_policy_action = scaled_action
         return scaled_action
 
@@ -1802,6 +1840,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_raw_policy_action = shaped_action
         self.last_policy_steer_limited = safety_info["steer_limited"]
         self.last_policy_throttle_limited = safety_info["throttle_limited"]
+        self.last_policy_steer_for_throttle = safety_info["steer_for_throttle"]
+        self.last_policy_turn_throttle_cap = safety_info["turn_throttle_cap"]
+        self.last_policy_start_accel_cap = safety_info["start_accel_cap"]
         self.last_scaled_policy_action = scaled_action
         return scaled_action
 

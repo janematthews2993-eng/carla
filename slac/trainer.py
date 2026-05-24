@@ -276,6 +276,9 @@ class Trainer:
             "policy_steer_limit",
             "policy_steer_limited",
             "policy_throttle_limited",
+            "policy_steer_for_throttle",
+            "policy_turn_throttle_cap",
+            "policy_start_accel_cap",
             "policy_unshaped_action_accel",
             "policy_unshaped_action_steer",
         )

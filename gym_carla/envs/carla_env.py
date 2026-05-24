@@ -1317,15 +1317,22 @@ class CarlaEnv(gym.Env):
                 self.reference_route = route
                 self.reference_route_start = route_start
                 self.reference_route_destination = route_destination
-                self._last_route_progress, self._last_route_deviation = (
+                route_progress_pre_warmup, route_deviation_pre_warmup = (
                     self._route_progress_and_deviation(start_transform.location)
                 )
+                self._last_route_progress = route_progress_pre_warmup
+                self._last_route_deviation = route_deviation_pre_warmup
                 self._last_route_progress_delta = 0.0
                 reset_stage(
                     "route_setup_complete",
                     reset_attempt,
                     route_length=int(len(route)),
-                    route_deviation_m=float(self._last_route_deviation),
+                    route_progress_pre_warmup_m=float(route_progress_pre_warmup),
+                    route_deviation_pre_warmup_m=float(route_deviation_pre_warmup),
+                    route_deviation_m=float(route_deviation_pre_warmup),
+                    route_reference_start_to_destination=bool(
+                        self.route_reference_start_to_destination
+                    ),
                 )
 
                 if self._route_guided_pid_enabled():
@@ -1418,18 +1425,60 @@ class CarlaEnv(gym.Env):
                 if reset_warmup_failed:
                     self._clear_all_actors()
                     continue
-                reset_stage("reset_warmup_complete", reset_attempt)
                 if self.local_route_planer is not None:
                     self.local_waypoints, _, self.front_vehicle, _ = (
                         self.local_route_planer.run_step()
                     )
                     self.target_waypoint = self._state_reference_waypoint()
+                route_progress_post_warmup = self._last_route_progress
+                route_deviation_post_warmup = self._last_route_deviation
                 if self.ego is not None and len(self.path) >= 2:
-                    self._last_route_progress, self._last_route_deviation = (
+                    route_progress_post_warmup, route_deviation_post_warmup = (
                         self._route_progress_and_deviation(self.ego.get_location())
                     )
+                    self._last_route_progress = route_progress_post_warmup
+                    self._last_route_deviation = route_deviation_post_warmup
                     self._last_route_progress_delta = 0.0
                     self._motion_counters_refreshed_step = -1
+                reset_stage(
+                    "reset_warmup_complete",
+                    reset_attempt,
+                    route_progress_post_warmup_m=float(route_progress_post_warmup),
+                    route_deviation_post_warmup_m=float(route_deviation_post_warmup),
+                    route_deviation_m=float(route_deviation_post_warmup),
+                )
+                if (
+                    self.route_reference_start_to_destination
+                    and self.terminate_on_route_deviation
+                    and self.route_deviation_terminal_distance > 0.0
+                    and route_deviation_post_warmup > self.route_deviation_terminal_distance
+                ):
+                    last_reset_error = RuntimeError(
+                        "Fixed start-to-destination route deviation after reset warmup: "
+                        f"deviation={route_deviation_post_warmup:.3f}m "
+                        f"limit={self.route_deviation_terminal_distance:.3f}m"
+                    )
+                    self.reset_fail_count += 1
+                    self.terminal_reason = "reset_route_deviation"
+                    self._runtime_event(
+                        "carla_reset_retry",
+                        {
+                            "reason": str(last_reset_error),
+                            "reset_attempt": reset_attempt + 1,
+                            "reset_fail_count": int(self.reset_fail_count),
+                            "route_progress_post_warmup_m": float(
+                                route_progress_post_warmup
+                            ),
+                            "route_deviation_post_warmup_m": float(
+                                route_deviation_post_warmup
+                            ),
+                            "route_deviation_terminal_distance": float(
+                                self.route_deviation_terminal_distance
+                            ),
+                        },
+                    )
+                    self._clear_all_actors()
+                    continue
                 # local birdeye render first in order to have bev data
 
                 reset_stage("obs_build_start", reset_attempt)
