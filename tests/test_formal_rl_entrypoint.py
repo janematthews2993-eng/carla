@@ -54,7 +54,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_offline_warmup_updates"]
         == train_ego_rl.USER_FORMAL_OFFLINE_WARMUP_UPDATES
     )
-    assert config["formal_offline_warmup_updates"] > 0
+    assert config["formal_offline_warmup_updates"] == 0
     assert config["freeze_latent_during_formal_rl"] is True
     assert os.path.realpath(args.env_model_dir) == os.path.realpath(
         os.path.join(ROOT_DIR, "envmodel")

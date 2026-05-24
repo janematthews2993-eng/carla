@@ -1338,6 +1338,7 @@ class CarlaEnv(gym.Env):
                     warmup_ticks=int(warmup_ticks),
                     route_guided_used=bool(self._route_guided_pid_enabled()),
                 )
+                reset_warmup_failed = False
                 for _ in range(warmup_ticks):
                     if self._route_guided_pid_enabled():
                         warmup_action = self.route_guided_action()
@@ -1348,7 +1349,31 @@ class CarlaEnv(gym.Env):
                             self.ego.apply_control(self._action_to_control(warmup_action))
                     else:
                         self._set_ego_forward_speed(self.reset_start_speed)
-                    frame = self.world.tick()
+                    try:
+                        frame = self.world.tick()
+                    except CARLA_TIMEOUT_EXCEPTION_TYPES as exc:
+                        self.carla_timeout_count += 1
+                        self.reset_fail_count += 1
+                        self.terminal_reason = "carla_reset_timeout"
+                        last_reset_error = RuntimeError(
+                            "CARLA reset warmup timed out "
+                            f"(attempt {reset_attempt + 1}/{max_reset_retries}): {exc}"
+                        )
+                        self._print_step_failure_diagnostics(
+                            "CARLA reset warmup timeout",
+                            exc,
+                        )
+                        self._runtime_event(
+                            "carla_reset_retry",
+                            {
+                                "reason": str(last_reset_error),
+                                "reset_attempt": reset_attempt + 1,
+                                "reset_fail_count": int(self.reset_fail_count),
+                                "carla_timeout_count": int(self.carla_timeout_count),
+                            },
+                        )
+                        reset_warmup_failed = True
+                        break
                     self._set_spectator()
                     self._wait_for_sensor_frame(frame)
                     self._write_carla_tick_record(
@@ -1359,6 +1384,9 @@ class CarlaEnv(gym.Env):
                             route_guided_used=self._route_guided_pid_enabled(),
                         )
                     )
+                if reset_warmup_failed:
+                    self._clear_all_actors()
+                    continue
                 reset_stage("reset_warmup_complete", reset_attempt)
                 if self.local_route_planer is not None:
                     self.local_waypoints, _, self.front_vehicle, _ = (

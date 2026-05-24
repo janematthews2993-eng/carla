@@ -791,6 +791,7 @@ class SafetyCriticSlacAlgorithm:
     def _apply_formal_action_safety_np(self, raw_action):
         raw = np.asarray(raw_action, dtype=np.float32).copy()
         shaped = raw.copy()
+        fraction = self._formal_warmup_fraction()
         steer_limit = self._current_formal_steer_limit()
         steer_limited = False
         throttle_limited = False
@@ -798,15 +799,24 @@ class SafetyCriticSlacAlgorithm:
             before = float(shaped[1])
             shaped[1] = float(np.clip(shaped[1], -steer_limit, steer_limit))
             steer_limited = abs(before - float(shaped[1])) > 1e-6
+            steer_for_throttle = max(abs(float(raw[1])), abs(float(shaped[1])))
+        else:
+            steer_for_throttle = 0.0
+        throttle_threshold = max(0.12, self.formal_steer_throttle_threshold)
+        early_turn_cap = min(
+            self.formal_steer_throttle_cap,
+            0.12 + 0.20 * fraction,
+        )
+        throttle_cap = early_turn_cap if fraction < 0.50 else self.formal_steer_throttle_cap
         if (
             shaped.shape[0] >= 2
-            and abs(float(raw[1])) >= self.formal_steer_throttle_threshold
-            and shaped[0] > self.formal_steer_throttle_cap
+            and steer_for_throttle >= throttle_threshold
+            and shaped[0] > throttle_cap
         ):
-            shaped[0] = self.formal_steer_throttle_cap
+            shaped[0] = throttle_cap
             throttle_limited = True
         return shaped, {
-            "fraction": self._formal_warmup_fraction(),
+            "fraction": fraction,
             "steer_limit": steer_limit,
             "steer_limited": steer_limited,
             "throttle_limited": throttle_limited,
@@ -823,16 +833,27 @@ class SafetyCriticSlacAlgorithm:
         loss = policy_action.new_tensor(0.0)
         if policy_action.size(-1) >= 2:
             steer = policy_action[:, 1]
-            loss = loss + 0.20 * torch.mean(steer.pow(2))
+            steer_prior = max(
+                0.12,
+                0.75 * self._current_formal_steer_limit(),
+            )
+            loss = loss + 0.45 * torch.mean(steer.pow(2))
             loss = loss + torch.mean(
-                torch.nn.functional.relu(torch.abs(steer) - 0.60).pow(2)
+                torch.nn.functional.relu(torch.abs(steer) - steer_prior).pow(2)
             )
         if policy_action.size(-1) >= 1:
             accel = policy_action[:, 0]
             loss = loss + 0.30 * torch.mean(torch.nn.functional.relu(-accel).pow(2))
+            if policy_action.size(-1) >= 2:
+                turn_excess = torch.nn.functional.relu(
+                    torch.abs(policy_action[:, 1]) - self.formal_steer_throttle_threshold
+                )
+                loss = loss + 0.35 * torch.mean(
+                    torch.nn.functional.relu(accel).pow(2) * turn_excess.pow(2)
+                )
         if replay_action is not None:
             replay_raw = self._unscale_action_tensor(replay_action.detach())
-            loss = loss + 0.05 * torch.mean((policy_action - replay_raw).pow(2))
+            loss = loss + 0.25 * torch.mean((policy_action - replay_raw).pow(2))
         return weight * loss
 
     def _executed_action_from_info(self, info, fallback):
@@ -1863,7 +1884,19 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             self.episode_rewardreturn = 0
             self.episode_length = 0
             t = 0
-            state,info  = env.reset()
+            try:
+                state, info = env.reset()
+            except Exception as exc:
+                if self.last_episode_summary is not None:
+                    self.last_episode_summary["reset_failed"] = 1.0
+                    self.last_episode_summary["reset_error"] = str(exc)
+                self.last_info = dict(self.last_info)
+                self.last_info["terminal_reason"] = "carla_reset_failed"
+                self.last_info["reset_error"] = str(exc)
+                raise RuntimeError(
+                    "Formal RL reset failed after terminal episode; "
+                    "diagnostics were attached to the last episode summary."
+                ) from exc
             ob.reset_episode(state)
             self.buffer.reset_episode(state)
             self.z1 = None

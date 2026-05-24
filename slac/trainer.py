@@ -2546,7 +2546,34 @@ class Trainer:
             self._set_formal_curriculum_step((step - 1) * self.action_repeat)
             if hasattr(self.algo, "set_formal_env_step"):
                 self.algo.set_formal_env_step((step - 1) * self.action_repeat)
-            t = self.algo.step(self.env, self.ob, t, False, self.writer)
+            step_env = step * self.action_repeat
+            try:
+                t = self.algo.step(self.env, self.ob, t, False, self.writer)
+            except Exception as exc:
+                self._record_train_step_info(step_env)
+                self._runtime_training_step(
+                    "formal_rl_training_exception",
+                    {
+                        "formal_rl_step": int(step),
+                        "formal_rl_env_step": int(step_env),
+                        "collection_step": int(collection_step),
+                        "latent_pretrain_step": int(latent_pretrain_step),
+                        "episode_t": int(t),
+                        "error": str(exc),
+                        "info": getattr(self.algo, "last_info", {}) or {},
+                        "episode_summary": getattr(
+                            self.algo, "last_episode_summary", None
+                        ),
+                    },
+                )
+                self._save_checkpoint(
+                    "formal_rl_training_exception",
+                    collection_step,
+                    latent_pretrain_step,
+                    train_step,
+                    t,
+                )
+                raise
             self.algo.update_lag(t, self.writer)
             if not self.freeze_latent_during_formal_rl:
                 self.algo.update_latent(self.writer)
@@ -2560,7 +2587,6 @@ class Trainer:
                 train_step,
                 t,
             )
-            step_env = step * self.action_repeat
             self._record_train_step_info(step_env)
             self._runtime_training_step(
                 "formal_rl_training",
@@ -2591,7 +2617,10 @@ class Trainer:
                 self.evaluate(step_env)
                 self.algo.save_model(self.model_dir)
             if step_env % 1000 == 0:
-                for sched in self.algo.scheds:
+                scheds = list(self.algo.scheds)
+                if self.freeze_latent_during_formal_rl and scheds:
+                    scheds = scheds[:-1]
+                for sched in scheds:
                     sched.step()
             if step_env % self.algo.record_interval == 0:
                 self._record_train_scalars(step_env)
