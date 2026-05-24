@@ -2989,7 +2989,7 @@ class CarlaEnv(gym.Env):
         if accel > 0:
             throttle = np.clip(accel / 3, 0, 1)
             brake = 0.0
-        elif accel < -self.brake_deadband:
+        elif not formal_mode and accel < -self.brake_deadband:
             throttle = 0.0
             brake = np.clip((-accel - self.brake_deadband) / (3 - self.brake_deadband), 0, self.max_brake)
         else:

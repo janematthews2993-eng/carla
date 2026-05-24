@@ -332,12 +332,14 @@ def test_collection_random_brake_is_capped_when_moving():
     assert env.collection_low_speed_brake_suppressed is False
 
 
-def test_formal_random_brake_is_not_collection_capped():
+def test_formal_negative_accel_coasts_without_collection_brake():
     env = _base_control_env(collection_mode=False, speed=5.0)
 
     control = env._action_to_control(np.array([-3.0, 0.0], dtype=np.float32))
 
-    assert control.brake == pytest.approx(env.max_brake)
+    assert control.throttle == 0.0
+    assert control.brake == 0.0
+    assert env.anti_stall_active is False
 
 
 def test_collection_pid_noise_brake_is_capped():
