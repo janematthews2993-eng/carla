@@ -1084,8 +1084,34 @@ class CarlaEnv(gym.Env):
                 self.time_step = 0
                 # Traffic Manager
                 reset_stage("traffic_manager_start", reset_attempt)
-                self._set_synchronous_mode(True)
-                self._set_traffic_manager()
+                try:
+                    self._set_synchronous_mode(True)
+                    self._set_traffic_manager()
+                except Exception as exc:
+                    if not _is_carla_timeout_exception(exc):
+                        raise
+                    self.carla_timeout_count += 1
+                    self.reset_fail_count += 1
+                    self.terminal_reason = "carla_reset_timeout"
+                    last_reset_error = RuntimeError(
+                        "CARLA reset traffic-manager setup timed out "
+                        f"(attempt {reset_attempt + 1}/{max_reset_retries}): {exc}"
+                    )
+                    self._print_step_failure_diagnostics(
+                        "CARLA reset traffic-manager timeout",
+                        exc,
+                    )
+                    self._runtime_event(
+                        "carla_reset_retry",
+                        {
+                            "reason": str(last_reset_error),
+                            "reset_attempt": reset_attempt + 1,
+                            "reset_fail_count": int(self.reset_fail_count),
+                            "carla_timeout_count": int(self.carla_timeout_count),
+                        },
+                    )
+                    self._clear_all_actors()
+                    continue
                 reset_stage("traffic_manager_complete", reset_attempt)
 
                 # Spawn the ego vehicle 
@@ -1351,7 +1377,9 @@ class CarlaEnv(gym.Env):
                         self._set_ego_forward_speed(self.reset_start_speed)
                     try:
                         frame = self.world.tick()
-                    except CARLA_TIMEOUT_EXCEPTION_TYPES as exc:
+                    except Exception as exc:
+                        if not _is_carla_timeout_exception(exc):
+                            raise
                         self.carla_timeout_count += 1
                         self.reset_fail_count += 1
                         self.terminal_reason = "carla_reset_timeout"
@@ -3800,26 +3828,9 @@ class CarlaEnv(gym.Env):
             self.carla_timeout_count += 1
             self.terminal_reason = "carla_timeout"
             self._print_step_failure_diagnostics('Env step() CARLA timeout', exc)
-            if not self.collection_mode:
-                raise
-            time.sleep(self.env_step_error_sleep)
-            self.info.update(self._get_step_info(False))
-            for tick_record in tick_records:
-                self._write_carla_tick_record(
-                    tick_record,
-                    reward=0.0,
-                    done=True,
-                    truncated=True,
-                    info=self.info,
-                    error=exc,
-                )
-            self._runtime_event(
-                "carla_step_exception",
-                {"terminal_reason": self.terminal_reason, "error": str(exc)},
-            )
-            return (self._get_obs(), 0.0, True, True, copy.deepcopy(self.info))
+            return self._timeout_terminal_transition(tick_records, exc)
         except RuntimeError as exc:
-            if "route-guided PID" in str(exc) or not self.collection_mode:
+            if "route-guided PID" in str(exc):
                 self._runtime_event(
                     "carla_step_exception",
                     {"terminal_reason": self.terminal_reason, "error": str(exc)},
@@ -3830,26 +3841,17 @@ class CarlaEnv(gym.Env):
                 self.terminal_reason = "carla_timeout"
                 self._print_step_failure_diagnostics('Env step() CARLA timeout', exc)
             else:
+                if not self.collection_mode:
+                    self._runtime_event(
+                        "carla_step_exception",
+                        {"terminal_reason": self.terminal_reason, "error": str(exc)},
+                    )
+                    raise
                 self.terminal_reason = "env_step_error"
                 self._print_step_failure_diagnostics('Env step() error', exc)
-            time.sleep(self.env_step_error_sleep)
-            self.info.update(self._get_step_info(False))
-            for tick_record in tick_records:
-                self._write_carla_tick_record(
-                    tick_record,
-                    reward=0.0,
-                    done=True,
-                    truncated=True,
-                    info=self.info,
-                    error=exc,
-                )
-            self._runtime_event(
-                "carla_step_exception",
-                {"terminal_reason": self.terminal_reason, "error": str(exc)},
-            )
-            return (self._get_obs(), 0.0, True, True, copy.deepcopy(self.info))
+            return self._timeout_terminal_transition(tick_records, exc)
         except Exception as exc:
-            if not self.collection_mode:
+            if not self.collection_mode and not _is_carla_timeout_exception(exc):
                 self._runtime_event(
                     "carla_step_exception",
                     {"terminal_reason": self.terminal_reason, "error": str(exc)},
@@ -3860,24 +3862,15 @@ class CarlaEnv(gym.Env):
                 self.terminal_reason = "carla_timeout"
                 self._print_step_failure_diagnostics('Env step() CARLA timeout', exc)
             else:
+                if not self.collection_mode:
+                    self._runtime_event(
+                        "carla_step_exception",
+                        {"terminal_reason": self.terminal_reason, "error": str(exc)},
+                    )
+                    raise
                 self.terminal_reason = "env_step_error"
                 self._print_step_failure_diagnostics('Env step() error', exc)
-            time.sleep(self.env_step_error_sleep)
-            self.info.update(self._get_step_info(False))
-            for tick_record in tick_records:
-                self._write_carla_tick_record(
-                    tick_record,
-                    reward=0.0,
-                    done=True,
-                    truncated=True,
-                    info=self.info,
-                    error=exc,
-                )
-            self._runtime_event(
-                "carla_step_exception",
-                {"terminal_reason": self.terminal_reason, "error": str(exc)},
-            )
-            return (self._get_obs(), 0.0, True, True, copy.deepcopy(self.info))
+            return self._timeout_terminal_transition(tick_records, exc)
     
     def _get_obs(self):
         camera_image = self._sensor_image_or_blank(self.camera_mid)
@@ -3978,6 +3971,63 @@ class CarlaEnv(gym.Env):
 
         return True
     
+    def _safe_terminal_obs(self, error=None):
+        try:
+            return self._get_obs()
+        except Exception as obs_error:
+            self._runtime_event(
+                "carla_terminal_obs_fallback",
+                {
+                    "terminal_reason": self.terminal_reason,
+                    "error": str(error) if error is not None else "",
+                    "obs_error": str(obs_error),
+                },
+            )
+            blank = self._blank_sensor_image()
+            return {
+                "camera": blank.copy(),
+                "lidar": blank.copy(),
+                "birdeye": blank.copy(),
+                "state": np.zeros((4,), dtype=np.float32),
+            }
+
+    def _timeout_terminal_transition(self, tick_records, exc):
+        time.sleep(self.env_step_error_sleep)
+        try:
+            self.info.update(self._get_step_info(False))
+        except Exception as info_error:
+            self._runtime_event(
+                "carla_step_info_fallback",
+                {
+                    "terminal_reason": self.terminal_reason,
+                    "error": str(exc),
+                    "info_error": str(info_error),
+                },
+            )
+        self.info["terminal_reason"] = self.terminal_reason
+        self.info["cost"] = max(1.0, float(self.info.get("cost", 0.0)))
+        self.info["carla_timeout_count"] = int(self.carla_timeout_count)
+        for tick_record in tick_records:
+            self._write_carla_tick_record(
+                tick_record,
+                reward=0.0,
+                done=True,
+                truncated=True,
+                info=self.info,
+                error=exc,
+            )
+        self._runtime_event(
+            "carla_step_exception",
+            {"terminal_reason": self.terminal_reason, "error": str(exc)},
+        )
+        return (
+            self._safe_terminal_obs(exc),
+            0.0,
+            True,
+            True,
+            copy.deepcopy(self.info),
+        )
+
 
     @staticmethod
     def _actor_id(actor):
