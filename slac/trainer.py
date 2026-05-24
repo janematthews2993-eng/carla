@@ -219,13 +219,7 @@ class Trainer:
         self.collect_with_policy = settings.collect_with_policy
         self.show_opencv_display = settings.show_opencv_display
         self.show_formal_reward_window = settings.show_formal_reward_window
-        if (
-            self.show_formal_reward_window
-            and os.name != "nt"
-            and not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
-        ):
-            print("Disable formal reward window because no display server is available.")
-            self.show_formal_reward_window = False
+        self._require_display_for_requested_windows()
         self._formal_reward_history = []
         self._formal_reward_window_name = "Formal RL Reward Cost"
         self._formal_reward_window_ready = False
@@ -288,6 +282,21 @@ class Trainer:
                 raise RuntimeError("formal_rl 入口禁止环境采集策略。")
             if not self.freeze_latent_during_formal_rl:
                 raise RuntimeError("formal_rl 入口必须冻结 latent/envmodel。")
+
+    def _require_display_for_requested_windows(self):
+        if os.name == "nt":
+            return
+        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+            requested = []
+            if self.show_opencv_display:
+                requested.append("OpenCV Playback")
+            if self.show_formal_reward_window:
+                requested.append("Formal RL Reward Cost")
+            if requested:
+                raise RuntimeError(
+                    "窗口显示已在 envparameter.py 开启，但当前进程没有 DISPLAY/WAYLAND_DISPLAY："
+                    f"{requested}"
+                )
 
     def _set_collection_mode(self, enabled):
         if hasattr(self.env, "set_collection_mode"):
@@ -2144,8 +2153,9 @@ class Trainer:
             cv2.imshow(self._formal_reward_window_name, canvas)
             cv2.waitKey(1)
         except cv2.error as exc:
-            print(f"Disable formal reward window because OpenCV failed: {exc}")
-            self.show_formal_reward_window = False
+            raise RuntimeError(
+                "Formal RL reward/cost 窗口已在 envparameter.py 开启，但 OpenCV 无法创建窗口。"
+            ) from exc
 
     @staticmethod
     def _moving_average(values, window=20):

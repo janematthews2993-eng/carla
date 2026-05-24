@@ -149,8 +149,7 @@ def _build_carla_launch_attempts(render_offscreen, quality_level):
         return attempts
     return [
         (quality_level or "Low", False, "visible"),
-        (None, True, "native"),
-        ("Low", True, "native"),
+        (None, False, "visible"),
     ]
 
 

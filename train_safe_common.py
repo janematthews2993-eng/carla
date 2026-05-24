@@ -130,22 +130,32 @@ def _configure_training_performance(args):
 
 
 def _apply_visualization_defaults(args):
+    locked_params = getattr(args, "environment_params_overrides", None) or params
     show_all_visualization_pages = bool(
-        getattr(args, "show_all_visualization_pages", False)
+        locked_params.get("show_all_visualization_pages", False)
     )
-    carla_render_offscreen = getattr(args, "carla_render_offscreen", None)
+    show_carla_ue4_window = bool(
+        locked_params.get("show_carla_ue4_window", show_all_visualization_pages)
+    )
+    show_pygame_window = bool(
+        locked_params.get(
+            "show_pygame_window",
+            locked_params.get("enable_display", False),
+        )
+    )
+    show_opencv_display = bool(
+        locked_params.get("show_opencv_display", False)
+    )
+    show_formal_reward_window = bool(
+        locked_params.get("show_formal_reward_window", False)
+    )
     args.show_all_visualization_pages = show_all_visualization_pages
     args.carla_no_rendering_mode = envcfg.USER_CARLA_NO_RENDERING_MODE
-    args.enable_display = (
-        bool(getattr(args, "enable_display", False)) or show_all_visualization_pages
-    )
-    args.show_opencv_display = (
-        bool(getattr(args, "show_opencv_display", False)) or show_all_visualization_pages
-    )
-    args.carla_render_offscreen = (
-        not show_all_visualization_pages
-        if carla_render_offscreen is None
-        else bool(carla_render_offscreen)
+    args.enable_display = show_pygame_window or show_all_visualization_pages
+    args.show_opencv_display = show_opencv_display or show_all_visualization_pages
+    args.show_formal_reward_window = show_formal_reward_window
+    args.carla_render_offscreen = not (
+        show_carla_ue4_window or show_all_visualization_pages
     )
 
 

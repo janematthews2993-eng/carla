@@ -265,6 +265,13 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"NPC_VEHICLES={USER_ENVIRONMENT_PARAMS['number_of_vehicles']}")
     print(f"EGO_SPEED={USER_ENVIRONMENT_PARAMS['target_speed_mps']:.6f}m/s")
     print(f"BUDGET={USER_ALGORITHM_CONFIG['budget']}")
+    print(
+        "WINDOWS="
+        f"carla_ue4={USER_ENVIRONMENT_PARAMS['show_carla_ue4_window']} "
+        f"pygame={USER_ENVIRONMENT_PARAMS['show_pygame_window']} "
+        f"opencv={USER_ENVIRONMENT_PARAMS['show_opencv_display']} "
+        f"reward_cost={USER_ENVIRONMENT_PARAMS['show_formal_reward_window']}"
+    )
     print("FORMAL_RL_CONTROL=actor_only_no_pid_no_anti_stall_no_steer_clamp")
     print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")
     print(f"FREEZE_LATENT_DURING_FORMAL_RL={USER_FREEZE_LATENT_DURING_FORMAL_RL}")
