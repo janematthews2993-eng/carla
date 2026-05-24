@@ -117,8 +117,8 @@ def _check_carla_root(carla_root):
 def _build_carla_launch_envs(carla_root):
     base_env = os.environ.copy()
     base_env["CARLA_ROOT"] = str(carla_root)
-    base_env.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
-    base_env.setdefault("CUDA_VISIBLE_DEVICES", "0")
+    base_env["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
+    base_env["CUDA_VISIBLE_DEVICES"] = "0"
 
     gpu_env = base_env.copy()
     gpu_env.setdefault("__NV_PRIME_RENDER_OFFLOAD", "1")

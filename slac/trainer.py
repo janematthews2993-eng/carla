@@ -879,6 +879,8 @@ class Trainer:
         self._restore_buffer(state)
         self._restore_training_counters(state)
         self._reset_latent_state()
+        if self.training_phase == "formal_rl":
+            self._freeze_formal_rl_latent_model()
 
     def _restore_random_state(self, payload):
         if "np_random_state" in payload:
@@ -1169,6 +1171,133 @@ class Trainer:
         metadata_path = os.path.join(model_dir, "metadata.json")
         return model_name, model_dir, model_path, replay_buffer_path, metadata_path
 
+    def _metadata_positive_int(self, metadata, key):
+        try:
+            value = int(metadata.get(key, 0))
+        except (TypeError, ValueError) as exc:
+            raise RuntimeError(
+                f"Formal RL envmodel metadata has invalid {key}: {metadata.get(key)!r}"
+            ) from exc
+        if value <= 0:
+            raise RuntimeError(
+                f"Formal RL envmodel metadata requires {key} > 0; got {value}"
+            )
+        return value
+
+    def _same_real_path(self, actual, expected):
+        return os.path.realpath(os.path.abspath(actual)) == os.path.realpath(
+            os.path.abspath(expected)
+        )
+
+    def _validate_formal_env_model_metadata(
+        self,
+        metadata,
+        model_dir,
+        model_path,
+        replay_buffer_path,
+    ):
+        if not isinstance(metadata, dict):
+            raise RuntimeError("Formal RL envmodel metadata.json must be a JSON object.")
+        phase = str(metadata.get("phase", ""))
+        if phase != "latent_pretraining_complete":
+            raise RuntimeError(
+                "Formal RL requires envmodel metadata phase=latent_pretraining_complete; "
+                f"got {phase!r}"
+            )
+        if not metadata.get("training_contract_hash"):
+            raise RuntimeError("Formal RL envmodel metadata has no training_contract_hash.")
+        expected_paths = {
+            "model_dir": model_dir,
+            "model_path": model_path,
+            "replay_buffer_path": replay_buffer_path,
+        }
+        for key, expected in expected_paths.items():
+            value = metadata.get(key)
+            if value and not self._same_real_path(value, expected):
+                raise RuntimeError(
+                    f"Formal RL envmodel metadata {key} mismatch: "
+                    f"expected={expected} actual={value}"
+                )
+        return {
+            "collection_step": self._metadata_positive_int(metadata, "collection_step"),
+            "latent_pretrain_step": self._metadata_positive_int(
+                metadata,
+                "latent_pretrain_step",
+            ),
+            "replay_samples": self._metadata_positive_int(metadata, "replay_samples"),
+        }
+
+    def _validate_formal_env_model_replay_payload(
+        self,
+        replay_payload,
+        metadata,
+        metadata_hash,
+        replay_buffer_path,
+    ):
+        if not isinstance(replay_payload, dict):
+            raise RuntimeError(
+                f"Formal RL replay buffer payload must be a dict: {replay_buffer_path}"
+            )
+        if "buffer" not in replay_payload:
+            raise RuntimeError(
+                f"Formal RL replay buffer payload has no buffer: {replay_buffer_path}"
+            )
+        replay_hash = replay_payload.get("training_contract_hash")
+        if not replay_hash:
+            raise RuntimeError(
+                "Formal RL replay buffer has no training_contract_hash; "
+                f"source={replay_buffer_path}"
+            )
+        if metadata_hash and replay_hash != metadata_hash:
+            raise RuntimeError(
+                "Formal RL replay buffer contract differs from environment model metadata; "
+                f"source={replay_buffer_path} replay_hash={replay_hash} "
+                f"metadata_hash={metadata_hash}"
+            )
+        if replay_hash != self.training_contract_hash and not self._allow_legacy_env_model_contract():
+            raise RuntimeError(
+                "Formal RL replay buffer contract differs from current formal RL contract; "
+                f"source={replay_buffer_path} replay_hash={replay_hash} "
+                f"current_hash={self.training_contract_hash}"
+            )
+        replay_samples = self._replay_buffer_samples(replay_payload)
+        metadata_samples = int(metadata.get("replay_samples", 0))
+        if replay_samples <= 0:
+            raise RuntimeError(
+                "Formal ego RL requires replay_buffer.pt with at least one replay sample."
+            )
+        if replay_samples != metadata_samples:
+            raise RuntimeError(
+                "Formal RL replay sample count differs from metadata: "
+                f"metadata={metadata_samples} replay={replay_samples}"
+            )
+        buffer = replay_payload["buffer"]
+        required_attrs = ("cost_", "sample_sac", "sample_latent")
+        missing_attrs = [name for name in required_attrs if not hasattr(buffer, name)]
+        if missing_attrs:
+            raise RuntimeError(
+                "Formal RL requires a cost-aware replay buffer; "
+                f"missing_attrs={missing_attrs} source={replay_buffer_path}"
+            )
+        buffer_samples = int(getattr(buffer, "_n", 0))
+        if buffer_samples != replay_samples:
+            raise RuntimeError(
+                "Formal RL replay payload sample count differs from buffer._n: "
+                f"payload={replay_samples} buffer={buffer_samples}"
+            )
+        return replay_samples
+
+    def _freeze_formal_rl_latent_model(self):
+        if not self.freeze_latent_during_formal_rl:
+            return
+        self.algo.latent.eval()
+        for parameter in self.algo.latent.parameters():
+            parameter.requires_grad_(False)
+        self._runtime_event(
+            "formal_latent_frozen",
+            {"latent_trainable": False},
+        )
+
     def _save_environment_model(self, phase, collection_step, latent_pretrain_step, train_step):
         (
             model_name,
@@ -1264,36 +1393,30 @@ class Trainer:
                 f"missing={missing}"
             )
         metadata = self._load_json_file(metadata_path)
+        metadata_steps = self._validate_formal_env_model_metadata(
+            metadata,
+            model_dir,
+            model_path,
+            replay_buffer_path,
+        )
         metadata_hash = self._validate_env_model_semantic_contract(metadata, metadata_path)
 
         latent_state = self._torch_load_env_model_path(model_path, model_dir)
         self.algo.latent.load_state_dict(latent_state)
+        self._freeze_formal_rl_latent_model()
 
         replay_payload = self._torch_load_env_model_path(replay_buffer_path, model_dir)
-        replay_hash = replay_payload.get("training_contract_hash")
-        if metadata_hash and replay_hash and replay_hash != metadata_hash:
-            raise RuntimeError(
-                "Formal RL replay buffer contract differs from environment model metadata; "
-                f"source={replay_buffer_path} replay_hash={replay_hash} "
-                f"metadata_hash={metadata_hash}"
-            )
-        replay_samples = self._replay_buffer_samples(replay_payload)
-        if replay_samples <= 0:
-            raise RuntimeError(
-                "Formal ego RL requires replay_buffer.pt with at least one replay sample."
-            )
+        replay_samples = self._validate_formal_env_model_replay_payload(
+            replay_payload,
+            metadata,
+            metadata_hash,
+            replay_buffer_path,
+        )
         self.algo.buffer = replay_payload["buffer"]
         self._move_buffer_to_device()
         self._reset_latent_state()
-        collection_step = int(
-            metadata.get("collection_step", replay_payload.get("collection_step", 0))
-        )
-        latent_pretrain_step = int(
-            metadata.get(
-                "latent_pretrain_step",
-                replay_payload.get("latent_pretrain_step", 0),
-            )
-        )
+        collection_step = metadata_steps["collection_step"]
+        latent_pretrain_step = metadata_steps["latent_pretrain_step"]
         if not self.console_progress_only:
             print(
                 "# Loaded formal RL environment model: "

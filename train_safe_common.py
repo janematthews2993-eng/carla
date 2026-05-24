@@ -4,8 +4,8 @@ import hashlib
 import os
 from datetime import datetime
 
-os.environ.setdefault("CUDA_DEVICE_ORDER", "PCI_BUS_ID")
-os.environ.setdefault("CUDA_VISIBLE_DEVICES", "0")
+os.environ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
+os.environ["CUDA_VISIBLE_DEVICES"] = "0"
 _CPU_THREADS = str(os.cpu_count() or 1)
 for _THREAD_ENV in (
     "OMP_NUM_THREADS",

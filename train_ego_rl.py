@@ -185,7 +185,7 @@ FORMAL_RL_ENTRYPOINT_SCRIPT = "train_ego_rl.py"
 FORMAL_RL_TRAINING_PHASE = "formal_rl"
 
 # envmodel 读取目录只读别名：真实路径在 envparameter.py 中统一配置。
-USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
+USER_ENV_MODEL_DIR = os.path.abspath(envcfg.USER_ENV_MODEL_DIR)
 
 # 算法配置派生值：由 USER_RUNTIME_CONFIG 生成，正式 RL 会再用 envmodel 契约校验。
 USER_ALGORITHM_CONFIG = envcfg.make_algorithm_config(
@@ -207,6 +207,37 @@ def _is_help_requested(argv):
     # 帮助参数只展示 CLI 说明，不触发 envmodel 契约检查。
     cli_args = sys.argv[1:] if argv is None else list(argv)
     return any(arg in ("-h", "--help") for arg in cli_args)
+
+
+def _normalize_env_model_dir(path):
+    return os.path.realpath(os.path.abspath(os.path.expanduser(path)))
+
+
+def _reject_wrong_env_model_dir_cli_override(argv):
+    cli_args = sys.argv[1:] if argv is None else list(argv)
+    expected = _normalize_env_model_dir(USER_ENV_MODEL_DIR)
+    values = []
+    index = 0
+    while index < len(cli_args):
+        arg = cli_args[index]
+        if arg == "--env-model-dir":
+            if index + 1 >= len(cli_args) or cli_args[index + 1].startswith("--"):
+                raise RuntimeError(
+                    f"train_ego_rl.py 的 --env-model-dir 必须指向固定路径：{expected}"
+                )
+            values.append(cli_args[index + 1])
+            index += 2
+            continue
+        if arg.startswith("--env-model-dir="):
+            values.append(arg.split("=", 1)[1])
+        index += 1
+    for value in values:
+        actual = _normalize_env_model_dir(value)
+        if actual != expected:
+            raise RuntimeError(
+                "正式 RL envmodel 路径固定，禁止覆盖为其他目录："
+                f"expected={expected} actual={actual}"
+            )
 
 
 def _prepare_locked_environment_model():
@@ -243,7 +274,9 @@ def _print_formal_rl_startup_banner(metadata):
 
 def _run(argv=None):
     envcfg.reject_carla_environment_cli_overrides(argv, FORMAL_RL_ENTRYPOINT_SCRIPT)
-    if not _is_help_requested(argv):
+    help_requested = _is_help_requested(argv)
+    if not help_requested:
+        _reject_wrong_env_model_dir_cli_override(argv)
         metadata = _prepare_locked_environment_model()
         _print_formal_rl_startup_banner(metadata)
     cli(
