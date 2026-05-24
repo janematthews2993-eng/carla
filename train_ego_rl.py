@@ -38,15 +38,20 @@ USER_FORMAL_CRITIC_WARMUP_UPDATES = 3000
 
 # 正式 RL 早期动作保护：只约束策略输出，不改变 envmodel 绑定的环境签名。
 USER_FORMAL_ACTION_WARMUP_STEPS = 30000
-USER_FORMAL_INITIAL_STEER_LIMIT = 0.30
+USER_FORMAL_INITIAL_STEER_LIMIT = 0.22
 USER_FORMAL_STEER_LIMIT = 0.80
 USER_FORMAL_STEER_THROTTLE_THRESHOLD = 0.30
 USER_FORMAL_STEER_THROTTLE_CAP = 0.42
-USER_FORMAL_MIN_START_ACCEL = 0.16
+USER_FORMAL_MIN_START_ACCEL = 0.30
 USER_FORMAL_MIN_START_ACCEL_STEPS = 15000
 USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.35
 USER_FORMAL_BC_LOSS_WEIGHT = 1.0
 USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = False
+
+# 正式 RL 运行态交通降载：envmodel 契约仍按原始环境校验，校验通过后只影响本次 CARLA 训练生成量。
+USER_FORMAL_RUNTIME_NPC_VEHICLES = 30
+USER_FORMAL_RUNTIME_MINIMUM_SPAWNED_NPC_VEHICLES = 20
+USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY = {}
 
 # 正式 RL 是否冻结 latent/envmodel；用户要求不重新训练 envmodel，默认 True。
 USER_FREEZE_LATENT_DURING_FORMAL_RL = True
@@ -466,6 +471,37 @@ def _validate_formal_rl_envmodel_metadata(metadata):
             )
 
 
+def _apply_formal_rl_runtime_environment_overrides():
+    global USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY
+
+    contract_npc_vehicles = max(
+        0,
+        int(USER_ENVIRONMENT_PARAMS.get("number_of_vehicles", 0)),
+    )
+    contract_minimum_spawned = max(
+        0,
+        int(USER_ENVIRONMENT_PARAMS.get("minimum_spawned_npc_vehicles", 0)),
+    )
+    runtime_npc_vehicles = min(
+        contract_npc_vehicles,
+        max(0, int(USER_FORMAL_RUNTIME_NPC_VEHICLES)),
+    )
+    runtime_minimum_spawned = min(
+        runtime_npc_vehicles,
+        max(0, int(USER_FORMAL_RUNTIME_MINIMUM_SPAWNED_NPC_VEHICLES)),
+    )
+    USER_ENVIRONMENT_PARAMS["number_of_vehicles"] = runtime_npc_vehicles
+    USER_ENVIRONMENT_PARAMS["minimum_spawned_npc_vehicles"] = (
+        runtime_minimum_spawned
+    )
+    USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY = {
+        "contract_number_of_vehicles": contract_npc_vehicles,
+        "contract_minimum_spawned_npc_vehicles": contract_minimum_spawned,
+        "runtime_number_of_vehicles": runtime_npc_vehicles,
+        "runtime_minimum_spawned_npc_vehicles": runtime_minimum_spawned,
+    }
+
+
 def _prepare_locked_environment_model():
     metadata = envcfg.load_environment_model_metadata()
     _validate_formal_rl_envmodel_metadata(metadata)
@@ -479,6 +515,7 @@ def _prepare_locked_environment_model():
         contract,
         context,
     )
+    _apply_formal_rl_runtime_environment_overrides()
     return metadata
 
 
@@ -493,7 +530,16 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"ENV_MODEL_DIR={USER_ENV_MODEL_DIR}")
     print(f"ENV_MODEL_SOURCE={metadata.get('source_log_dir')}")
     print(f"NUM_STEPS={USER_NUM_STEPS}")
+    runtime_override = USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY
+    print(
+        "ENVMODEL_CONTRACT_NPC_VEHICLES="
+        f"{runtime_override.get('contract_number_of_vehicles')}"
+    )
     print(f"NPC_VEHICLES={USER_ENVIRONMENT_PARAMS['number_of_vehicles']}")
+    print(
+        "MINIMUM_SPAWNED_NPC_VEHICLES="
+        f"{USER_ENVIRONMENT_PARAMS['minimum_spawned_npc_vehicles']}"
+    )
     print(f"EGO_SPEED={USER_ENVIRONMENT_PARAMS['target_speed_mps']:.6f}m/s")
     print(f"BUDGET={USER_ALGORITHM_CONFIG['budget']}")
     print(
@@ -511,6 +557,7 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"FORMAL_BC_WARMUP_UPDATES={USER_FORMAL_BC_WARMUP_UPDATES}")
     print(f"FORMAL_CRITIC_WARMUP_UPDATES={USER_FORMAL_CRITIC_WARMUP_UPDATES}")
     print(f"FORMAL_ACTION_WARMUP_STEPS={USER_FORMAL_ACTION_WARMUP_STEPS}")
+    print(f"FORMAL_INITIAL_STEER_LIMIT={USER_FORMAL_INITIAL_STEER_LIMIT}")
     print(f"FORMAL_MIN_START_ACCEL={USER_FORMAL_MIN_START_ACCEL}")
     print(f"FORMAL_MIN_START_ACCEL_STEPS={USER_FORMAL_MIN_START_ACCEL_STEPS}")
     print(
@@ -541,8 +588,15 @@ def _run_formal_rl_preflight(argv=None):
         f"formal_offline_warmup_updates={USER_FORMAL_OFFLINE_WARMUP_UPDATES} "
         f"formal_bc_warmup_updates={USER_FORMAL_BC_WARMUP_UPDATES} "
         f"formal_critic_warmup_updates={USER_FORMAL_CRITIC_WARMUP_UPDATES} "
+        f"formal_initial_steer_limit={USER_FORMAL_INITIAL_STEER_LIMIT} "
         f"formal_min_start_accel={USER_FORMAL_MIN_START_ACCEL} "
         f"formal_min_start_accel_steps={USER_FORMAL_MIN_START_ACCEL_STEPS} "
+        "envmodel_contract_npc_vehicles="
+        f"{USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY.get('contract_number_of_vehicles')} "
+        "runtime_npc_vehicles="
+        f"{USER_ENVIRONMENT_PARAMS['number_of_vehicles']} "
+        "runtime_minimum_spawned_npc_vehicles="
+        f"{USER_ENVIRONMENT_PARAMS['minimum_spawned_npc_vehicles']} "
         f"formal_online_replay_action_prior={USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR} "
         "direct_formal_rl_training=1 "
         f"env_model_dir={USER_ENV_MODEL_DIR} "

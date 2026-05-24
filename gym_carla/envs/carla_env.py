@@ -232,6 +232,10 @@ class CarlaEnv(gym.Env):
         )
         self.carla_no_rendering_mode = bool(params['carla_no_rendering_mode'])
         self.npc_spawn_exclusion_radius = max(0.0, float(params['npc_spawn_exclusion_radius']))
+        self.npc_start_front_clearance_m = 5.0
+        self.npc_start_rear_clearance_m = 5.0
+        self.npc_start_lateral_lane_multiplier = 1.5
+        self._last_base1_spawn_filter_stats = {}
         self.route_guided_collection = bool(params['route_guided_collection'])
         self.route_guided_lookahead = max(0, int(params['route_guided_lookahead']))
         self.route_guided_target_distance = max(0.0, float(params['route_guided_target_distance']))
@@ -1082,6 +1086,7 @@ class CarlaEnv(gym.Env):
                 self._last_traffic_pressure = 0.0
                 self._last_adaptive_throttle_cap = float(self.min_moving_throttle)
                 self._last_adaptive_safety_distance = 0.0
+                self._last_base1_spawn_filter_stats = {}
                 self.info = {}
 
                 self.time_step = 0
@@ -1159,6 +1164,7 @@ class CarlaEnv(gym.Env):
                 requested_npc_vehicles = max(0, int(self.number_of_vehicles))
                 self.requested_npc_vehicles = requested_npc_vehicles
                 vehicle_spawn_candidates = self._base1_vehicle_spawn_candidates()
+                spawn_filter_stats = dict(self._last_base1_spawn_filter_stats)
                 spawned_npc_vehicles = 0
                 for spawn_point in vehicle_spawn_candidates:
                     if spawned_npc_vehicles >= requested_npc_vehicles:
@@ -1176,11 +1182,14 @@ class CarlaEnv(gym.Env):
                         ))
                 print(
                     "NPC vehicles spawned: requested={}, spawned={}, "
-                    "base1_candidates={}, spawn_radius_m={}.".format(
+                    "base1_candidates={}, spawn_radius_m={}, "
+                    "exclusion_radius_m={}, start_corridor_rejected={}.".format(
                         requested_npc_vehicles,
                         spawned_npc_vehicles,
                         len(vehicle_spawn_candidates),
                         float(self.npc_base1_spawn_radius_m),
+                        float(self.npc_spawn_exclusion_radius),
+                        int(spawn_filter_stats.get("excluded_start_corridor", 0)),
                     ))
                 self.spawned_npc_vehicles = spawned_npc_vehicles
                 reset_stage(
@@ -1189,6 +1198,7 @@ class CarlaEnv(gym.Env):
                     requested_npc_vehicles=int(requested_npc_vehicles),
                     spawned_npc_vehicles=int(spawned_npc_vehicles),
                     spawn_candidates=int(len(vehicle_spawn_candidates)),
+                    spawn_filter_stats=spawn_filter_stats,
                 )
                 minimum_spawned = min(
                     requested_npc_vehicles,
@@ -1210,6 +1220,45 @@ class CarlaEnv(gym.Env):
                             "reset_fail_count": int(self.reset_fail_count),
                         },
                     )
+                    continue
+
+                startup_traffic = self._traffic_context(0.0)
+                startup_front_distance = float(
+                    startup_traffic["front_vehicle_distance"]
+                )
+                startup_front_clear = (
+                    not math.isfinite(startup_front_distance)
+                    or startup_front_distance >= self.npc_start_front_clearance_m
+                )
+                reset_stage(
+                    "npc_start_safety_check",
+                    reset_attempt,
+                    start_safe=bool(startup_front_clear),
+                    front_vehicle_distance_m=startup_front_distance,
+                    front_clearance_m=float(self.npc_start_front_clearance_m),
+                    nearby_npc_count=int(startup_traffic["nearby_npc_count"]),
+                    spawn_filter_stats=spawn_filter_stats,
+                )
+                if not startup_front_clear:
+                    last_reset_error = RuntimeError(
+                        "Unsafe NPC start placement: "
+                        f"front_vehicle_distance={startup_front_distance:.3f}m "
+                        f"clearance={self.npc_start_front_clearance_m:.3f}m"
+                    )
+                    self.reset_fail_count += 1
+                    self._runtime_event(
+                        "carla_reset_retry",
+                        {
+                            "reason": str(last_reset_error),
+                            "reset_attempt": reset_attempt + 1,
+                            "reset_fail_count": int(self.reset_fail_count),
+                            "front_vehicle_distance_m": startup_front_distance,
+                            "front_clearance_m": float(
+                                self.npc_start_front_clearance_m
+                            ),
+                        },
+                    )
+                    self._clear_all_actors()
                     continue
 
                 # Spawn pedestrians
@@ -1696,6 +1745,48 @@ class CarlaEnv(gym.Env):
         dy = location.y - center.y
         return math.sqrt(dx * dx + dy * dy)
 
+    def _start_keep_clear_local_position(self, location):
+        start_transform = getattr(self, "start_transform", None)
+        if start_transform is None:
+            start_transform = vec2carla_transform(self.start)
+        start_location = start_transform.location
+        yaw = math.radians(start_transform.rotation.yaw)
+        forward_x = math.cos(yaw)
+        forward_y = math.sin(yaw)
+        right_x = -math.sin(yaw)
+        right_y = math.cos(yaw)
+        dx = location.x - start_location.x
+        dy = location.y - start_location.y
+        longitudinal = dx * forward_x + dy * forward_y
+        lateral = dx * right_x + dy * right_y
+        return float(longitudinal), float(lateral)
+
+    def _start_keep_clear_lateral_limit(self):
+        lane_width = 3.5
+        try:
+            start_transform = getattr(self, "start_transform", None)
+            if start_transform is None:
+                start_transform = vec2carla_transform(self.start)
+            waypoint = self.map.get_waypoint(
+                start_transform.location,
+                project_to_road=True,
+                lane_type=carla.LaneType.Driving,
+            )
+            if waypoint is not None:
+                lane_width = float(getattr(waypoint, "lane_width", lane_width))
+        except Exception:
+            lane_width = 3.5
+        return max(2.5, lane_width * self.npc_start_lateral_lane_multiplier)
+
+    def _in_start_keep_clear_corridor(self, location):
+        longitudinal, lateral = self._start_keep_clear_local_position(location)
+        return (
+            -self.npc_start_rear_clearance_m
+            <= longitudinal
+            <= self.npc_start_front_clearance_m
+            and abs(lateral) <= self._start_keep_clear_lateral_limit()
+        )
+
     def _base1_vehicle_spawn_candidates(self):
         # base1规则：优先使用ego起点100m内生成点，不够再用全图随机点补足。
         spawn_points = list(self.vehicle_spawn_points)
@@ -1703,15 +1794,34 @@ class CarlaEnv(gym.Env):
         ego_location = self.start_transform.location
         near_start = []
         far_points = []
+        excluded_exclusion_radius = 0
+        excluded_start_corridor = 0
         for spawn_point in spawn_points:
             distance = spawn_point.location.distance(ego_location)
-            if distance < 2.0:
+            if distance < self.npc_spawn_exclusion_radius:
+                excluded_exclusion_radius += 1
+                continue
+            if self._in_start_keep_clear_corridor(spawn_point.location):
+                excluded_start_corridor += 1
                 continue
             if distance < self.npc_base1_spawn_radius_m:
                 near_start.append(spawn_point)
             else:
                 far_points.append(spawn_point)
-        return self._dedupe_spawn_candidates(near_start + far_points)
+        candidates = self._dedupe_spawn_candidates(near_start + far_points)
+        self._last_base1_spawn_filter_stats = {
+            "total_spawn_points": int(len(spawn_points)),
+            "excluded_exclusion_radius": int(excluded_exclusion_radius),
+            "excluded_start_corridor": int(excluded_start_corridor),
+            "near_start_candidates": int(len(near_start)),
+            "far_candidates": int(len(far_points)),
+            "deduped_candidates": int(len(candidates)),
+            "npc_spawn_exclusion_radius_m": float(self.npc_spawn_exclusion_radius),
+            "start_front_clearance_m": float(self.npc_start_front_clearance_m),
+            "start_rear_clearance_m": float(self.npc_start_rear_clearance_m),
+            "start_lateral_limit_m": float(self._start_keep_clear_lateral_limit()),
+        }
+        return candidates
 
     def _angle_bucket(self, location, center):
         angle = math.atan2(location.y - center.y, location.x - center.x)
@@ -4596,6 +4706,15 @@ class CarlaEnv(gym.Env):
             "spawned_npc_vehicles": int(adaptive_context["spawned_npc_vehicles"]),
             "requested_npc_vehicles": int(self.requested_npc_vehicles),
             "target_npc_vehicles": int(self.base_number_of_vehicles),
+            "npc_spawn_exclusion_radius_m": float(self.npc_spawn_exclusion_radius),
+            "npc_start_front_clearance_m": float(self.npc_start_front_clearance_m),
+            "npc_start_rear_clearance_m": float(self.npc_start_rear_clearance_m),
+            "npc_start_corridor_rejected": int(
+                self._last_base1_spawn_filter_stats.get(
+                    "excluded_start_corridor",
+                    0,
+                )
+            ),
             "formal_npc_curriculum_enabled": bool(self.formal_npc_curriculum_enabled),
             "formal_npc_warmup_vehicles": int(self.formal_npc_warmup_vehicles),
             "front_vehicle": front_vehicle,
