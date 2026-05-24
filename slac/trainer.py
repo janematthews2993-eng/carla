@@ -103,6 +103,7 @@ class TrainerSettings:
     console_progress_only: bool = False
     formal_offline_warmup_updates: int = 0
     formal_bc_warmup_updates: int = 0
+    formal_critic_warmup_updates: int = 0
     freeze_latent_during_formal_rl: bool = False
 
 
@@ -165,6 +166,10 @@ class Trainer:
         self.formal_bc_warmup_updates = max(
             0,
             int(settings.formal_bc_warmup_updates),
+        )
+        self.formal_critic_warmup_updates = max(
+            0,
+            int(settings.formal_critic_warmup_updates),
         )
         self.freeze_latent_during_formal_rl = bool(
             settings.freeze_latent_during_formal_rl
@@ -288,6 +293,8 @@ class Trainer:
         if self.training_phase == "env_model":
             if self.formal_offline_warmup_updates != 0:
                 raise RuntimeError("env_model 入口禁止配置正式 RL offline warmup。")
+            if getattr(self, "formal_critic_warmup_updates", 0) != 0:
+                raise RuntimeError("env_model 入口禁止配置正式 RL critic warmup。")
             return
         if self.training_phase == "formal_rl":
             if self.initial_collection_steps != 0:
@@ -2503,6 +2510,70 @@ class Trainer:
             {"updates": updates},
         )
 
+    def _run_formal_critic_warmup(self):
+        updates = int(self.formal_critic_warmup_updates)
+        if updates <= 0:
+            return
+        replay_samples = self._current_replay_samples()
+        batch_size_sac = int(getattr(self.algo, "batch_size_sac", 0))
+        required_samples = max(batch_size_sac, 1)
+        if replay_samples < required_samples:
+            raise RuntimeError(
+                "formal critic warmup requires enough envmodel replay samples: "
+                f"replay_samples={replay_samples} < required={required_samples}"
+            )
+        if not hasattr(self.algo, "update_critics_only"):
+            raise RuntimeError("formal critic warmup requires algo.update_critics_only().")
+        if not self.console_progress_only:
+            print(
+                "# Formal critic warmup: "
+                f"updates={updates} replay_samples={replay_samples}"
+            )
+        self._runtime_event(
+            "formal_critic_warmup_start",
+            {"updates": updates, "replay_samples": replay_samples},
+        )
+        if self.console_progress_only:
+            warmup_steps = range(1, updates + 1)
+            bar = None
+        else:
+            bar = tqdm(
+                range(1, updates + 1),
+                desc="Formal critic warmup",
+                total=updates,
+                unit="update",
+                dynamic_ncols=True,
+                mininterval=5.0,
+            )
+            warmup_steps = bar
+        for update in warmup_steps:
+            self.algo.update_critics_only(self.writer)
+            self._runtime_training_step(
+                "formal_critic_warmup",
+                {
+                    "warmup_update": int(update),
+                    "warmup_updates": int(updates),
+                    "learning_steps_sac": int(getattr(self.algo, "learning_steps_sac", 0)),
+                    "replay_buffer_samples": replay_samples,
+                },
+            )
+            if bar is not None:
+                bar.set_postfix_str(
+                    f"sac_step={self.algo.learning_steps_sac}",
+                    refresh=False,
+                )
+            if update % max(1, self.algo.record_interval) == 0:
+                self.writer.add_scalar(
+                    "formal/critic_warmup_update",
+                    update,
+                    self.algo.learning_steps_sac,
+                )
+        self.writer.flush()
+        self._runtime_event(
+            "formal_critic_warmup_complete",
+            {"updates": updates, "learning_steps_sac": int(self.algo.learning_steps_sac)},
+        )
+
     def _run_formal_rl_phase(
         self,
         collection_step,
@@ -2732,6 +2803,7 @@ class Trainer:
                         "formal_rl_step=0"
                     )
                 self._run_formal_bc_warmup()
+                self._run_formal_critic_warmup()
                 self._run_formal_offline_warmup()
             self._set_collection_mode(False)
             t = self._reset_training_episode()
@@ -2814,6 +2886,7 @@ class Trainer:
                         "formal_rl_step=0"
                     )
                     self._run_formal_bc_warmup()
+                    self._run_formal_critic_warmup()
                     self._run_formal_offline_warmup()
                 self._set_collection_mode(False)
                 t = self._reset_training_episode()

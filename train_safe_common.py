@@ -415,6 +415,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "formal_bc_warmup_updates": int(
                     config.get("formal_bc_warmup_updates", 0)
                 ),
+                "formal_critic_warmup_updates": int(
+                    config.get("formal_critic_warmup_updates", 0)
+                ),
                 "formal_action_warmup_steps": int(
                     config.get("formal_action_warmup_steps", 0)
                 ),
@@ -793,6 +796,8 @@ def _validate_split_training_entrypoint_config(args, config):
     if phase == "env_model":
         if int(config.get("formal_offline_warmup_updates", 0)) != 0:
             raise ValueError("train_env_model.py forbids formal RL warmup config.")
+        if int(config.get("formal_critic_warmup_updates", 0)) != 0:
+            raise ValueError("train_env_model.py forbids formal RL critic warmup config.")
         if bool(config.get("freeze_latent_during_formal_rl", False)):
             raise ValueError("train_env_model.py must not carry formal RL freeze config.")
         return
@@ -809,6 +814,10 @@ def _validate_split_training_entrypoint_config(args, config):
             )
         if int(config.get("formal_bc_warmup_updates", 0)) < 0:
             raise ValueError("train_ego_rl.py formal_bc_warmup_updates must be >= 0.")
+        if int(config.get("formal_critic_warmup_updates", 0)) < 0:
+            raise ValueError(
+                "train_ego_rl.py formal_critic_warmup_updates must be >= 0."
+            )
         if int(config.get("formal_action_warmup_steps", 0)) < 0:
             raise ValueError("train_ego_rl.py formal_action_warmup_steps must be >= 0.")
         if not bool(config.get("freeze_latent_during_formal_rl", False)):
@@ -1047,6 +1056,9 @@ def _run_scenario(args, scenario, device):
                 config.get("formal_offline_warmup_updates", 0)
             ),
             formal_bc_warmup_updates=int(config.get("formal_bc_warmup_updates", 0)),
+            formal_critic_warmup_updates=int(
+                config.get("formal_critic_warmup_updates", 0)
+            ),
             freeze_latent_during_formal_rl=bool(
                 config.get("freeze_latent_during_formal_rl", False)
             ),
@@ -1332,6 +1344,12 @@ def build_parser(default_overrides=None):
         action=argparse.BooleanOptionalAction,
         default=None,
         help="Force CARLA offscreen rendering; defaults to the inverse of --show-all-visualization-pages",
+    )
+    parser.add_argument(
+        "--console-progress-only",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Print compact console progress only during formal RL training",
     )
     if default_overrides:
         parser.set_defaults(**default_overrides)

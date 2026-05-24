@@ -1614,6 +1614,7 @@ def make_algorithm_config(phase, runtime_config):
                 ),
                 "collect_with_policy": False,
                 "formal_offline_warmup_updates": 0,
+                "formal_critic_warmup_updates": 0,
                 "freeze_latent_during_formal_rl": False,
             }
         )
@@ -1630,6 +1631,9 @@ def make_algorithm_config(phase, runtime_config):
                 ),
                 "formal_bc_warmup_updates": _runtime_optional(
                     runtime_config, "formal_bc_warmup_updates", 0
+                ),
+                "formal_critic_warmup_updates": _runtime_optional(
+                    runtime_config, "formal_critic_warmup_updates", 0
                 ),
                 "formal_action_warmup_steps": _runtime_optional(
                     runtime_config, "formal_action_warmup_steps", 0
@@ -1700,7 +1704,9 @@ def _common_cli_defaults(phase, env_params, runtime_config):
             env_params["show_carla_ue4_window"]
             or env_params["show_all_visualization_pages"]
         ),
-        "console_progress_only": USER_CONSOLE_PROGRESS_ONLY,
+        "console_progress_only": _runtime_value(
+            runtime_config, "console_progress_only"
+        ),
         "entrypoint_training_phase": phase,
         "training_phase": phase,
     }

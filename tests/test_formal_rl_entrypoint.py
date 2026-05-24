@@ -55,10 +55,25 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         == train_ego_rl.USER_FORMAL_OFFLINE_WARMUP_UPDATES
     )
     assert config["formal_offline_warmup_updates"] == 0
+    assert (
+        config["formal_critic_warmup_updates"]
+        == train_ego_rl.USER_FORMAL_CRITIC_WARMUP_UPDATES
+    )
+    assert config["formal_critic_warmup_updates"] == 3000
+    assert config["formal_action_warmup_steps"] == 30000
+    assert config["formal_initial_steer_limit"] == pytest.approx(0.30)
+    assert config["formal_steer_throttle_threshold"] == pytest.approx(0.30)
     assert config["freeze_latent_during_formal_rl"] is True
+    assert args.console_progress_only is False
     assert os.path.realpath(args.env_model_dir) == os.path.realpath(
         os.path.join(ROOT_DIR, "envmodel")
     )
+
+
+def test_formal_rl_accepts_console_progress_only_cli():
+    args = _formal_args(["--console-progress-only"])
+
+    assert args.console_progress_only is True
 
 
 def test_formal_rl_allows_replay_warmup_without_collection(monkeypatch):
@@ -103,6 +118,25 @@ def test_formal_rl_rejects_negative_replay_warmup(monkeypatch):
         train_safe_common._validate_split_training_entrypoint_config(args, config)
 
 
+def test_formal_rl_rejects_negative_critic_warmup(monkeypatch):
+    monkeypatch.delenv(train_safe_common.SAFE_E2E_EXPECT_ENTRYPOINT_ENV, raising=False)
+    monkeypatch.delenv(train_safe_common.SAFE_E2E_EXPECT_PHASE_ENV, raising=False)
+    args = _formal_args()
+    args.algo_config_overrides = dict(
+        train_ego_rl.USER_ALGORITHM_CONFIG,
+        formal_critic_warmup_updates=-1,
+    )
+
+    train_safe_common._apply_visualization_defaults(args)
+    train_safe_common._apply_training_start_mode(args)
+    train_safe_common._validate_runtime_entrypoint_guard(args)
+    train_safe_common._validate_split_training_entrypoint_args(args)
+    config = train_safe_common._make_config(args)
+
+    with pytest.raises(ValueError, match="formal_critic_warmup_updates"):
+        train_safe_common._validate_split_training_entrypoint_config(args, config)
+
+
 def test_train_ego_rl_rejects_collection_start_mode():
     with pytest.raises(SystemExit):
         _formal_args(["--training-start-mode", "restart_from_collection"])
@@ -142,6 +176,7 @@ def test_formal_rl_trainer_allows_replay_warmup_boundary():
     trainer.initial_learning_steps = 0
     trainer.collect_with_policy = False
     trainer.formal_offline_warmup_updates = 5000
+    trainer.formal_critic_warmup_updates = 5000
     trainer.freeze_latent_during_formal_rl = True
 
     Trainer._validate_training_phase_boundaries(trainer)

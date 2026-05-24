@@ -33,11 +33,14 @@ USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
 # 正式 RL 进入 CARLA 前，只用 envmodel/replay_buffer.pt 对 actor 做行为克隆安全启动。
 USER_FORMAL_BC_WARMUP_UPDATES = 3000
 
+# 正式 RL 进入 CARLA 前，只预热 reward critic / safety critic，不更新 actor 或 latent。
+USER_FORMAL_CRITIC_WARMUP_UPDATES = 3000
+
 # 正式 RL 早期动作保护：只约束策略输出，不改变 envmodel 绑定的环境签名。
-USER_FORMAL_ACTION_WARMUP_STEPS = 60000
-USER_FORMAL_INITIAL_STEER_LIMIT = 0.18
+USER_FORMAL_ACTION_WARMUP_STEPS = 30000
+USER_FORMAL_INITIAL_STEER_LIMIT = 0.30
 USER_FORMAL_STEER_LIMIT = 0.80
-USER_FORMAL_STEER_THROTTLE_THRESHOLD = 0.34
+USER_FORMAL_STEER_THROTTLE_THRESHOLD = 0.30
 USER_FORMAL_STEER_THROTTLE_CAP = 0.42
 USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.35
 USER_FORMAL_BC_LOSS_WEIGHT = 1.0
@@ -157,6 +160,7 @@ USER_RUNTIME_CONFIG = {
     "num_steps": USER_NUM_STEPS,
     "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
     "formal_bc_warmup_updates": USER_FORMAL_BC_WARMUP_UPDATES,
+    "formal_critic_warmup_updates": USER_FORMAL_CRITIC_WARMUP_UPDATES,
     "formal_action_warmup_steps": USER_FORMAL_ACTION_WARMUP_STEPS,
     "formal_initial_steer_limit": USER_FORMAL_INITIAL_STEER_LIMIT,
     "formal_steer_limit": USER_FORMAL_STEER_LIMIT,
@@ -390,6 +394,20 @@ def _validate_formal_rl_static_locks():
             continue
         if formal_bc_updates < 0:
             errors.append(f"{label}.formal_bc_warmup_updates={formal_bc_updates}")
+        try:
+            formal_critic_updates = int(
+                config.get("formal_critic_warmup_updates", 0)
+            )
+        except (TypeError, ValueError):
+            errors.append(
+                f"{label}.formal_critic_warmup_updates="
+                f"{config.get('formal_critic_warmup_updates')!r}"
+            )
+            continue
+        if formal_critic_updates < 0:
+            errors.append(
+                f"{label}.formal_critic_warmup_updates={formal_critic_updates}"
+            )
     if not bool(USER_ALGORITHM_CONFIG.get("freeze_latent_during_formal_rl", False)):
         errors.append("algo.freeze_latent_during_formal_rl=False")
     if _normalize_env_model_dir(USER_ENV_MODEL_DIR) != _normalize_env_model_dir(
@@ -461,10 +479,11 @@ def _print_formal_rl_startup_banner(metadata):
     )
     print(
         "FORMAL_RL_CONTROL="
-        "actor_only_no_pid_no_anti_stall_no_steer_clamp_with_bc_warmup"
+        "actor_only_no_pid_no_anti_stall_no_steer_clamp_with_bc_and_critic_warmup"
     )
     print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")
     print(f"FORMAL_BC_WARMUP_UPDATES={USER_FORMAL_BC_WARMUP_UPDATES}")
+    print(f"FORMAL_CRITIC_WARMUP_UPDATES={USER_FORMAL_CRITIC_WARMUP_UPDATES}")
     print(f"FORMAL_ACTION_WARMUP_STEPS={USER_FORMAL_ACTION_WARMUP_STEPS}")
     print(f"FREEZE_LATENT_DURING_FORMAL_RL={USER_FREEZE_LATENT_DURING_FORMAL_RL}")
     print(f"REWARD_COST_WINDOW={envcfg.USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW}")
@@ -489,6 +508,7 @@ def _run_formal_rl_preflight(argv=None):
         f"initial_learning_steps={USER_CLI_DEFAULTS['initial_learning_steps']} "
         f"formal_offline_warmup_updates={USER_FORMAL_OFFLINE_WARMUP_UPDATES} "
         f"formal_bc_warmup_updates={USER_FORMAL_BC_WARMUP_UPDATES} "
+        f"formal_critic_warmup_updates={USER_FORMAL_CRITIC_WARMUP_UPDATES} "
         "direct_formal_rl_training=1 "
         f"env_model_dir={USER_ENV_MODEL_DIR} "
         f"env_model_phase={metadata.get('phase')} "

@@ -1992,10 +1992,13 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         state_, action_, _, _, _ = self.buffer.sample_sac(self.batch_size_sac)
         z, _, replay_action, _, _ = self.prepare_batch(state_, action_)
         target_raw = self._unscale_action_tensor(replay_action.detach())
-        policy_action = self.actor(z)
+        actor_output = self.actor.net(z)
+        mean, log_std = torch.chunk(actor_output, 2, dim=-1)
+        policy_action = torch.tanh(mean)
         loss_bc = torch.nn.functional.mse_loss(policy_action, target_raw)
+        loss_std = torch.nn.functional.relu(log_std + 3.0).pow(2).mean()
         loss_prior = self._formal_action_prior_loss(policy_action, replay_action)
-        loss = self.formal_bc_loss_weight * loss_bc + loss_prior
+        loss = self.formal_bc_loss_weight * loss_bc + 0.01 * loss_std + loss_prior
 
         self.optim_actor.zero_grad()
         loss.backward(retain_graph=False)
@@ -2004,6 +2007,11 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
 
         if writer is not None:
             writer.add_scalar("loss/formal_actor_bc", loss_bc.item(), self.learning_steps_sac)
+            writer.add_scalar(
+                "loss/formal_actor_bc_log_std",
+                loss_std.item(),
+                self.learning_steps_sac,
+            )
             writer.add_scalar("loss/formal_actor_bc_prior", loss_prior.item(), self.learning_steps_sac)
         return float(loss.detach().cpu().item())
 
@@ -2067,6 +2075,16 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.update_critic(z, next_z, action, next_feature_action, reward, done, writer)
         self.update_safety_critic(z, next_z, action, next_feature_action, cost, done, writer)
         self.update_actor(z, feature_action, writer, replay_action=action)
+        soft_update(self.critic_target, self.critic, self.tau)
+        soft_update(self.safety_critic_target, self.safety_critic, self.tau)
+
+    def update_critics_only(self, writer):
+        self.learning_steps_sac += 1
+        state_, action_, reward, done, cost = self.buffer.sample_sac(self.batch_size_sac)
+        z, next_z, action, _, next_feature_action = self.prepare_batch(state_, action_)
+
+        self.update_critic(z, next_z, action, next_feature_action, reward, done, writer)
+        self.update_safety_critic(z, next_z, action, next_feature_action, cost, done, writer)
         soft_update(self.critic_target, self.critic, self.tau)
         soft_update(self.safety_critic_target, self.safety_critic, self.tau)
     

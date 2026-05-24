@@ -143,7 +143,7 @@ def test_collection_environment_config_lives_in_envparameter():
         0.00
     )
     assert envcfg.USER_COLLECTION_ROUTE_COVERAGE_MIN_EXTRA_STEPS == 0
-    assert envcfg.USER_COLLECTION_PURE_RANDOM_FRACTION == pytest.approx(0.12)
+    assert envcfg.USER_COLLECTION_PURE_RANDOM_FRACTION == pytest.approx(0.15)
     assert envcfg.USER_COLLECTION_ROUTE_MIX_START == pytest.approx(0.00)
     assert envcfg.USER_COLLECTION_ACTION_NOISE_START == pytest.approx(0.34)
     assert envcfg.USER_COLLECTION_ACTION_NOISE_END == pytest.approx(0.03)
@@ -169,8 +169,8 @@ def test_collection_environment_config_lives_in_envparameter():
     assert envcfg.USER_COLLECTION_RANDOM_STEER_LIMIT == pytest.approx(0.65)
     assert envcfg.USER_COLLECTION_ACTION_BRAKE_CAP == pytest.approx(0.03)
     assert envcfg.USER_COLLECTION_PID_NOISE_BRAKE_CAP == pytest.approx(0.03)
-    assert envcfg.USER_COLLECTION_SOLID_OR_OFFROAD_TERMINAL_GRACE_STEPS == 8
-    assert envcfg.USER_COLLECTION_OFFROAD_TERMINAL_GRACE_STEPS == 8
+    assert envcfg.USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS == 0
+    assert envcfg.USER_OFFROAD_TERMINAL_GRACE_STEPS == 0
 
 
 def test_train_env_model_environment_params_apply_smooth_collection_overrides():
@@ -222,13 +222,16 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     )
     assert collection_plan["total_steps"] == expected_collection_steps
     assert collection_plan["max_extra_strict_steps"] == 0
-    assert params["minimum_spawned_npc_vehicles"] == 10
+    assert (
+        params["minimum_spawned_npc_vehicles"]
+        == envcfg.USER_MINIMUM_SPAWNED_NPC_VEHICLES
+    )
     assert params["collection_route_coverage_max_extra_fraction"] == pytest.approx(
         0.00
     )
     assert params["collection_route_coverage_min_extra_steps"] == 0
     assert params["collection_route_mix_start"] == pytest.approx(0.00)
-    assert params["collection_pure_random_fraction"] == pytest.approx(0.12)
+    assert params["collection_pure_random_fraction"] == pytest.approx(0.15)
     assert params["collection_action_noise_start"] == pytest.approx(0.34)
     assert params["collection_action_noise_end"] == pytest.approx(0.03)
     assert params["collection_random_burst_prob_start"] == pytest.approx(0.12)
@@ -254,9 +257,9 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     assert params["collection_random_steer_limit"] == pytest.approx(0.65)
     assert params["collection_action_brake_cap"] == pytest.approx(0.03)
     assert params["collection_pid_noise_brake_cap"] == pytest.approx(0.03)
-    assert params["collection_solid_or_offroad_terminal_grace_steps"] == 8
-    assert params["collection_offroad_terminal_grace_steps"] == 8
-    assert params["show_pygame_window"] is True
+    assert params["solid_or_offroad_terminal_grace_steps"] == 0
+    assert params["offroad_terminal_grace_steps"] == 0
+    assert params["show_pygame_window"] is envcfg.USER_ENV_MODEL_SHOW_PYGAME_WINDOW
 
 
 def test_train_env_model_rejects_envmodel_step_cli_overrides():
@@ -307,7 +310,10 @@ def test_train_safe_common_cannot_override_collection_curriculum():
     env_params = train_safe_common._make_env_params(args, "roundabout")
     config = train_safe_common._make_config(args)
 
-    assert env_params["minimum_spawned_npc_vehicles"] == 10
+    assert (
+        env_params["minimum_spawned_npc_vehicles"]
+        == envcfg.USER_MINIMUM_SPAWNED_NPC_VEHICLES
+    )
     assert env_params["collection_explore_fraction"] == pytest.approx(
         envcfg.USER_COLLECTION_EXPLORE_FRACTION
     )
