@@ -808,6 +808,11 @@ class SafetyCriticSlacAlgorithm:
             0.12 + 0.20 * fraction,
         )
         throttle_cap = early_turn_cap if fraction < 0.50 else self.formal_steer_throttle_cap
+        if shaped.shape[0] >= 1 and fraction < 0.15:
+            start_accel_cap = 0.08 + 0.45 * (fraction / 0.15)
+            if shaped[0] > start_accel_cap:
+                shaped[0] = start_accel_cap
+                throttle_limited = True
         if (
             shaped.shape[0] >= 2
             and steer_for_throttle >= throttle_threshold

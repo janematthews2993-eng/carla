@@ -77,6 +77,7 @@ class CarlaEnv(gym.Env):
         self.traffic_manager_port = int(params['traffic_manager_port'])
         self.carla_client_timeout = float(params['carla_client_timeout'])
         self.carla_destroy_timeout = float(params['carla_destroy_timeout'])
+        self.formal_runtime_client_timeout = max(self.carla_client_timeout, 60.0)
         self.carla_connect_retry_sleep = float(params['carla_connect_retry_sleep'])
         self.env_step_error_sleep = float(params['env_step_error_sleep'])
         self.town = params['town']
@@ -639,6 +640,7 @@ class CarlaEnv(gym.Env):
 
     def set_collection_mode(self, enabled: bool):
         self.collection_mode = bool(enabled)
+        self._set_client_timeout(self._active_client_timeout())
         self._effective_offroad_terminal_grace_steps = (
             self._effective_terminal_grace(self._active_offroad_terminal_grace_steps())
         )
@@ -938,6 +940,7 @@ class CarlaEnv(gym.Env):
     def reset(self, seed=None, options=None):  # NOSONAR
         # We need the following line to seed self.np_random
         super().reset(seed=seed)
+        self._set_client_timeout(self._active_client_timeout())
 
         max_reset_retries = self.reset_max_retries
         last_reset_error = None
@@ -4044,6 +4047,11 @@ class CarlaEnv(gym.Env):
         except Exception:
             pass
 
+    def _active_client_timeout(self):
+        if getattr(self, "collection_mode", True):
+            return self.carla_client_timeout
+        return self.formal_runtime_client_timeout
+
     def _destroy_actor_ids(self, actor_ids):
         if not actor_ids or self.client is None:
             return
@@ -4067,7 +4075,7 @@ class CarlaEnv(gym.Env):
                     except Exception:
                         pass
         finally:
-            self._set_client_timeout(self.carla_client_timeout)
+            self._set_client_timeout(self._active_client_timeout())
 
     def _clear_all_actors(self):  # NOSONAR
         """
