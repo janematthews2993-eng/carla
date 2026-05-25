@@ -467,6 +467,7 @@ USER_SCENARIO_OVERRIDES = {
 # 终止规则：参考正式 RL 不因越界/压实线检测立即终止；该信号只进 cost/日志。
 USER_FORMAL_TERMINATE_ON_OFFROAD = False
 USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = False
+USER_FORMAL_TERMINATE_ON_ROUTE_DEVIATION = False
 
 # 压实线/离路终止宽限步数：0 表示无宽限。
 USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 0
@@ -1053,6 +1054,7 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "terminate_on_offroad",
     "formal_terminate_on_offroad",
     "formal_terminate_on_solid_or_offroad",
+    "formal_terminate_on_route_deviation",
     "solid_or_offroad_terminal_grace_steps",
     "offroad_terminal_grace_steps",
     "terminate_on_route_deviation",
@@ -1195,6 +1197,7 @@ FORMAL_RL_SIGNATURE_RUNTIME_OVERRIDE_KEYS = frozenset(
         "carla_no_rendering_mode",
         "formal_terminate_on_offroad",
         "formal_terminate_on_solid_or_offroad",
+        "formal_terminate_on_route_deviation",
     }
 )
 
@@ -1362,6 +1365,9 @@ def _base_environment_params(runtime_config=None):
                 USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD
             ),
             "formal_terminate_on_offroad": USER_FORMAL_TERMINATE_ON_OFFROAD,
+            "formal_terminate_on_route_deviation": (
+                USER_FORMAL_TERMINATE_ON_ROUTE_DEVIATION
+            ),
             "solid_or_offroad_terminal_grace_steps": (
                 USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS
             ),
@@ -2176,6 +2182,7 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "formal_npc_curriculum_enabled": False,
         "formal_terminate_on_offroad": False,
         "formal_terminate_on_solid_or_offroad": False,
+        "formal_terminate_on_route_deviation": False,
         "solid_or_offroad_terminal_grace_steps": 0,
     }
     for key, expected in expected_actor_only.items():

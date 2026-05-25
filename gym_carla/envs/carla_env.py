@@ -411,6 +411,9 @@ class CarlaEnv(gym.Env):
         self.formal_terminate_on_solid_or_offroad = bool(
             params['formal_terminate_on_solid_or_offroad']
         )
+        self.formal_terminate_on_route_deviation = bool(
+            params['formal_terminate_on_route_deviation']
+        )
         self.solid_or_offroad_terminal_grace_steps = max(
             0,
             int(params['solid_or_offroad_terminal_grace_steps']),
@@ -4467,7 +4470,9 @@ class CarlaEnv(gym.Env):
             return True
 
         if (
-            self._last_route_deviation_active
+            (self.collection_mode or self.formal_terminate_on_route_deviation)
+            and self.terminate_on_route_deviation
+            and self._last_route_deviation_active
             and self.route_deviation_consecutive_steps
             > self._effective_route_deviation_grace_steps
         ):
@@ -4652,7 +4657,13 @@ class CarlaEnv(gym.Env):
                     self.terminate_on_offroad
                     and (self.collection_mode or self.formal_terminate_on_offroad)
                 ),
-                "route_deviation": bool(self.terminate_on_route_deviation),
+                "route_deviation": bool(
+                    self.terminate_on_route_deviation
+                    and (
+                        self.collection_mode
+                        or self.formal_terminate_on_route_deviation
+                    )
+                ),
                 "route_deviation_terminal_distance_m": float(
                     self.route_deviation_terminal_distance
                 ),
