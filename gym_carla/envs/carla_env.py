@@ -2618,13 +2618,13 @@ class CarlaEnv(gym.Env):
     def _refresh_violation_counters(self):
         route_deviation_active = bool(self._route_deviation_exceeded())
         offroad_active = bool(self._is_off_drivable_road())
-        boundary_active = bool(
-            self.formal_terminate_on_solid_or_offroad
-            and self._solid_or_offroad_boundary_exceeded()
+        boundary_active = bool(self._solid_or_offroad_boundary_exceeded())
+        boundary_terminal_active = bool(
+            self.formal_terminate_on_solid_or_offroad and boundary_active
         )
         self._last_route_deviation_active = route_deviation_active
         self._last_solid_or_offroad_active = boundary_active
-        self._last_offroad_active = offroad_active or boundary_active
+        self._last_offroad_active = offroad_active or boundary_terminal_active
         if route_deviation_active:
             self.route_deviation_consecutive_steps += 1
         else:

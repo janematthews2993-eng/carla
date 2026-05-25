@@ -464,9 +464,8 @@ USER_SCENARIO_OVERRIDES = {
 # ------------------------------------------------------------------------------
 # 终止条件参数
 # ------------------------------------------------------------------------------
-# 终止规则：任意轮子到实线外/路外立即终止并写入 replay。
-# 是否在压实线或离路时终止：True 表示正式 RL 立即结束当前 episode。
-USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = True
+# 终止规则：参考正式 RL 不因压实线/边界检测立即终止；该信号只进 cost/日志。
+USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = False
 
 # 压实线/离路终止宽限步数：0 表示无宽限。
 USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 0
@@ -1186,6 +1185,15 @@ def carla_environment_signature_hash(env_params):
     """生成完整 CARLA 环境参数快照的 sha256。"""
     signature = carla_environment_signature(env_params)
     return hashlib.sha256(canonical_config_json(signature).encode("utf-8")).hexdigest()
+
+
+FORMAL_RL_SIGNATURE_RUNTIME_OVERRIDE_KEYS = frozenset(
+    {
+        "spectator",
+        "carla_no_rendering_mode",
+        "formal_terminate_on_solid_or_offroad",
+    }
+)
 
 
 def _runtime_value(runtime_config, key):
@@ -1983,19 +1991,36 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
             "重新运行 train_env_model.py。"
         )
     current_signature = carla_environment_signature(env_params)
-    current_signature_hash = carla_environment_signature_hash(env_params)
+    comparable_current_signature = {
+        key: value
+        for key, value in current_signature.items()
+        if key not in FORMAL_RL_SIGNATURE_RUNTIME_OVERRIDE_KEYS
+    }
+    comparable_expected_signature = {
+        key: value
+        for key, value in expected_signature.items()
+        if key not in FORMAL_RL_SIGNATURE_RUNTIME_OVERRIDE_KEYS
+    }
+    current_signature_hash = hashlib.sha256(
+        canonical_config_json(comparable_current_signature).encode("utf-8")
+    ).hexdigest()
+    expected_signature_hash = hashlib.sha256(
+        canonical_config_json(comparable_expected_signature).encode("utf-8")
+    ).hexdigest()
     _compare_key(
         mismatches,
         "carla_environment_signature_sha256",
         current_signature_hash,
         expected_signature_hash,
     )
-    for key in sorted(set(current_signature) | set(expected_signature)):
+    for key in sorted(
+        set(comparable_current_signature) | set(comparable_expected_signature)
+    ):
         _compare_key(
             mismatches,
             f"carla_environment_signature.{key}",
-            current_signature.get(key),
-            expected_signature.get(key),
+            comparable_current_signature.get(key),
+            comparable_expected_signature.get(key),
         )
 
     _compare_key(
@@ -2145,7 +2170,7 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "adaptive_control_enabled": False,
         "formal_curriculum_enabled": False,
         "formal_npc_curriculum_enabled": False,
-        "formal_terminate_on_solid_or_offroad": True,
+        "formal_terminate_on_solid_or_offroad": False,
         "solid_or_offroad_terminal_grace_steps": 0,
     }
     for key, expected in expected_actor_only.items():

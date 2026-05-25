@@ -622,6 +622,7 @@ def _apply_formal_rl_runtime_environment_overrides():
     USER_ENVIRONMENT_PARAMS["spectator"] = False
     USER_ENVIRONMENT_PARAMS["carla_no_rendering_mode"] = False
     USER_ENVIRONMENT_PARAMS["formal_align_start_yaw_to_road"] = True
+    USER_ENVIRONMENT_PARAMS["formal_terminate_on_solid_or_offroad"] = False
     USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY = {
         "contract_number_of_vehicles": contract_npc_vehicles,
         "contract_minimum_spawned_npc_vehicles": contract_minimum_spawned,
@@ -631,6 +632,7 @@ def _apply_formal_rl_runtime_environment_overrides():
         "runtime_spectator": False,
         "runtime_no_rendering_mode": False,
         "runtime_align_start_yaw_to_road": True,
+        "runtime_solid_or_offroad_terminal": False,
     }
 
 
@@ -707,13 +709,13 @@ def _prepare_locked_environment_model():
     context = envcfg.load_environment_model_context(metadata)
     envcfg.apply_environment_model_contract(USER_ENVIRONMENT_PARAMS, contract)
     envcfg.apply_environment_model_training_context(USER_ENVIRONMENT_PARAMS, context)
+    _apply_formal_rl_runtime_environment_overrides()
     envcfg.validate_formal_rl_locked_to_envmodel(
         USER_ENVIRONMENT_PARAMS,
         USER_ALGORITHM_CONFIG,
         contract,
         context,
     )
-    _apply_formal_rl_runtime_environment_overrides()
     _validate_formal_runtime_envmodel_binding()
     return metadata
 
