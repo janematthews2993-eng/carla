@@ -49,9 +49,9 @@ USER_FORMAL_BC_LOSS_WEIGHT = 1.0
 USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = True
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN = 0.40
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX = 0.50
-USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE = 0.85
-USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN = 0.22
-USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.30
+USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE = 0.75
+USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN = 0.16
+USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.22
 USER_FORMAL_REPLAY_ACCEL_STATS = {}
 
 # 正式 RL 运行态交通量必须等于 envmodel 契约。
@@ -561,12 +561,12 @@ def _load_envmodel_replay_action_stats(metadata):
         min(USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX, mean_accel),
     )
     q95_abs_steer = float(torch.quantile(abs_steer, 0.95).item())
-    q85_abs_steer = float(
+    q_bound_abs_steer = float(
         torch.quantile(abs_steer, USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE).item()
     )
     steer_limit = max(
         USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN,
-        min(USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX, q85_abs_steer),
+        min(USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX, q_bound_abs_steer),
     )
     return {
         "path": replay_path,
@@ -577,7 +577,7 @@ def _load_envmodel_replay_action_stats(metadata):
         "min_accel": float(accel.min().item()),
         "max_accel": float(accel.max().item()),
         "mean_abs_steer": float(abs_steer.mean().item()),
-        "q85_abs_steer": q85_abs_steer,
+        "q75_abs_steer": q_bound_abs_steer,
         "q95_abs_steer": q95_abs_steer,
         "min_steer": float(steer.min().item()),
         "max_steer": float(steer.max().item()),
@@ -796,7 +796,7 @@ def _print_formal_rl_startup_banner(metadata):
         f"mean={replay_stats.get('mean_accel')} "
         f"min={replay_stats.get('min_accel')} "
         f"max={replay_stats.get('max_accel')} "
-        f"abs_steer_q85={replay_stats.get('q85_abs_steer')} "
+        f"abs_steer_q75={replay_stats.get('q75_abs_steer')} "
         f"abs_steer_q95={replay_stats.get('q95_abs_steer')}"
     )
     print(f"FORMAL_ACTION_PRIOR_WEIGHT={USER_FORMAL_ACTION_PRIOR_WEIGHT}")
