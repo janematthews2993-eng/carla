@@ -808,6 +808,13 @@ class SafetyCriticSlacAlgorithm:
         fraction = float(np.clip(float(self.formal_env_step) / float(steps), 0.0, 1.0))
         return float(base * (1.0 - fraction))
 
+    def _formal_env_accel_to_raw_np(self, env_accel):
+        scale = float(self.action_scale.detach().cpu().numpy()[0])
+        bias = float(self.action_bias.detach().cpu().numpy()[0])
+        if abs(scale) < 1e-6:
+            return 0.0
+        return float(np.clip((float(env_accel) - bias) / scale, -1.0, 1.0))
+
     def _apply_formal_action_safety_np(self, raw_action):
         raw = np.asarray(raw_action, dtype=np.float32).copy()
         shaped = raw.copy()
@@ -825,6 +832,7 @@ class SafetyCriticSlacAlgorithm:
         throttle_threshold = max(0.12, self.formal_steer_throttle_threshold)
         start_accel_cap = None
         start_accel_floor = self._current_formal_min_start_accel()
+        start_accel_floor_raw = self._formal_env_accel_to_raw_np(start_accel_floor)
         accel_floor_applied = False
         early_turn_cap = min(
             self.formal_steer_throttle_cap,
@@ -849,7 +857,7 @@ class SafetyCriticSlacAlgorithm:
             shaped[0] = throttle_cap
             throttle_limited = True
         if shaped.shape[0] >= 1 and start_accel_floor > 0.0:
-            effective_floor = start_accel_floor
+            effective_floor = start_accel_floor_raw
             if start_accel_cap is not None:
                 effective_floor = min(effective_floor, start_accel_cap)
             if shaped.shape[0] >= 2 and steer_for_throttle >= throttle_threshold:
@@ -867,6 +875,7 @@ class SafetyCriticSlacAlgorithm:
             "turn_throttle_cap": throttle_cap,
             "start_accel_cap": start_accel_cap,
             "start_accel_floor": start_accel_floor,
+            "start_accel_floor_raw": start_accel_floor_raw,
             "start_accel_floor_applied": accel_floor_applied,
         }
 
@@ -948,6 +957,9 @@ class SafetyCriticSlacAlgorithm:
             info["policy_start_accel_cap"] = float(start_accel_cap)
         info["policy_start_accel_floor"] = float(
             getattr(self, "last_policy_start_accel_floor", 0.0) or 0.0
+        )
+        info["policy_start_accel_floor_raw"] = float(
+            getattr(self, "last_policy_start_accel_floor_raw", 0.0) or 0.0
         )
         info["policy_start_accel_floor_applied"] = bool(
             getattr(self, "last_policy_start_accel_floor_applied", False)
@@ -1483,6 +1495,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         info["policy_start_accel_floor"] = float(
             getattr(self, "last_policy_start_accel_floor", 0.0) or 0.0
         )
+        info["policy_start_accel_floor_raw"] = float(
+            getattr(self, "last_policy_start_accel_floor_raw", 0.0) or 0.0
+        )
         info["policy_start_accel_floor_applied"] = bool(
             getattr(self, "last_policy_start_accel_floor_applied", False)
         )
@@ -1884,6 +1899,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_policy_turn_throttle_cap = safety_info["turn_throttle_cap"]
         self.last_policy_start_accel_cap = safety_info["start_accel_cap"]
         self.last_policy_start_accel_floor = safety_info["start_accel_floor"]
+        self.last_policy_start_accel_floor_raw = safety_info["start_accel_floor_raw"]
         self.last_policy_start_accel_floor_applied = safety_info[
             "start_accel_floor_applied"
         ]
@@ -1905,6 +1921,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_policy_turn_throttle_cap = safety_info["turn_throttle_cap"]
         self.last_policy_start_accel_cap = safety_info["start_accel_cap"]
         self.last_policy_start_accel_floor = safety_info["start_accel_floor"]
+        self.last_policy_start_accel_floor_raw = safety_info["start_accel_floor_raw"]
         self.last_policy_start_accel_floor_applied = safety_info[
             "start_accel_floor_applied"
         ]

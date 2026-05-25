@@ -74,6 +74,25 @@ def test_formal_action_warmup_forces_start_accel_then_decays():
     assert info["start_accel_floor_applied"] is False
 
 
+def test_formal_start_accel_floor_uses_environment_action_units():
+    algo = _formal_algo(
+        formal_env_step=0,
+        min_start_accel=0.45,
+        min_start_accel_steps=30000,
+    )
+    algo.action_scale = torch.tensor([3.0, 1.0])
+    algo.action_bias = torch.tensor([0.0, 0.0])
+
+    shaped, info = algo._apply_formal_action_safety_np(
+        np.array([-0.75, 0.0], dtype=np.float32)
+    )
+
+    assert shaped[0] == pytest.approx(0.15)
+    assert info["start_accel_floor"] == pytest.approx(0.45)
+    assert info["start_accel_floor_raw"] == pytest.approx(0.15)
+    assert info["start_accel_floor_applied"] is True
+
+
 def test_formal_action_prior_is_disabled_for_reference_flow():
     algo = _formal_algo(action_prior_weight=0.0)
     policy_action = torch.zeros((1, 2), dtype=torch.float32)

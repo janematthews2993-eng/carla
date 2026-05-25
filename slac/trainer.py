@@ -264,6 +264,7 @@ class Trainer:
             "raw_executed_action_accel",
             "raw_executed_action_steer",
             "policy_start_accel_floor",
+            "policy_start_accel_floor_raw",
             "policy_start_accel_floor_applied",
             "control_throttle",
             "control_brake",
@@ -2206,6 +2207,9 @@ class Trainer:
             info.get("policy_throttle_limited", False)
         )
         scalars["policy/start_accel_floor"] = info.get("policy_start_accel_floor")
+        scalars["policy/start_accel_floor_raw"] = info.get(
+            "policy_start_accel_floor_raw"
+        )
         scalars["policy/start_accel_floor_applied"] = float(
             info.get("policy_start_accel_floor_applied", False)
         )
