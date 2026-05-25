@@ -40,8 +40,8 @@ USER_FORMAL_CRITIC_WARMUP_UPDATES = 0
 USER_FORMAL_ACTION_WARMUP_STEPS = 30000
 USER_FORMAL_INITIAL_STEER_LIMIT = 0.12
 USER_FORMAL_STEER_LIMIT = 0.80
-USER_FORMAL_STEER_THROTTLE_THRESHOLD = 0.12
-USER_FORMAL_STEER_THROTTLE_CAP = 0.30
+USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.0
+USER_FORMAL_STEER_THROTTLE_CAP = 1.0
 USER_FORMAL_MIN_START_ACCEL = 0.25
 USER_FORMAL_MIN_START_ACCEL_STEPS = 30000
 USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.05
@@ -709,12 +709,12 @@ def _validate_formal_runtime_envmodel_binding():
     steer_throttle_threshold = float(
         USER_ALGORITHM_CONFIG.get("formal_steer_throttle_threshold", 0.0)
     )
-    if abs(steer_throttle_threshold - 0.12) > 1e-6:
+    if abs(steer_throttle_threshold - 1.0) > 1e-6:
         errors.append(f"formal_steer_throttle_threshold={steer_throttle_threshold}")
     steer_throttle_cap = float(
         USER_ALGORITHM_CONFIG.get("formal_steer_throttle_cap", 0.0)
     )
-    if abs(steer_throttle_cap - 0.30) > 1e-6:
+    if abs(steer_throttle_cap - 1.0) > 1e-6:
         errors.append(f"formal_steer_throttle_cap={steer_throttle_cap}")
     if bool(USER_ENVIRONMENT_PARAMS.get("formal_terminate_on_offroad", True)):
         errors.append("formal_terminate_on_offroad=True")
