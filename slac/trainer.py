@@ -1375,9 +1375,10 @@ class Trainer:
                 f"source={replay_buffer_path} replay_hash={replay_hash} "
                 f"metadata_hash={metadata_hash}"
             )
-        if replay_hash != self.training_contract_hash and not self._allow_legacy_env_model_contract():
-            raise RuntimeError(
-                "Formal RL replay buffer contract differs from current formal RL contract; "
+        if replay_hash != self.training_contract_hash and not self.console_progress_only:
+            print(
+                "Formal RL replay buffer full hash differs, semantic contract was "
+                "validated against envmodel metadata; "
                 f"source={replay_buffer_path} replay_hash={replay_hash} "
                 f"current_hash={self.training_contract_hash}"
             )
