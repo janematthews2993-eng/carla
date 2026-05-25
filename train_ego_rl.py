@@ -40,8 +40,8 @@ USER_FORMAL_CRITIC_WARMUP_UPDATES = 0
 USER_FORMAL_ACTION_WARMUP_STEPS = 30000
 USER_FORMAL_INITIAL_STEER_LIMIT = 0.12
 USER_FORMAL_STEER_LIMIT = 0.80
-USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.01
-USER_FORMAL_STEER_THROTTLE_CAP = 3.00
+USER_FORMAL_STEER_THROTTLE_THRESHOLD = 0.12
+USER_FORMAL_STEER_THROTTLE_CAP = 0.30
 USER_FORMAL_MIN_START_ACCEL = 0.25
 USER_FORMAL_MIN_START_ACCEL_STEPS = 30000
 USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.05
@@ -49,8 +49,6 @@ USER_FORMAL_BC_LOSS_WEIGHT = 1.0
 USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = True
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN = 0.40
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX = 0.50
-USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN = 0.35
-USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.50
 USER_FORMAL_REPLAY_ACCEL_STATS = {}
 
 # 正式 RL 运行态交通量必须等于 envmodel 契约。
@@ -560,10 +558,6 @@ def _load_envmodel_replay_action_stats(metadata):
         min(USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX, mean_accel),
     )
     q95_abs_steer = float(torch.quantile(abs_steer, 0.95).item())
-    steer_limit = max(
-        USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN,
-        min(USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX, q95_abs_steer),
-    )
     return {
         "path": replay_path,
         "valid_rows": valid_rows,
@@ -577,24 +571,18 @@ def _load_envmodel_replay_action_stats(metadata):
         "min_steer": float(steer.min().item()),
         "max_steer": float(steer.max().item()),
         "bound_min_start_accel": float(floor),
-        "bound_initial_steer_limit": float(steer_limit),
     }
 
 
 def _bind_formal_start_action_warmup_to_envmodel(metadata):
-    global USER_FORMAL_INITIAL_STEER_LIMIT
     global USER_FORMAL_MIN_START_ACCEL
     global USER_FORMAL_REPLAY_ACCEL_STATS
 
     stats = _load_envmodel_replay_action_stats(metadata)
-    bound_steer_limit = float(stats["bound_initial_steer_limit"])
     bound_floor = float(stats["bound_min_start_accel"])
     USER_FORMAL_REPLAY_ACCEL_STATS = dict(stats)
-    USER_FORMAL_INITIAL_STEER_LIMIT = bound_steer_limit
     USER_FORMAL_MIN_START_ACCEL = bound_floor
-    USER_RUNTIME_CONFIG["formal_initial_steer_limit"] = bound_steer_limit
     USER_RUNTIME_CONFIG["formal_min_start_accel"] = bound_floor
-    USER_ALGORITHM_CONFIG["formal_initial_steer_limit"] = bound_steer_limit
     USER_ALGORITHM_CONFIG["formal_min_start_accel"] = bound_floor
     logger = current_run_logger()
     if logger is not None:
@@ -691,12 +679,18 @@ def _validate_formal_runtime_envmodel_binding():
     initial_steer_limit = float(
         USER_ALGORITHM_CONFIG.get("formal_initial_steer_limit", 0.0)
     )
-    if not (
-        USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN
-        <= initial_steer_limit
-        <= USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX
-    ):
+    if abs(initial_steer_limit - 0.12) > 1e-6:
         errors.append(f"formal_initial_steer_limit={initial_steer_limit}")
+    steer_throttle_threshold = float(
+        USER_ALGORITHM_CONFIG.get("formal_steer_throttle_threshold", 0.0)
+    )
+    if abs(steer_throttle_threshold - 0.12) > 1e-6:
+        errors.append(f"formal_steer_throttle_threshold={steer_throttle_threshold}")
+    steer_throttle_cap = float(
+        USER_ALGORITHM_CONFIG.get("formal_steer_throttle_cap", 0.0)
+    )
+    if abs(steer_throttle_cap - 0.30) > 1e-6:
+        errors.append(f"formal_steer_throttle_cap={steer_throttle_cap}")
     if errors:
         raise RuntimeError("FORMAL_RL_RUNTIME_BINDING=FAIL " + "; ".join(errors))
 
