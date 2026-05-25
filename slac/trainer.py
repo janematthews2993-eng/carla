@@ -1,5 +1,6 @@
 import cv2
 import csv
+import errno
 import hashlib
 import json
 import os
@@ -563,6 +564,24 @@ class Trainer:
         with open(tmp_path, "w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False, indent=2)
         os.replace(tmp_path, path)
+
+    def _copy_archive_or_warn(self, src, dst, label):
+        try:
+            shutil.copy2(src, dst)
+            return True
+        except OSError as exc:
+            if exc.errno != errno.ENOSPC:
+                raise
+            try:
+                if os.path.exists(dst):
+                    os.remove(dst)
+            except OSError:
+                pass
+            print(
+                f"WARNING: skipped {label} archive because disk is full: {dst}",
+                flush=True,
+            )
+            return False
 
     def _json_ready(self, payload):
         return json.loads(json.dumps(payload or {}, ensure_ascii=False, sort_keys=True))
@@ -1229,8 +1248,10 @@ class Trainer:
             latent_pretrain_step,
             train_step,
         )
-        shutil.copy2(self.replay_buffer_path, archive_path)
-        self._prune_replay_buffer_archives()
+        if self._copy_archive_or_warn(
+            self.replay_buffer_path, archive_path, "replay_buffer"
+        ):
+            self._prune_replay_buffer_archives()
         return self.replay_buffer_path
 
     def _checkpoint_every(self, total_steps):
@@ -1613,8 +1634,8 @@ class Trainer:
             latent_pretrain_step,
             train_step,
         )
-        shutil.copy2(self.checkpoint_path, archive_path)
-        self._prune_checkpoint_archives()
+        if self._copy_archive_or_warn(self.checkpoint_path, archive_path, "checkpoint"):
+            self._prune_checkpoint_archives()
         self.algo.save_model(self.model_dir)
 
         progress_value = self._phase_progress_value(
