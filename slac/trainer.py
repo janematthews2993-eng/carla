@@ -270,7 +270,16 @@ class Trainer:
             "adaptive_target_speed",
             "adaptive_steer_limit",
             "adaptive_throttle_cap",
+            "adaptive_safety_distance",
             "traffic_pressure",
+            "front_vehicle_distance",
+            "formal_emergency_blocked",
+            "formal_emergency_distance",
+            "formal_emergency_front_distance",
+            "formal_actor_only_envelope_active",
+            "formal_actor_only_throttle_cap",
+            "formal_actor_only_brake_request",
+            "formal_actor_only_envelope_reason",
             "nearby_npc_count",
             "spawned_npc_vehicles",
             "target_npc_vehicles",
@@ -2018,6 +2027,15 @@ class Trainer:
                 "formal_emergency_front_distance"
             ),
             "env/formal_emergency_distance": info.get("formal_emergency_distance"),
+            "control/formal_actor_only_envelope_active_train": float(
+                info.get("formal_actor_only_envelope_active", False)
+            ),
+            "control/formal_actor_only_throttle_cap_train": info.get(
+                "formal_actor_only_throttle_cap"
+            ),
+            "control/formal_actor_only_brake_request_train": info.get(
+                "formal_actor_only_brake_request"
+            ),
             "action/steer_abs_mean": abs(float(info.get("control_steer", 0.0))),
             "action/throttle_mean": info.get("control_throttle"),
             "action/brake_mean": info.get("control_brake"),
@@ -2139,6 +2157,11 @@ class Trainer:
                 "offroad": float(episode_summary.get("offroad", 0.0)),
                 "collision": float(episode_summary.get("collision", 0.0)),
                 "solid": float(episode_summary.get("solid_or_offroad_wheel", 0.0)),
+                "terminal_reason": str(
+                    episode_summary.get("terminal_reason")
+                    or info.get("terminal_reason")
+                    or "unknown"
+                ),
             }
         )
         if self._formal_episode_window:
@@ -2171,28 +2194,39 @@ class Trainer:
                 step_env,
             )
             if len(window) >= 30:
-                median_length = float(np.median([item["length"] for item in window[-30:]]))
+                recent_window = window[-30:]
+                median_length = float(np.median([item["length"] for item in recent_window]))
                 bad_rate = float(
                     np.mean(
                         [
                             max(item["offroad"], item["collision"], item["solid"])
-                            for item in window[-30:]
+                            for item in recent_window
                         ]
                     )
                 )
                 if bad_rate >= 0.90 and median_length <= 50.0:
+                    terminal_reason_counts = {}
+                    for item in recent_window:
+                        reason = str(item.get("terminal_reason") or "unknown")
+                        terminal_reason_counts[reason] = (
+                            terminal_reason_counts.get(reason, 0) + 1
+                        )
+                    debug_path = os.path.abspath(self.formal_step_debug_path)
                     self._runtime_event(
                         "formal_rl_early_failure_diagnostic",
                         {
                             "step_env": int(step_env),
                             "bad_rate_30": bad_rate,
                             "median_length_30": median_length,
+                            "terminal_reason_counts_30": terminal_reason_counts,
+                            "formal_step_debug_path": debug_path,
                         },
                     )
                     raise RuntimeError(
                         "Formal RL early failure: offroad/collision storm remains "
                         f"bad_rate_30={bad_rate:.3f} median_length_30={median_length:.1f}. "
-                        "Check formal_step_debug.csv before restarting."
+                        f"terminal_reason_counts_30={terminal_reason_counts}. "
+                        f"Check {debug_path} before restarting."
                     )
         if reward_return is not None or cost_return is not None:
             self._update_formal_reward_window(step_env, reward_return, cost_return)

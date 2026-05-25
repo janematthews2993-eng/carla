@@ -1109,10 +1109,28 @@ def _run_scenario(args, scenario, device):
             trainer.train()
             completed_training = True
     finally:
-        trainer.env.close()
-        if trainer.env_test is not trainer.env:
-            trainer.env_test.close()
-        trainer.writer.close()
+        for name, resource in (
+            ("train_env", trainer.env),
+            ("test_env", trainer.env_test if trainer.env_test is not trainer.env else None),
+            ("writer", trainer.writer),
+        ):
+            if resource is None:
+                continue
+            try:
+                resource.close()
+            except Exception as exc:
+                print(f"{name} close failed: {exc}", file=sys.stderr)
+                if runtime_logger is not None:
+                    try:
+                        runtime_logger.write_event(
+                            "training_resource_close_failed",
+                            {"resource": name, "error": str(exc)},
+                        )
+                    except Exception as log_exc:
+                        print(
+                            f"{name} close failure logging failed: {log_exc}",
+                            file=sys.stderr,
+                        )
     if completed_training:
         _export_tensorboard_images_after_training(args, log_dir)
         if runtime_logger is not None:

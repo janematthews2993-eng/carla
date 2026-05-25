@@ -89,6 +89,16 @@ def _base_control_env(collection_mode=True, speed=0.0):
     env.formal_curriculum_enabled = False
     env.max_allowed_speed_mps = 0.0
     env.formal_throttle_cap = 1.0
+    env.formal_actor_only_envelope_active = False
+    env.formal_actor_only_throttle_cap = 1.0
+    env.formal_actor_only_brake_request = 0.0
+    env.formal_actor_only_envelope_reason = ""
+    env.formal_emergency_blocked = False
+    env.formal_emergency_distance = 0.0
+    env.formal_emergency_front_distance = float("inf")
+    env.emergency_blocked_consecutive_steps = 0
+    env.stuck_speed_threshold = 0.10
+    env.target_speed_mps = 5.0
     env.formal_max_steer = 1.0
     env.route_guided_max_steer = 0.85
     env.max_throttle_delta = 1.0
@@ -99,6 +109,11 @@ def _base_control_env(collection_mode=True, speed=0.0):
         get_velocity=lambda: SimpleNamespace(x=float(speed), y=0.0, z=0.0)
     )
     env._adaptive_control_context = lambda speed: {"front_vehicle_blocked": False}
+    env._formal_emergency_obstacle = lambda speed: (
+        False,
+        {"safety_distance": 2.5},
+    )
+    env._formal_route_error_state = lambda: (0.0, 0.0, False, 0.0)
     return env
 
 
@@ -340,6 +355,32 @@ def test_formal_negative_accel_coasts_without_collection_brake():
     assert control.throttle == 0.0
     assert control.brake == 0.0
     assert env.anti_stall_active is False
+
+
+def test_formal_actor_only_front_vehicle_forces_brake():
+    env = _base_control_env(collection_mode=False, speed=2.0)
+    env._formal_emergency_obstacle = lambda speed: (
+        True,
+        {"safety_distance": 5.0},
+    )
+
+    control = env._action_to_control(np.array([3.0, 0.0], dtype=np.float32))
+
+    assert control.throttle == 0.0
+    assert control.brake > 0.0
+    assert env.formal_actor_only_envelope_active is True
+    assert env.formal_actor_only_envelope_reason == "front_vehicle_blocked"
+
+
+def test_formal_actor_only_high_steer_limits_throttle():
+    env = _base_control_env(collection_mode=False, speed=1.0)
+
+    control = env._action_to_control(np.array([3.0, 0.80], dtype=np.float32))
+
+    assert control.throttle <= 0.16
+    assert control.brake == 0.0
+    assert env.formal_actor_only_envelope_active is True
+    assert env.formal_actor_only_throttle_cap == pytest.approx(0.16)
 
 
 def test_collection_pid_noise_brake_is_capped():

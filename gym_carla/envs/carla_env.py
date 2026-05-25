@@ -614,6 +614,10 @@ class CarlaEnv(gym.Env):
         self.formal_emergency_front_distance = float("inf")
         self.emergency_blocked_consecutive_steps = 0
         self.formal_throttle_cap = 1.0
+        self.formal_actor_only_envelope_active = False
+        self.formal_actor_only_throttle_cap = 1.0
+        self.formal_actor_only_brake_request = 0.0
+        self.formal_actor_only_envelope_reason = ""
         self._route_guided_control_pending = None
         self._last_route_guided_diagnostics = {}
         self._last_route_guided_target_index = 0
@@ -1037,6 +1041,10 @@ class CarlaEnv(gym.Env):
                 self.formal_emergency_front_distance = float("inf")
                 self.emergency_blocked_consecutive_steps = 0
                 self.formal_throttle_cap = 1.0
+                self.formal_actor_only_envelope_active = False
+                self.formal_actor_only_throttle_cap = 1.0
+                self.formal_actor_only_brake_request = 0.0
+                self.formal_actor_only_envelope_reason = ""
                 self.offroad_consecutive_steps = 0
                 self.solid_or_offroad_consecutive_steps = 0
                 self.route_deviation_consecutive_steps = 0
@@ -2641,6 +2649,9 @@ class CarlaEnv(gym.Env):
         traffic = self._traffic_context(float(speed_mps))
         emergency_distance = max(2.5, min(7.0, 1.5 + float(speed_mps) * 0.55))
         front_distance = float("inf")
+        traffic_front_distance = float(traffic.get("front_vehicle_distance", float("inf")))
+        if math.isfinite(traffic_front_distance):
+            front_distance = min(front_distance, traffic_front_distance)
         if self.ego is not None:
             ego_transform = self.ego.get_transform()
             ego_location = ego_transform.location
@@ -2668,15 +2679,76 @@ class CarlaEnv(gym.Env):
                 lateral = dx * right_x + dy * right_y
                 if 0.25 < longitudinal <= scan_distance and abs(lateral) <= lateral_window:
                     front_distance = min(front_distance, float(longitudinal))
-        blocked = bool(math.isfinite(front_distance) and front_distance <= emergency_distance)
+        blocked_distance = max(
+            emergency_distance,
+            min(7.0, float(traffic.get("safety_distance", emergency_distance))),
+        )
+        blocked = bool(math.isfinite(front_distance) and front_distance <= blocked_distance)
         self.formal_emergency_blocked = blocked
-        self.formal_emergency_distance = emergency_distance
+        self.formal_emergency_distance = blocked_distance
         self.formal_emergency_front_distance = front_distance
         if blocked and float(speed_mps) <= max(self.anti_stall_speed, self.stuck_speed_threshold):
             self.emergency_blocked_consecutive_steps += 1
         else:
             self.emergency_blocked_consecutive_steps = 0
         return blocked, traffic
+
+    def _apply_formal_actor_only_hard_envelope(self, target_control, speed_mps, force_drive):
+        self.formal_actor_only_envelope_active = False
+        self.formal_actor_only_throttle_cap = 1.0
+        self.formal_actor_only_brake_request = 0.0
+        self.formal_actor_only_envelope_reason = ""
+        if self.collection_mode or self.adaptive_control_enabled:
+            return target_control, force_drive
+
+        blocked, traffic = self._formal_emergency_obstacle(speed_mps)
+        _, _, route_error_active, route_error_severity = self._formal_route_error_state()
+        steer_limit = max(1e-6, float(self._actor_max_steer()))
+        steer_ratio = abs(float(target_control[2])) / steer_limit
+        throttle_cap = 1.0
+        reasons = []
+
+        front_distance = float(self.formal_emergency_front_distance)
+        safety_distance = max(2.5, float(traffic.get("safety_distance", 2.5)))
+        if blocked:
+            target_control[0] = 0.0
+            brake_request = min(self.max_brake, 0.08 + max(0.0, float(speed_mps)) * 0.025)
+            if float(speed_mps) > 0.15:
+                target_control[1] = max(target_control[1], brake_request)
+            self.formal_actor_only_brake_request = float(target_control[1])
+            self.steer_safety_speed_limited = True
+            force_drive = False
+            reasons.append("front_vehicle_blocked")
+        elif math.isfinite(front_distance) and front_distance < safety_distance + 5.0:
+            gap_ratio = max(0.0, (front_distance - safety_distance) / 5.0)
+            throttle_cap = min(throttle_cap, 0.18 + 0.22 * gap_ratio)
+            reasons.append("front_vehicle_near")
+
+        if route_error_active:
+            severity = float(np.clip(route_error_severity, 1.0, 3.0))
+            throttle_cap = min(throttle_cap, max(0.10, 0.32 - 0.07 * (severity - 1.0)))
+            if float(speed_mps) > max(1.0, float(self.target_speed_mps) * 0.35):
+                brake_request = min(self.max_brake, 0.03 + 0.02 * (severity - 1.0))
+                target_control[1] = max(target_control[1], brake_request)
+                self.formal_actor_only_brake_request = float(target_control[1])
+                force_drive = False
+            reasons.append("route_error")
+
+        if steer_ratio >= 0.75:
+            throttle_cap = min(throttle_cap, 0.16)
+            reasons.append("high_steer")
+        elif steer_ratio >= 0.55:
+            throttle_cap = min(throttle_cap, 0.26)
+            reasons.append("turning")
+
+        if throttle_cap < 1.0:
+            target_control[0] = min(target_control[0], throttle_cap)
+            self.steer_safety_speed_limited = True
+
+        self.formal_actor_only_throttle_cap = float(throttle_cap)
+        self.formal_actor_only_envelope_active = bool(reasons)
+        self.formal_actor_only_envelope_reason = ",".join(reasons)
+        return target_control, force_drive
 
     def _steer_aware_throttle_floor(self, throttle_floor, steer):
         requested_floor = float(throttle_floor)
@@ -3363,6 +3435,12 @@ class CarlaEnv(gym.Env):
                 force_drive = True
                 self.min_moving_forced = True
                 self.anti_stall_active = True
+        if formal_mode and not self.adaptive_control_enabled:
+            target_control, force_drive = self._apply_formal_actor_only_hard_envelope(
+                target_control,
+                speed,
+                force_drive,
+            )
         if (
             formal_mode
             and self.formal_speed_limit_control_enabled
@@ -3381,7 +3459,10 @@ class CarlaEnv(gym.Env):
             elif speed > speed_limit - 0.20:
                 target_control[0] = min(target_control[0], 0.02)
         if formal_mode:
-            self.formal_throttle_cap = self._formal_effective_throttle_cap(target_control[2])
+            self.formal_throttle_cap = min(
+                self._formal_effective_throttle_cap(target_control[2]),
+                float(getattr(self, "formal_actor_only_throttle_cap", 1.0)),
+            )
             target_control[0] = min(target_control[0], self.formal_throttle_cap)
         else:
             self.formal_throttle_cap = 1.0
@@ -4106,23 +4187,38 @@ class CarlaEnv(gym.Env):
         """
         Close environment.
         """
-        if self.settings:
+        self._set_client_timeout(self.carla_destroy_timeout)
+        if getattr(self, "settings", None):
             try:
-                if self.traffic_manager is not None:
+                if getattr(self, "traffic_manager", None) is not None:
                     self.traffic_manager.set_synchronous_mode(False)
-            except Exception:
-                pass
+            except Exception as exc:
+                self._runtime_event("environment_close_tm_sync_failed", {"error": str(exc)})
             try:
                 self._set_synchronous_mode(False)
-            except Exception:
-                pass
-        self._clear_all_actors()
-        if self.display_manager is not None:
-            self.display_manager.clear()
-        self.sensor_list.clear()
-        self.vehicle_list.clear()
-        self.walker_list.clear()
-        self.walker_ai_list.clear()
+            except Exception as exc:
+                self._runtime_event("environment_close_sync_failed", {"error": str(exc)})
+        try:
+            self._clear_all_actors(closing=True)
+        except Exception as exc:
+            self._runtime_event("environment_close_cleanup_failed", {"error": str(exc)})
+        if getattr(self, "display_manager", None) is not None:
+            try:
+                self.display_manager.clear()
+            except Exception as exc:
+                self._runtime_event(
+                    "environment_close_display_failed",
+                    {"error": str(exc)},
+                )
+        for actor_list_name in (
+            "sensor_list",
+            "vehicle_list",
+            "walker_list",
+            "walker_ai_list",
+        ):
+            actor_list = getattr(self, actor_list_name, None)
+            if actor_list is not None:
+                actor_list.clear()
 
         self.ego = None
         self.collision_sensor = None
@@ -4211,7 +4307,7 @@ class CarlaEnv(gym.Env):
             return self.carla_client_timeout
         return self.formal_runtime_client_timeout
 
-    def _destroy_actor_ids(self, actor_ids):
+    def _destroy_actor_ids(self, actor_ids, restore_timeout=True):
         if not actor_ids or self.client is None:
             return
         self._set_client_timeout(self.carla_destroy_timeout)
@@ -4234,13 +4330,21 @@ class CarlaEnv(gym.Env):
                     except Exception:
                         pass
         finally:
-            self._set_client_timeout(self._active_client_timeout())
+            if restore_timeout:
+                self._set_client_timeout(self._active_client_timeout())
 
-    def _clear_all_actors(self):  # NOSONAR
+    def _clear_all_actors(self, closing=False):  # NOSONAR
         """
         Clear all created actors.
         """
-        self._deactivate_sensor_managers()
+        try:
+            self._deactivate_sensor_managers()
+        except Exception as exc:
+            if closing:
+                self._runtime_event(
+                    "environment_close_sensor_deactivate_failed",
+                    {"error": str(exc)},
+                )
         for sensor in self.sensor_list:
             try:
                 if sensor is not None:
@@ -4263,14 +4367,28 @@ class CarlaEnv(gym.Env):
                 actor_ids.append(actor_id)
                 seen.add(actor_id)
 
-        self._destroy_actor_ids(actor_ids)
+        self._destroy_actor_ids(actor_ids, restore_timeout=not closing)
         if self.world is not None:
+            if closing:
+                self._set_client_timeout(self.carla_destroy_timeout)
             try:
                 self.world.tick()
-            except CARLA_TIMEOUT_EXCEPTION_TYPES:
+            except CARLA_TIMEOUT_EXCEPTION_TYPES as exc:
                 self.carla_timeout_count += 1
-            except Exception:
-                pass
+                if closing:
+                    self._runtime_event(
+                        "environment_close_tick_timeout",
+                        {"error": str(exc)},
+                    )
+            except Exception as exc:
+                if closing:
+                    self._runtime_event(
+                        "environment_close_tick_failed",
+                        {"error": str(exc)},
+                    )
+            finally:
+                if not closing:
+                    self._set_client_timeout(self._active_client_timeout())
  
     
     def _terminal(self):
@@ -4678,6 +4796,18 @@ class CarlaEnv(gym.Env):
             "formal_emergency_blocked": bool(self.formal_emergency_blocked),
             "formal_emergency_distance": float(self.formal_emergency_distance),
             "formal_emergency_front_distance": formal_emergency_front_distance,
+            "formal_actor_only_envelope_active": bool(
+                self.formal_actor_only_envelope_active
+            ),
+            "formal_actor_only_throttle_cap": float(
+                self.formal_actor_only_throttle_cap
+            ),
+            "formal_actor_only_brake_request": float(
+                self.formal_actor_only_brake_request
+            ),
+            "formal_actor_only_envelope_reason": str(
+                self.formal_actor_only_envelope_reason
+            ),
             "emergency_blocked_consecutive_steps": int(
                 self.emergency_blocked_consecutive_steps
             ),
