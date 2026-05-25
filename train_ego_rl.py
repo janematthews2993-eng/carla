@@ -5,7 +5,7 @@ import os
 import sys
 
 import envparameter as envcfg
-from runtime_logging import runtime_logging_context
+from runtime_logging import current_run_logger, runtime_logging_context
 from train_safe_common import cli, validate_entrypoint_environment_expectation
 
 # ==============================================================================
@@ -47,6 +47,9 @@ USER_FORMAL_MIN_START_ACCEL_STEPS = 30000
 USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.05
 USER_FORMAL_BC_LOSS_WEIGHT = 1.0
 USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = True
+USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN = 0.40
+USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX = 0.50
+USER_FORMAL_REPLAY_ACCEL_STATS = {}
 
 # 正式 RL 运行态交通量必须等于 envmodel 契约。
 USER_FORMAL_RUNTIME_NPC_VEHICLES = envcfg.USER_NPC_VEHICLES
@@ -503,6 +506,78 @@ def _validate_formal_rl_envmodel_metadata(metadata):
             )
 
 
+def _fixed_envmodel_replay_buffer_path():
+    return os.path.join(USER_ENV_MODEL_DIR, "replay_buffer.pt")
+
+
+def _load_envmodel_replay_accel_stats(metadata):
+    replay_path = _fixed_envmodel_replay_buffer_path()
+    if not os.path.exists(replay_path):
+        raise RuntimeError(f"FORMAL_RL_ENVMODEL=FAIL replay_buffer 缺失：{replay_path}")
+    try:
+        import torch
+    except Exception as exc:
+        raise RuntimeError("FORMAL_RL_ENVMODEL=FAIL 无法导入 torch 读取 replay。") from exc
+    try:
+        payload = torch.load(replay_path, map_location="cpu", weights_only=False)
+    except Exception as exc:
+        raise RuntimeError(
+            f"FORMAL_RL_ENVMODEL=FAIL 无法读取 replay_buffer：{replay_path}"
+        ) from exc
+    buffer = payload.get("buffer", payload) if isinstance(payload, dict) else payload
+    actions = getattr(buffer, "action_", None)
+    if actions is None and isinstance(buffer, dict):
+        actions = buffer.get("action_")
+        if actions is None:
+            actions = buffer.get("actions")
+    if actions is None:
+        raise RuntimeError("FORMAL_RL_ENVMODEL=FAIL replay_buffer 缺少 action_。")
+    action_tensor = torch.as_tensor(actions)
+    if action_tensor.ndim < 2 or int(action_tensor.shape[-1]) < 1:
+        raise RuntimeError(
+            "FORMAL_RL_ENVMODEL=FAIL replay_buffer action_ 形状异常："
+            f"{tuple(action_tensor.shape)}"
+        )
+    replay_samples = int(metadata.get("replay_samples", 0))
+    valid_rows = int(getattr(buffer, "_n", replay_samples))
+    valid_rows = max(0, min(valid_rows, int(action_tensor.shape[0])))
+    if valid_rows <= 0:
+        raise RuntimeError("FORMAL_RL_ENVMODEL=FAIL replay_buffer 有效样本数为 0。")
+    accel = action_tensor[:valid_rows, ..., 0].to(dtype=torch.float32).reshape(-1)
+    accel = accel[torch.isfinite(accel)]
+    if int(accel.numel()) <= 0:
+        raise RuntimeError("FORMAL_RL_ENVMODEL=FAIL replay_buffer 加速度全为非有限值。")
+    mean_accel = float(accel.mean().item())
+    floor = max(
+        USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN,
+        min(USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX, mean_accel),
+    )
+    return {
+        "path": replay_path,
+        "valid_rows": valid_rows,
+        "sampled_accel_values": int(accel.numel()),
+        "mean_accel": mean_accel,
+        "min_accel": float(accel.min().item()),
+        "max_accel": float(accel.max().item()),
+        "bound_min_start_accel": float(floor),
+    }
+
+
+def _bind_formal_start_accel_to_envmodel(metadata):
+    global USER_FORMAL_MIN_START_ACCEL
+    global USER_FORMAL_REPLAY_ACCEL_STATS
+
+    stats = _load_envmodel_replay_accel_stats(metadata)
+    bound_floor = float(stats["bound_min_start_accel"])
+    USER_FORMAL_REPLAY_ACCEL_STATS = dict(stats)
+    USER_FORMAL_MIN_START_ACCEL = bound_floor
+    USER_RUNTIME_CONFIG["formal_min_start_accel"] = bound_floor
+    USER_ALGORITHM_CONFIG["formal_min_start_accel"] = bound_floor
+    logger = current_run_logger()
+    if logger is not None:
+        logger.write_event("formal_envmodel_replay_accel_bound", stats)
+
+
 def _apply_formal_rl_runtime_environment_overrides():
     global USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY
 
@@ -523,7 +598,7 @@ def _apply_formal_rl_runtime_environment_overrides():
     USER_ENVIRONMENT_PARAMS["show_all_visualization_pages"] = False
     USER_ENVIRONMENT_PARAMS["spectator"] = False
     USER_ENVIRONMENT_PARAMS["carla_no_rendering_mode"] = False
-    USER_ENVIRONMENT_PARAMS["formal_align_start_yaw_to_road"] = True
+    USER_ENVIRONMENT_PARAMS["formal_align_start_yaw_to_road"] = False
     USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY = {
         "contract_number_of_vehicles": contract_npc_vehicles,
         "contract_minimum_spawned_npc_vehicles": contract_minimum_spawned,
@@ -532,13 +607,72 @@ def _apply_formal_rl_runtime_environment_overrides():
         "runtime_pygame_window": False,
         "runtime_spectator": False,
         "runtime_no_rendering_mode": False,
-        "runtime_align_start_yaw_to_road": True,
+        "runtime_align_start_yaw_to_road": False,
     }
+
+
+def _validate_gpu0_preflight():
+    if os.environ.get("CUDA_VISIBLE_DEVICES", "0") != "0":
+        raise RuntimeError(
+            "FORMAL_RL_GPU=FAIL CUDA_VISIBLE_DEVICES 必须固定为 0，"
+            f"actual={os.environ.get('CUDA_VISIBLE_DEVICES')!r}"
+        )
+    try:
+        import torch
+    except Exception as exc:
+        raise RuntimeError("FORMAL_RL_GPU=FAIL 无法导入 torch。") from exc
+    if not torch.cuda.is_available():
+        raise RuntimeError("FORMAL_RL_GPU=FAIL CUDA 不可用，禁止 CPU fallback。")
+    torch.cuda.set_device(0)
+
+
+def _validate_formal_runtime_envmodel_binding():
+    errors = []
+    if bool(USER_ENVIRONMENT_PARAMS.get("formal_align_start_yaw_to_road", False)):
+        errors.append("formal_align_start_yaw_to_road=True")
+    if int(USER_ENVIRONMENT_PARAMS.get("number_of_vehicles", -1)) != 25:
+        errors.append(
+            f"number_of_vehicles={USER_ENVIRONMENT_PARAMS.get('number_of_vehicles')}"
+        )
+    if int(USER_ENVIRONMENT_PARAMS.get("minimum_spawned_npc_vehicles", -1)) != 25:
+        errors.append(
+            "minimum_spawned_npc_vehicles="
+            f"{USER_ENVIRONMENT_PARAMS.get('minimum_spawned_npc_vehicles')}"
+        )
+    target_speed = float(USER_ENVIRONMENT_PARAMS.get("target_speed_mps", 0.0))
+    if abs(target_speed - 5.555555555555555) > 1e-6:
+        errors.append(f"target_speed_mps={target_speed}")
+    if list(USER_ENVIRONMENT_PARAMS.get("continuous_accel_range", [])) != [-3.0, 3.0]:
+        errors.append(
+            "continuous_accel_range="
+            f"{USER_ENVIRONMENT_PARAMS.get('continuous_accel_range')}"
+        )
+    if list(USER_ENVIRONMENT_PARAMS.get("continuous_steer_range", [])) != [-1.0, 1.0]:
+        errors.append(
+            "continuous_steer_range="
+            f"{USER_ENVIRONMENT_PARAMS.get('continuous_steer_range')}"
+        )
+    start = list(USER_ENVIRONMENT_PARAMS.get("start", []))
+    if (
+        len(start) < 6
+        or abs(float(start[5]) - float(envcfg.USER_EGO_START_YAW_DEG)) > 1e-6
+    ):
+        errors.append(f"start_yaw={start[5] if len(start) >= 6 else None}")
+    min_start_accel = float(USER_ALGORITHM_CONFIG.get("formal_min_start_accel", 0.0))
+    if not (
+        USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN
+        <= min_start_accel
+        <= USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX
+    ):
+        errors.append(f"formal_min_start_accel={min_start_accel}")
+    if errors:
+        raise RuntimeError("FORMAL_RL_RUNTIME_BINDING=FAIL " + "; ".join(errors))
 
 
 def _prepare_locked_environment_model():
     metadata = envcfg.load_environment_model_metadata()
     _validate_formal_rl_envmodel_metadata(metadata)
+    _bind_formal_start_accel_to_envmodel(metadata)
     contract = envcfg.load_environment_model_contract(metadata)
     context = envcfg.load_environment_model_context(metadata)
     envcfg.apply_environment_model_contract(USER_ENVIRONMENT_PARAMS, contract)
@@ -550,6 +684,7 @@ def _prepare_locked_environment_model():
         context,
     )
     _apply_formal_rl_runtime_environment_overrides()
+    _validate_formal_runtime_envmodel_binding()
     return metadata
 
 
@@ -600,6 +735,13 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"FORMAL_INITIAL_STEER_LIMIT={USER_FORMAL_INITIAL_STEER_LIMIT}")
     print(f"FORMAL_MIN_START_ACCEL={USER_FORMAL_MIN_START_ACCEL}")
     print(f"FORMAL_MIN_START_ACCEL_STEPS={USER_FORMAL_MIN_START_ACCEL_STEPS}")
+    replay_stats = USER_FORMAL_REPLAY_ACCEL_STATS
+    print(
+        "FORMAL_REPLAY_ACCEL="
+        f"mean={replay_stats.get('mean_accel')} "
+        f"min={replay_stats.get('min_accel')} "
+        f"max={replay_stats.get('max_accel')}"
+    )
     print(f"FORMAL_ACTION_PRIOR_WEIGHT={USER_FORMAL_ACTION_PRIOR_WEIGHT}")
     print(
         "FORMAL_ONLINE_REPLAY_ACTION_PRIOR="
@@ -611,6 +753,7 @@ def _print_formal_rl_startup_banner(metadata):
 
 
 def _run_formal_rl_preflight(argv=None):
+    _validate_gpu0_preflight()
     validate_entrypoint_environment_expectation(
         FORMAL_RL_ENTRYPOINT_SCRIPT,
         FORMAL_RL_TRAINING_PHASE,
@@ -666,6 +809,7 @@ def _run(argv=None):
     )
     help_requested = _is_help_requested(cli_args)
     if not help_requested:
+        _validate_gpu0_preflight()
         _reject_formal_rl_dangerous_cli_overrides(cli_args)
         _validate_formal_rl_static_locks()
         metadata = _prepare_locked_environment_model()
