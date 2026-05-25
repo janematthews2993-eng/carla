@@ -1,2 +1,2 @@
-起点spawn_points[247]  (35.548183, -7.843905, 0)
+起点统一从 envparameter.py 顶部 USER_EGO_START_GLOBAL_XYZ 读取
 终点spawn_points[213]  (-6.573557, 43.506363, 0)

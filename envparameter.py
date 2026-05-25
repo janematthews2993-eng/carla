@@ -20,16 +20,12 @@ PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 # ------------------------------------------------------------------------------
 # Ego 固定起点与终点：唯一用户配置入口，其他场景路线只允许从这里派生。
 # ------------------------------------------------------------------------------
-# 起点 spawn_points[247]，格式为 [x, y, z, pitch, roll, yaw]。
-# z 和 yaw 使用 CARLA Town03 spawn point 的真实变换，避免车辆贴地或朝向错误。
-USER_EGO_START_SPAWN_INDEX = 247
-USER_EGO_START = [
-    35.548183,
-    -7.843905,
+# 起点使用用户指定的 Town03 全局坐标；所有场景只允许从这里派生，避免被覆盖。
+USER_EGO_START_SPAWN_INDEX = None
+USER_EGO_START_GLOBAL_XYZ = [
+    42.595901,
+    -4.344296,
     0.275307,
-    0.0,
-    0.0,
-    -179.144165,
 ]
 
 # 终点 spawn_points[213]，格式为 [x, y, z, pitch, roll, yaw]。
@@ -42,6 +38,27 @@ USER_EGO_DESTINATION = [
     0.0,
     0.0,
     89.637466,
+]
+
+
+def _yaw_from_start_to_destination(start_xyz, destination):
+    return math.degrees(
+        math.atan2(
+            float(destination[1]) - float(start_xyz[1]),
+            float(destination[0]) - float(start_xyz[0]),
+        )
+    )
+
+
+USER_EGO_START_YAW_DEG = _yaw_from_start_to_destination(
+    USER_EGO_START_GLOBAL_XYZ,
+    USER_EGO_DESTINATION,
+)
+USER_EGO_START = [
+    *USER_EGO_START_GLOBAL_XYZ,
+    0.0,
+    0.0,
+    USER_EGO_START_YAW_DEG,
 ]
 
 # ------------------------------------------------------------------------------
