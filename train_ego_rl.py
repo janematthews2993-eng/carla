@@ -610,6 +610,7 @@ def _apply_formal_rl_runtime_environment_overrides():
     USER_ENVIRONMENT_PARAMS["spectator"] = False
     USER_ENVIRONMENT_PARAMS["carla_no_rendering_mode"] = False
     USER_ENVIRONMENT_PARAMS["formal_align_start_yaw_to_road"] = True
+    USER_ENVIRONMENT_PARAMS["formal_terminate_on_offroad"] = False
     USER_ENVIRONMENT_PARAMS["formal_terminate_on_solid_or_offroad"] = False
     USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY = {
         "contract_number_of_vehicles": contract_npc_vehicles,
@@ -620,6 +621,7 @@ def _apply_formal_rl_runtime_environment_overrides():
         "runtime_spectator": False,
         "runtime_no_rendering_mode": False,
         "runtime_align_start_yaw_to_road": True,
+        "runtime_offroad_terminal": False,
         "runtime_solid_or_offroad_terminal": False,
     }
 
@@ -691,6 +693,8 @@ def _validate_formal_runtime_envmodel_binding():
     )
     if abs(steer_throttle_cap - 0.30) > 1e-6:
         errors.append(f"formal_steer_throttle_cap={steer_throttle_cap}")
+    if bool(USER_ENVIRONMENT_PARAMS.get("formal_terminate_on_offroad", True)):
+        errors.append("formal_terminate_on_offroad=True")
     if errors:
         raise RuntimeError("FORMAL_RL_RUNTIME_BINDING=FAIL " + "; ".join(errors))
 

@@ -407,6 +407,7 @@ class CarlaEnv(gym.Env):
         self.global_route_blue_line_life_time = max(0.05, float(params['global_route_blue_line_life_time']))
         self.global_route_blue_line_thickness = max(0.01, float(params['global_route_blue_line_thickness']))
         self.terminate_on_offroad = bool(params['terminate_on_offroad'])
+        self.formal_terminate_on_offroad = bool(params['formal_terminate_on_offroad'])
         self.formal_terminate_on_solid_or_offroad = bool(
             params['formal_terminate_on_solid_or_offroad']
         )
@@ -4483,8 +4484,12 @@ class CarlaEnv(gym.Env):
             self.terminal_reason = "route_deviation"
             return True
 
-        if (
+        offroad_terminal_active = bool(
             self._last_offroad_active
+            and (self.collection_mode or self.formal_terminate_on_offroad)
+        )
+        if (
+            offroad_terminal_active
             and self.offroad_consecutive_steps
             > self._effective_offroad_terminal_grace_steps
         ):
@@ -4643,7 +4648,10 @@ class CarlaEnv(gym.Env):
             },
             "terminal": {
                 "collision": True,
-                "off_drivable_road": bool(self.terminate_on_offroad),
+                "off_drivable_road": bool(
+                    self.terminate_on_offroad
+                    and (self.collection_mode or self.formal_terminate_on_offroad)
+                ),
                 "route_deviation": bool(self.terminate_on_route_deviation),
                 "route_deviation_terminal_distance_m": float(
                     self.route_deviation_terminal_distance
