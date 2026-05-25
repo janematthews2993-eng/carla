@@ -304,7 +304,6 @@ class Trainer:
             "route_target_index",
             "terminal",
             "policy_action_warmup_fraction",
-            "policy_deterministic_warmup",
             "policy_steer_limit",
             "policy_steer_limited",
             "policy_throttle_limited",
