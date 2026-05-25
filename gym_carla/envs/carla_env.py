@@ -2701,69 +2701,8 @@ class CarlaEnv(gym.Env):
         if self.collection_mode or self.adaptive_control_enabled:
             return target_control, force_drive
 
-        blocked, traffic = self._formal_emergency_obstacle(speed_mps)
-        _, _, route_error_active, route_error_severity = self._formal_route_error_state()
-        steer_limit = max(1e-6, float(self._actor_max_steer()))
-        steer_ratio = abs(float(target_control[2])) / steer_limit
-        throttle_cap = 1.0
-        reasons = []
-        startup_speed = float(speed_mps) <= max(
-            float(self.anti_stall_speed),
-            float(self.stuck_speed_threshold),
-        )
-
-        front_distance = float(self.formal_emergency_front_distance)
-        safety_distance = max(2.5, float(traffic.get("safety_distance", 2.5)))
-        if blocked:
-            target_control[0] = 0.0
-            brake_request = min(self.max_brake, 0.08 + max(0.0, float(speed_mps)) * 0.025)
-            if float(speed_mps) > 0.15:
-                target_control[1] = max(target_control[1], brake_request)
-            self.formal_actor_only_brake_request = float(target_control[1])
-            self.steer_safety_speed_limited = True
-            force_drive = False
-            reasons.append("front_vehicle_blocked")
-        elif math.isfinite(front_distance) and front_distance < safety_distance + 5.0:
-            gap_ratio = max(0.0, (front_distance - safety_distance) / 5.0)
-            throttle_cap = min(throttle_cap, 0.18 + 0.22 * gap_ratio)
-            reasons.append("front_vehicle_near")
-
-        if route_error_active:
-            severity = float(np.clip(route_error_severity, 1.0, 3.0))
-            throttle_cap = min(throttle_cap, max(0.10, 0.32 - 0.07 * (severity - 1.0)))
-            if float(speed_mps) > max(1.0, float(self.target_speed_mps) * 0.35):
-                brake_request = min(self.max_brake, 0.03 + 0.02 * (severity - 1.0))
-                target_control[1] = max(target_control[1], brake_request)
-                self.formal_actor_only_brake_request = float(target_control[1])
-                force_drive = False
-            reasons.append("route_error")
-
-        if steer_ratio >= 0.75:
-            throttle_cap = min(throttle_cap, 0.16)
-            reasons.append("high_steer")
-        elif steer_ratio >= 0.55:
-            throttle_cap = min(throttle_cap, 0.26)
-            reasons.append("turning")
-
-        if (
-            startup_speed
-            and not blocked
-            and float(target_control[0]) > 1e-6
-            and float(target_control[1]) <= 1e-6
-            and throttle_cap < float(self.min_moving_throttle)
-        ):
-            throttle_cap = max(
-                throttle_cap,
-                min(float(target_control[0]), float(self.min_moving_throttle)),
-            )
-
-        if throttle_cap < 1.0:
-            target_control[0] = min(target_control[0], throttle_cap)
-            self.steer_safety_speed_limited = True
-
-        self.formal_actor_only_throttle_cap = float(throttle_cap)
-        self.formal_actor_only_envelope_active = bool(reasons)
-        self.formal_actor_only_envelope_reason = ",".join(reasons)
+        # 正式 RL 的安全由 cost/safety critic 学习；这里仅刷新前车诊断，不接管 actor。
+        self._formal_emergency_obstacle(speed_mps)
         return target_control, force_drive
 
     def _steer_aware_throttle_floor(self, throttle_floor, steer):

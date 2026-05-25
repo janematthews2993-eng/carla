@@ -30,27 +30,29 @@ USER_NUM_STEPS = 300000
 # 正式 RL 禁止先用小 replay 做离线 SAC；该路径会把随机 actor 推向满舵。
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
 
-# 正式 RL 进入 CARLA 前，只用 envmodel/replay_buffer.pt 对 actor 做行为克隆安全启动。
-USER_FORMAL_BC_WARMUP_UPDATES = 5000
+# 正式 RL 先用 envmodel replay 初始化 actor，避免未训练策略输出长期负加速度。
+USER_FORMAL_BC_WARMUP_UPDATES = 1000
 
-# 正式 RL 进入 CARLA 前，只预热 reward critic / safety critic，不更新 actor 或 latent。
-USER_FORMAL_CRITIC_WARMUP_UPDATES = 3000
+# 正式 RL 不做额外 critic 预热，避免偏离正式 RL 流程。
+USER_FORMAL_CRITIC_WARMUP_UPDATES = 0
 
-# 正式 RL 早期动作保护：只约束策略输出，不改变 envmodel 绑定的环境签名。
-USER_FORMAL_ACTION_WARMUP_STEPS = 30000
-USER_FORMAL_INITIAL_STEER_LIMIT = 0.22
+# 正式 RL 不对 actor 动作做额外 warmup/先验限幅；环境只保留契约内硬边界。
+USER_FORMAL_ACTION_WARMUP_STEPS = 0
+USER_FORMAL_INITIAL_STEER_LIMIT = 0.80
 USER_FORMAL_STEER_LIMIT = 0.80
-USER_FORMAL_STEER_THROTTLE_THRESHOLD = 0.22
-USER_FORMAL_STEER_THROTTLE_CAP = 0.28
-USER_FORMAL_MIN_START_ACCEL = 0.30
-USER_FORMAL_MIN_START_ACCEL_STEPS = 15000
-USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.35
+USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.01
+USER_FORMAL_STEER_THROTTLE_CAP = 3.00
+USER_FORMAL_MIN_START_ACCEL = 0.0
+USER_FORMAL_MIN_START_ACCEL_STEPS = 0
+USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.0
 USER_FORMAL_BC_LOSS_WEIGHT = 1.0
 USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = False
 
-# 正式 RL 运行态交通降载：envmodel 契约仍按原始环境校验，校验通过后只影响本次 CARLA 训练生成量。
-USER_FORMAL_RUNTIME_NPC_VEHICLES = 30
-USER_FORMAL_RUNTIME_MINIMUM_SPAWNED_NPC_VEHICLES = 20
+# 正式 RL 运行态交通量必须等于 envmodel 契约。
+USER_FORMAL_RUNTIME_NPC_VEHICLES = envcfg.USER_NPC_VEHICLES
+USER_FORMAL_RUNTIME_MINIMUM_SPAWNED_NPC_VEHICLES = (
+    envcfg.USER_MINIMUM_SPAWNED_NPC_VEHICLES
+)
 USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY = {}
 
 # 正式 RL 是否冻结 latent/envmodel；用户要求不重新训练 envmodel，默认 True。
@@ -395,6 +397,11 @@ def _validate_formal_rl_static_locks():
             errors.append(
                 f"{label}.formal_offline_warmup_updates={formal_warmup_updates}"
             )
+        elif formal_warmup_updates != 0:
+            errors.append(
+                f"{label}.formal_offline_warmup_updates_must_be_0="
+                f"{formal_warmup_updates}"
+            )
         try:
             formal_bc_updates = int(config.get("formal_bc_warmup_updates", 0))
         except (TypeError, ValueError):
@@ -419,6 +426,26 @@ def _validate_formal_rl_static_locks():
             errors.append(
                 f"{label}.formal_critic_warmup_updates={formal_critic_updates}"
             )
+        elif formal_critic_updates != 0:
+            errors.append(
+                f"{label}.formal_critic_warmup_updates_must_be_0="
+                f"{formal_critic_updates}"
+            )
+        try:
+            action_warmup_steps = int(config.get("formal_action_warmup_steps", 0))
+        except (TypeError, ValueError):
+            errors.append(
+                f"{label}.formal_action_warmup_steps="
+                f"{config.get('formal_action_warmup_steps')!r}"
+            )
+            continue
+        if action_warmup_steps < 0:
+            errors.append(f"{label}.formal_action_warmup_steps={action_warmup_steps}")
+        elif action_warmup_steps != 0:
+            errors.append(
+                f"{label}.formal_action_warmup_steps_must_be_0="
+                f"{action_warmup_steps}"
+            )
         try:
             min_start_steps = int(config.get("formal_min_start_accel_steps", 0))
         except (TypeError, ValueError):
@@ -429,6 +456,11 @@ def _validate_formal_rl_static_locks():
             continue
         if min_start_steps < 0:
             errors.append(f"{label}.formal_min_start_accel_steps={min_start_steps}")
+        elif min_start_steps != 0:
+            errors.append(
+                f"{label}.formal_min_start_accel_steps_must_be_0="
+                f"{min_start_steps}"
+            )
         try:
             min_start_accel = float(config.get("formal_min_start_accel", 0.0))
         except (TypeError, ValueError):
@@ -439,14 +471,22 @@ def _validate_formal_rl_static_locks():
             continue
         if not 0.0 <= min_start_accel <= 1.0:
             errors.append(f"{label}.formal_min_start_accel={min_start_accel}")
-        if (
-            bool(envcfg.USER_FORMAL_RL_DISABLE_ANTI_STALL)
-            and not bool(envcfg.USER_ADAPTIVE_CONTROL_ENABLED)
-            and (min_start_steps <= 0 or min_start_accel <= 0.0)
-        ):
+        elif min_start_accel != 0.0:
             errors.append(
-                f"{label}.formal_start_accel_required="
-                f"{min_start_accel}/{min_start_steps}"
+                f"{label}.formal_min_start_accel_must_be_0={min_start_accel}"
+            )
+        try:
+            action_prior_weight = float(config.get("formal_action_prior_weight", 0.0))
+        except (TypeError, ValueError):
+            errors.append(
+                f"{label}.formal_action_prior_weight="
+                f"{config.get('formal_action_prior_weight')!r}"
+            )
+            continue
+        if action_prior_weight != 0.0:
+            errors.append(
+                f"{label}.formal_action_prior_weight_must_be_0="
+                f"{action_prior_weight}"
             )
     if not bool(USER_ALGORITHM_CONFIG.get("freeze_latent_during_formal_rl", False)):
         errors.append("algo.freeze_latent_during_formal_rl=False")
@@ -491,23 +531,13 @@ def _apply_formal_rl_runtime_environment_overrides():
         0,
         int(USER_ENVIRONMENT_PARAMS.get("minimum_spawned_npc_vehicles", 0)),
     )
-    runtime_npc_vehicles = min(
-        contract_npc_vehicles,
-        max(0, int(USER_FORMAL_RUNTIME_NPC_VEHICLES)),
-    )
-    runtime_minimum_spawned = min(
-        runtime_npc_vehicles,
-        max(0, int(USER_FORMAL_RUNTIME_MINIMUM_SPAWNED_NPC_VEHICLES)),
-    )
-    USER_ENVIRONMENT_PARAMS["number_of_vehicles"] = runtime_npc_vehicles
-    USER_ENVIRONMENT_PARAMS["minimum_spawned_npc_vehicles"] = (
-        runtime_minimum_spawned
-    )
+    USER_ENVIRONMENT_PARAMS["number_of_vehicles"] = contract_npc_vehicles
+    USER_ENVIRONMENT_PARAMS["minimum_spawned_npc_vehicles"] = contract_minimum_spawned
     USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY = {
         "contract_number_of_vehicles": contract_npc_vehicles,
         "contract_minimum_spawned_npc_vehicles": contract_minimum_spawned,
-        "runtime_number_of_vehicles": runtime_npc_vehicles,
-        "runtime_minimum_spawned_npc_vehicles": runtime_minimum_spawned,
+        "runtime_number_of_vehicles": contract_npc_vehicles,
+        "runtime_minimum_spawned_npc_vehicles": contract_minimum_spawned,
     }
 
 
@@ -560,7 +590,7 @@ def _print_formal_rl_startup_banner(metadata):
     )
     print(
         "FORMAL_RL_CONTROL="
-        "actor_only_no_pid_no_anti_stall_no_steer_clamp_with_bc_and_critic_warmup"
+        "actor_only_no_pid_no_anti_stall_no_steer_clamp_bc_init_no_action_warmup"
     )
     print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")
     print(f"FORMAL_BC_WARMUP_UPDATES={USER_FORMAL_BC_WARMUP_UPDATES}")
@@ -600,6 +630,7 @@ def _run_formal_rl_preflight(argv=None):
         f"formal_initial_steer_limit={USER_FORMAL_INITIAL_STEER_LIMIT} "
         f"formal_min_start_accel={USER_FORMAL_MIN_START_ACCEL} "
         f"formal_min_start_accel_steps={USER_FORMAL_MIN_START_ACCEL_STEPS} "
+        f"formal_action_prior_weight={USER_FORMAL_ACTION_PRIOR_WEIGHT} "
         "envmodel_contract_npc_vehicles="
         f"{USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY.get('contract_number_of_vehicles')} "
         "runtime_npc_vehicles="

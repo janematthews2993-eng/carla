@@ -357,7 +357,7 @@ def test_formal_negative_accel_coasts_without_collection_brake():
     assert env.anti_stall_active is False
 
 
-def test_formal_actor_only_front_vehicle_forces_brake():
+def test_formal_actor_only_front_vehicle_does_not_override_actor():
     env = _base_control_env(collection_mode=False, speed=2.0)
     env._formal_emergency_obstacle = lambda speed: (
         True,
@@ -366,24 +366,24 @@ def test_formal_actor_only_front_vehicle_forces_brake():
 
     control = env._action_to_control(np.array([3.0, 0.0], dtype=np.float32))
 
-    assert control.throttle == 0.0
-    assert control.brake > 0.0
-    assert env.formal_actor_only_envelope_active is True
-    assert env.formal_actor_only_envelope_reason == "front_vehicle_blocked"
+    assert control.throttle == pytest.approx(1.0)
+    assert control.brake == 0.0
+    assert env.formal_actor_only_envelope_active is False
+    assert env.formal_actor_only_envelope_reason == ""
 
 
-def test_formal_actor_only_high_steer_limits_throttle():
+def test_formal_actor_only_high_steer_does_not_limit_throttle():
     env = _base_control_env(collection_mode=False, speed=1.0)
 
     control = env._action_to_control(np.array([3.0, 0.80], dtype=np.float32))
 
-    assert control.throttle <= 0.16
+    assert control.throttle == pytest.approx(1.0)
     assert control.brake == 0.0
-    assert env.formal_actor_only_envelope_active is True
-    assert env.formal_actor_only_throttle_cap == pytest.approx(0.16)
+    assert env.formal_actor_only_envelope_active is False
+    assert env.formal_actor_only_throttle_cap == pytest.approx(1.0)
 
 
-def test_formal_actor_only_low_speed_route_error_preserves_start_throttle():
+def test_formal_actor_only_route_error_does_not_apply_hard_envelope():
     env = _base_control_env(collection_mode=False, speed=0.05)
     env.min_moving_throttle = 0.30
     env._formal_route_error_state = lambda: (0.0, 0.0, True, 3.0)
@@ -392,9 +392,8 @@ def test_formal_actor_only_low_speed_route_error_preserves_start_throttle():
 
     assert control.throttle == pytest.approx(0.30)
     assert control.brake == 0.0
-    assert env.formal_actor_only_envelope_active is True
-    assert "route_error" in env.formal_actor_only_envelope_reason
-    assert "high_steer" in env.formal_actor_only_envelope_reason
+    assert env.formal_actor_only_envelope_active is False
+    assert env.formal_actor_only_envelope_reason == ""
 
 
 def test_collection_pid_noise_brake_is_capped():

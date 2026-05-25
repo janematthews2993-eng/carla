@@ -59,14 +59,19 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_critic_warmup_updates"]
         == train_ego_rl.USER_FORMAL_CRITIC_WARMUP_UPDATES
     )
-    assert config["formal_critic_warmup_updates"] == 3000
-    assert config["formal_bc_warmup_updates"] == 5000
-    assert config["formal_action_warmup_steps"] == 30000
-    assert config["formal_initial_steer_limit"] == pytest.approx(0.22)
-    assert config["formal_steer_throttle_threshold"] == pytest.approx(0.22)
-    assert config["formal_steer_throttle_cap"] == pytest.approx(0.28)
-    assert config["formal_min_start_accel"] == pytest.approx(0.30)
-    assert config["formal_min_start_accel_steps"] == 15000
+    assert config["formal_critic_warmup_updates"] == 0
+    assert (
+        config["formal_bc_warmup_updates"]
+        == train_ego_rl.USER_FORMAL_BC_WARMUP_UPDATES
+    )
+    assert config["formal_bc_warmup_updates"] == 1000
+    assert config["formal_action_warmup_steps"] == 0
+    assert config["formal_initial_steer_limit"] == pytest.approx(0.80)
+    assert config["formal_steer_throttle_threshold"] == pytest.approx(1.01)
+    assert config["formal_steer_throttle_cap"] == pytest.approx(3.00)
+    assert config["formal_min_start_accel"] == pytest.approx(0.0)
+    assert config["formal_min_start_accel_steps"] == 0
+    assert config["formal_action_prior_weight"] == pytest.approx(0.0)
     assert config["formal_online_replay_action_prior"] is False
     assert config["freeze_latent_during_formal_rl"] is True
     assert args.console_progress_only is False
@@ -75,22 +80,39 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     )
 
 
-def test_formal_rl_static_lock_rejects_zero_start_accel(monkeypatch):
+def test_formal_rl_static_lock_accepts_neutral_actor_controls():
+    train_ego_rl._validate_formal_rl_static_locks()
+
+
+def test_formal_rl_static_lock_rejects_extra_action_warmup(monkeypatch):
     runtime_config = dict(
         train_ego_rl.USER_RUNTIME_CONFIG,
-        formal_min_start_accel=0.0,
-        formal_min_start_accel_steps=0,
+        formal_action_warmup_steps=100,
     )
     algo_config = dict(
         train_ego_rl.USER_ALGORITHM_CONFIG,
-        formal_min_start_accel=0.0,
-        formal_min_start_accel_steps=0,
+        formal_action_warmup_steps=100,
     )
     monkeypatch.setattr(train_ego_rl, "USER_RUNTIME_CONFIG", runtime_config)
     monkeypatch.setattr(train_ego_rl, "USER_ALGORITHM_CONFIG", algo_config)
 
-    with pytest.raises(RuntimeError, match="formal_start_accel_required"):
+    with pytest.raises(RuntimeError, match="formal_action_warmup_steps_must_be_0"):
         train_ego_rl._validate_formal_rl_static_locks()
+
+
+def test_formal_rl_static_lock_allows_envmodel_bc_init(monkeypatch):
+    runtime_config = dict(
+        train_ego_rl.USER_RUNTIME_CONFIG,
+        formal_bc_warmup_updates=128,
+    )
+    algo_config = dict(
+        train_ego_rl.USER_ALGORITHM_CONFIG,
+        formal_bc_warmup_updates=128,
+    )
+    monkeypatch.setattr(train_ego_rl, "USER_RUNTIME_CONFIG", runtime_config)
+    monkeypatch.setattr(train_ego_rl, "USER_ALGORITHM_CONFIG", algo_config)
+
+    train_ego_rl._validate_formal_rl_static_locks()
 
 
 def test_formal_rl_accepts_console_progress_only_cli():
@@ -99,7 +121,7 @@ def test_formal_rl_accepts_console_progress_only_cli():
     assert args.console_progress_only is True
 
 
-def test_formal_rl_allows_replay_warmup_without_collection(monkeypatch):
+def test_formal_rl_rejects_replay_warmup_without_collection(monkeypatch):
     monkeypatch.delenv(train_safe_common.SAFE_E2E_EXPECT_ENTRYPOINT_ENV, raising=False)
     monkeypatch.delenv(train_safe_common.SAFE_E2E_EXPECT_PHASE_ENV, raising=False)
     args = _formal_args()
@@ -113,13 +135,9 @@ def test_formal_rl_allows_replay_warmup_without_collection(monkeypatch):
     train_safe_common._validate_runtime_entrypoint_guard(args)
     train_safe_common._validate_split_training_entrypoint_args(args)
     config = train_safe_common._make_config(args)
-    train_safe_common._validate_split_training_entrypoint_config(args, config)
 
-    assert config["initial_collection_steps"] == 0
-    assert config["initial_learning_steps"] == 0
-    assert config["collect_with_policy"] is False
-    assert config["formal_offline_warmup_updates"] == 123
-    assert config["freeze_latent_during_formal_rl"] is True
+    with pytest.raises(ValueError, match="formal_offline_warmup_updates must be 0"):
+        train_safe_common._validate_split_training_entrypoint_config(args, config)
 
 
 def test_formal_rl_rejects_negative_replay_warmup(monkeypatch):
@@ -192,14 +210,30 @@ def test_formal_rl_trainer_cannot_enter_collection_phase():
         Trainer._run_collection_phase(trainer, 0, 0, 0, 0)
 
 
-def test_formal_rl_trainer_allows_replay_warmup_boundary():
+def test_formal_rl_trainer_rejects_replay_warmup_boundary():
     trainer = object.__new__(Trainer)
     trainer.training_phase = "formal_rl"
     trainer.initial_collection_steps = 0
     trainer.initial_learning_steps = 0
     trainer.collect_with_policy = False
     trainer.formal_offline_warmup_updates = 5000
+    trainer.formal_bc_warmup_updates = 0
     trainer.formal_critic_warmup_updates = 5000
+    trainer.freeze_latent_during_formal_rl = True
+
+    with pytest.raises(RuntimeError, match="offline warmup"):
+        Trainer._validate_training_phase_boundaries(trainer)
+
+
+def test_formal_rl_trainer_allows_envmodel_bc_init_boundary():
+    trainer = object.__new__(Trainer)
+    trainer.training_phase = "formal_rl"
+    trainer.initial_collection_steps = 0
+    trainer.initial_learning_steps = 0
+    trainer.collect_with_policy = False
+    trainer.formal_offline_warmup_updates = 0
+    trainer.formal_bc_warmup_updates = 5000
+    trainer.formal_critic_warmup_updates = 0
     trainer.freeze_latent_during_formal_rl = True
 
     Trainer._validate_training_phase_boundaries(trainer)

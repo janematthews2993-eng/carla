@@ -68,7 +68,7 @@ DEFAULT_ENABLE_DISPLAY = DEFAULT_SHOW_PYGAME_WINDOW
 USER_ENV_MODEL_SHOW_CARLA_UE4_WINDOW = False
 
 # envmodel 采集阶段 pygame 传感器界面显示开关。
-USER_ENV_MODEL_SHOW_PYGAME_WINDOW = True
+USER_ENV_MODEL_SHOW_PYGAME_WINDOW = False
 
 # envmodel 采集阶段 OpenCV 训练图像回放窗口显示开关。
 USER_ENV_MODEL_SHOW_OPENCV_DISPLAY = False
@@ -86,7 +86,7 @@ USER_FORMAL_RL_SHOW_PYGAME_WINDOW = False
 USER_FORMAL_RL_SHOW_OPENCV_DISPLAY = False
 
 # 正式 RL 阶段每回合 reward/cost 实时曲线窗口显示开关。
-USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW = True
+USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW = False
 
 # ------------------------------------------------------------------------------
 # CARLA 服务与同步仿真参数
@@ -200,8 +200,8 @@ USER_DOWNLOAD_NPC_TM_DISTANCE_M = 2.0
 # NPC 目标车辆数：不包含 ego 车，影响环境交通密度。
 USER_NPC_VEHICLES = 55
 
-# NPC 最少成功生成数：目标 50 NPC 时至少生成 10 辆，避免静默采集空交通。
-USER_MINIMUM_SPAWNED_NPC_VEHICLES = min(10, USER_NPC_VEHICLES)
+# NPC 最少成功生成数：目标 50 NPC 时至少生成 30 辆，避免静默采集空交通。
+USER_MINIMUM_SPAWNED_NPC_VEHICLES = min(30, USER_NPC_VEHICLES)
 
 # NPC 生成模式：使用 base1 规则保持与下载目录的随机生成行为一致。
 USER_NPC_SPAWN_MODE = "base1"

@@ -821,23 +821,41 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_offline_warmup_updates must be >= 0."
             )
+        if int(config.get("formal_offline_warmup_updates", 0)) != 0:
+            raise ValueError(
+                "train_ego_rl.py formal_offline_warmup_updates must be 0."
+            )
         if int(config.get("formal_bc_warmup_updates", 0)) < 0:
             raise ValueError("train_ego_rl.py formal_bc_warmup_updates must be >= 0.")
         if int(config.get("formal_critic_warmup_updates", 0)) < 0:
             raise ValueError(
                 "train_ego_rl.py formal_critic_warmup_updates must be >= 0."
             )
+        if int(config.get("formal_critic_warmup_updates", 0)) != 0:
+            raise ValueError(
+                "train_ego_rl.py formal_critic_warmup_updates must be 0."
+            )
         if int(config.get("formal_action_warmup_steps", 0)) < 0:
             raise ValueError("train_ego_rl.py formal_action_warmup_steps must be >= 0.")
+        if int(config.get("formal_action_warmup_steps", 0)) != 0:
+            raise ValueError("train_ego_rl.py formal_action_warmup_steps must be 0.")
         if int(config.get("formal_min_start_accel_steps", 0)) < 0:
             raise ValueError(
                 "train_ego_rl.py formal_min_start_accel_steps must be >= 0."
+            )
+        if int(config.get("formal_min_start_accel_steps", 0)) != 0:
+            raise ValueError(
+                "train_ego_rl.py formal_min_start_accel_steps must be 0."
             )
         formal_min_start_accel = float(config.get("formal_min_start_accel", 0.0))
         if formal_min_start_accel < 0.0 or formal_min_start_accel > 1.0:
             raise ValueError(
                 "train_ego_rl.py formal_min_start_accel must be in [0, 1]."
             )
+        if formal_min_start_accel != 0.0:
+            raise ValueError("train_ego_rl.py formal_min_start_accel must be 0.")
+        if float(config.get("formal_action_prior_weight", 0.0)) != 0.0:
+            raise ValueError("train_ego_rl.py formal_action_prior_weight must be 0.")
         if not bool(config.get("freeze_latent_during_formal_rl", False)):
             raise ValueError("train_ego_rl.py must freeze latent/envmodel parameters.")
 
