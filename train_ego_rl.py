@@ -49,6 +49,8 @@ USER_FORMAL_BC_LOSS_WEIGHT = 1.0
 USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = True
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN = 0.40
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX = 0.50
+USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN = 0.35
+USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.50
 USER_FORMAL_REPLAY_ACCEL_STATS = {}
 
 # 正式 RL 运行态交通量必须等于 envmodel 契约。
@@ -510,7 +512,7 @@ def _fixed_envmodel_replay_buffer_path():
     return os.path.join(USER_ENV_MODEL_DIR, "replay_buffer.pt")
 
 
-def _load_envmodel_replay_accel_stats(metadata):
+def _load_envmodel_replay_action_stats(metadata):
     replay_path = _fixed_envmodel_replay_buffer_path()
     if not os.path.exists(replay_path):
         raise RuntimeError(f"FORMAL_RL_ENVMODEL=FAIL replay_buffer 缺失：{replay_path}")
@@ -533,7 +535,7 @@ def _load_envmodel_replay_accel_stats(metadata):
     if actions is None:
         raise RuntimeError("FORMAL_RL_ENVMODEL=FAIL replay_buffer 缺少 action_。")
     action_tensor = torch.as_tensor(actions)
-    if action_tensor.ndim < 2 or int(action_tensor.shape[-1]) < 1:
+    if action_tensor.ndim < 2 or int(action_tensor.shape[-1]) < 2:
         raise RuntimeError(
             "FORMAL_RL_ENVMODEL=FAIL replay_buffer action_ 形状异常："
             f"{tuple(action_tensor.shape)}"
@@ -547,35 +549,56 @@ def _load_envmodel_replay_accel_stats(metadata):
     accel = accel[torch.isfinite(accel)]
     if int(accel.numel()) <= 0:
         raise RuntimeError("FORMAL_RL_ENVMODEL=FAIL replay_buffer 加速度全为非有限值。")
+    steer = action_tensor[:valid_rows, ..., 1].to(dtype=torch.float32).reshape(-1)
+    steer = steer[torch.isfinite(steer)]
+    if int(steer.numel()) <= 0:
+        raise RuntimeError("FORMAL_RL_ENVMODEL=FAIL replay_buffer 转向全为非有限值。")
+    abs_steer = steer.abs()
     mean_accel = float(accel.mean().item())
     floor = max(
         USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN,
         min(USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX, mean_accel),
     )
+    q95_abs_steer = float(torch.quantile(abs_steer, 0.95).item())
+    steer_limit = max(
+        USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN,
+        min(USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX, q95_abs_steer),
+    )
     return {
         "path": replay_path,
         "valid_rows": valid_rows,
         "sampled_accel_values": int(accel.numel()),
+        "sampled_steer_values": int(steer.numel()),
         "mean_accel": mean_accel,
         "min_accel": float(accel.min().item()),
         "max_accel": float(accel.max().item()),
+        "mean_abs_steer": float(abs_steer.mean().item()),
+        "q95_abs_steer": q95_abs_steer,
+        "min_steer": float(steer.min().item()),
+        "max_steer": float(steer.max().item()),
         "bound_min_start_accel": float(floor),
+        "bound_initial_steer_limit": float(steer_limit),
     }
 
 
-def _bind_formal_start_accel_to_envmodel(metadata):
+def _bind_formal_start_action_warmup_to_envmodel(metadata):
+    global USER_FORMAL_INITIAL_STEER_LIMIT
     global USER_FORMAL_MIN_START_ACCEL
     global USER_FORMAL_REPLAY_ACCEL_STATS
 
-    stats = _load_envmodel_replay_accel_stats(metadata)
+    stats = _load_envmodel_replay_action_stats(metadata)
+    bound_steer_limit = float(stats["bound_initial_steer_limit"])
     bound_floor = float(stats["bound_min_start_accel"])
     USER_FORMAL_REPLAY_ACCEL_STATS = dict(stats)
+    USER_FORMAL_INITIAL_STEER_LIMIT = bound_steer_limit
     USER_FORMAL_MIN_START_ACCEL = bound_floor
+    USER_RUNTIME_CONFIG["formal_initial_steer_limit"] = bound_steer_limit
     USER_RUNTIME_CONFIG["formal_min_start_accel"] = bound_floor
+    USER_ALGORITHM_CONFIG["formal_initial_steer_limit"] = bound_steer_limit
     USER_ALGORITHM_CONFIG["formal_min_start_accel"] = bound_floor
     logger = current_run_logger()
     if logger is not None:
-        logger.write_event("formal_envmodel_replay_accel_bound", stats)
+        logger.write_event("formal_envmodel_replay_action_bound", stats)
 
 
 def _apply_formal_rl_runtime_environment_overrides():
@@ -663,6 +686,15 @@ def _validate_formal_runtime_envmodel_binding():
         <= USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX
     ):
         errors.append(f"formal_min_start_accel={min_start_accel}")
+    initial_steer_limit = float(
+        USER_ALGORITHM_CONFIG.get("formal_initial_steer_limit", 0.0)
+    )
+    if not (
+        USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN
+        <= initial_steer_limit
+        <= USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX
+    ):
+        errors.append(f"formal_initial_steer_limit={initial_steer_limit}")
     if errors:
         raise RuntimeError("FORMAL_RL_RUNTIME_BINDING=FAIL " + "; ".join(errors))
 
@@ -670,7 +702,7 @@ def _validate_formal_runtime_envmodel_binding():
 def _prepare_locked_environment_model():
     metadata = envcfg.load_environment_model_metadata()
     _validate_formal_rl_envmodel_metadata(metadata)
-    _bind_formal_start_accel_to_envmodel(metadata)
+    _bind_formal_start_action_warmup_to_envmodel(metadata)
     contract = envcfg.load_environment_model_contract(metadata)
     context = envcfg.load_environment_model_context(metadata)
     envcfg.apply_environment_model_contract(USER_ENVIRONMENT_PARAMS, contract)
@@ -735,10 +767,11 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"FORMAL_MIN_START_ACCEL_STEPS={USER_FORMAL_MIN_START_ACCEL_STEPS}")
     replay_stats = USER_FORMAL_REPLAY_ACCEL_STATS
     print(
-        "FORMAL_REPLAY_ACCEL="
+        "FORMAL_REPLAY_ACTION="
         f"mean={replay_stats.get('mean_accel')} "
         f"min={replay_stats.get('min_accel')} "
-        f"max={replay_stats.get('max_accel')}"
+        f"max={replay_stats.get('max_accel')} "
+        f"abs_steer_q95={replay_stats.get('q95_abs_steer')}"
     )
     print(f"FORMAL_ACTION_PRIOR_WEIGHT={USER_FORMAL_ACTION_PRIOR_WEIGHT}")
     print(
