@@ -724,6 +724,7 @@ class SafetyCriticSlacAlgorithm:
         self.last_raw_policy_action = None
         self.last_unshaped_policy_action = None
         self.last_scaled_policy_action = None
+        self.last_policy_deterministic_warmup = False
         self.formal_env_step = 0
         self.formal_action_warmup_steps = max(0, int(formal_action_warmup_steps))
         self.formal_initial_steer_limit = float(
@@ -926,6 +927,9 @@ class SafetyCriticSlacAlgorithm:
             info["policy_unshaped_action_accel"] = float(raw[0])
             info["policy_unshaped_action_steer"] = float(raw[1])
         info["policy_action_warmup_fraction"] = self._formal_warmup_fraction()
+        info["policy_deterministic_warmup"] = bool(
+            getattr(self, "last_policy_deterministic_warmup", False)
+        )
         info["policy_steer_limit"] = self._current_formal_steer_limit()
         info["policy_steer_limited"] = bool(
             getattr(self, "last_policy_steer_limited", False)
@@ -1027,8 +1031,17 @@ class SafetyCriticSlacAlgorithm:
         if is_random:
             action = np.tanh(self.rng.normal(loc=0, scale=2, size=env.action_space.shape)) * env.action_space.high
             self.last_raw_policy_action = None
+            self.last_policy_deterministic_warmup = False
         else:
-            action = self.explore(ob)
+            self.last_policy_deterministic_warmup = (
+                self.formal_action_warmup_steps > 0
+                and self._formal_warmup_fraction() < 1.0
+            )
+            action = (
+                self.exploit(ob)
+                if self.last_policy_deterministic_warmup
+                else self.explore(ob)
+            )
        
         state, reward, done, _, info = env.step(action)
         replay_action = self._executed_action_from_info(info, action)
@@ -1386,6 +1399,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_raw_policy_action = None
         self.last_unshaped_policy_action = None
         self.last_scaled_policy_action = None
+        self.last_policy_deterministic_warmup = False
         self.formal_env_step = 0
         self.formal_action_warmup_steps = max(0, int(formal_action_warmup_steps))
         self.formal_initial_steer_limit = float(
@@ -1460,6 +1474,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             info["policy_unshaped_action_accel"] = float(raw[0])
             info["policy_unshaped_action_steer"] = float(raw[1])
         info["policy_action_warmup_fraction"] = self._formal_warmup_fraction()
+        info["policy_deterministic_warmup"] = bool(
+            getattr(self, "last_policy_deterministic_warmup", False)
+        )
         info["policy_steer_limit"] = self._current_formal_steer_limit()
         info["policy_steer_limited"] = bool(
             getattr(self, "last_policy_steer_limited", False)
@@ -1937,10 +1954,19 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         if is_random:
             action = self._sample_collection_action(env)
             self.last_raw_policy_action = None
+            self.last_policy_deterministic_warmup = False
         else:
             if hasattr(env, "set_collection_mode"):
                 env.set_collection_mode(False)
-            action = self.explore(ob)
+            self.last_policy_deterministic_warmup = (
+                self.formal_action_warmup_steps > 0
+                and self._formal_warmup_fraction() < 1.0
+            )
+            action = (
+                self.exploit(ob)
+                if self.last_policy_deterministic_warmup
+                else self.explore(ob)
+            )
 
         state, reward, done, _, info = env.step(action)
         if is_random and self.last_collection_curriculum_info:
