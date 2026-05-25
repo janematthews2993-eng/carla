@@ -142,6 +142,9 @@ class CarlaEnv(gym.Env):
         self.enable_display = params['enable_display']
         self.start = params['start']
         self.destination = params['destination']
+        self.formal_align_start_yaw_to_road = bool(
+            params.get('formal_align_start_yaw_to_road', False)
+        )
         self.enable_spectator = bool(params['spectator'])
         self.tm_distance = params['tm_distance']
         self.tm_respawn_dormant_vehicles = bool(params['tm_respawn_dormant_vehicles'])
@@ -500,6 +503,14 @@ class CarlaEnv(gym.Env):
         self.terminal_reason = ""
         self._motion_counters_refreshed_step = -1
         self._last_collection_curriculum_diagnostics = {}
+        self._last_start_yaw_alignment = {
+            "enabled": bool(self.formal_align_start_yaw_to_road),
+            "applied": False,
+            "source": "",
+            "contract_yaw_deg": 0.0,
+            "runtime_yaw_deg": 0.0,
+            "yaw_delta_deg": 0.0,
+        }
 
         # action and observation space
         self.action_space = spaces.Box(
@@ -1136,7 +1147,7 @@ class CarlaEnv(gym.Env):
                 ego_spawned = False
                 reset_stage("ego_spawn_start", reset_attempt)
                 while ego_spawn_times < self.max_ego_spawn_times:
-                    self.start_transform = vec2carla_transform(self.start)
+                    self.start_transform = self._start_transform_for_reset()
                     if self._try_spawn_ego_vehicle_at(self.start_transform):
                         ego_spawned = True
                         break
@@ -1735,6 +1746,53 @@ class CarlaEnv(gym.Env):
         if waypoint is None:
             return location
         return waypoint.transform.location
+
+    @staticmethod
+    def _normalize_degrees(value):
+        return ((float(value) + 180.0) % 360.0) - 180.0
+
+    def _start_transform_for_reset(self):
+        transform = vec2carla_transform(self.start)
+        contract_yaw = float(transform.rotation.yaw)
+        self._last_start_yaw_alignment = {
+            "enabled": bool(self.formal_align_start_yaw_to_road),
+            "applied": False,
+            "source": "",
+            "contract_yaw_deg": contract_yaw,
+            "runtime_yaw_deg": contract_yaw,
+            "yaw_delta_deg": 0.0,
+        }
+        if (
+            not self.formal_align_start_yaw_to_road
+            or bool(getattr(self, "collection_mode", False))
+            or self.map is None
+        ):
+            return transform
+        try:
+            waypoint = self.map.get_waypoint(
+                transform.location,
+                project_to_road=True,
+                lane_type=carla.LaneType.Driving,
+            )
+        except TypeError:
+            waypoint = self.map.get_waypoint(
+                transform.location,
+                True,
+                carla.LaneType.Driving,
+            )
+        if waypoint is None:
+            return transform
+        runtime_yaw = float(waypoint.transform.rotation.yaw)
+        transform.rotation.yaw = runtime_yaw
+        self._last_start_yaw_alignment = {
+            "enabled": True,
+            "applied": True,
+            "source": "nearest_driving_waypoint",
+            "contract_yaw_deg": contract_yaw,
+            "runtime_yaw_deg": runtime_yaw,
+            "yaw_delta_deg": self._normalize_degrees(runtime_yaw - contract_yaw),
+        }
+        return transform
 
     def _trace_route(self, start_location, dest_location):
         key = (
@@ -2433,7 +2491,7 @@ class CarlaEnv(gym.Env):
                 return physics_locations[:4]
             physics_score = self._wheel_locations_driving_score(physics_locations)
             bbox_score = self._wheel_locations_driving_score(bbox_locations)
-            if physics_score + 1 >= bbox_score:
+            if physics_score >= bbox_score:
                 return physics_locations[:4]
         return bbox_locations[:4]
 
@@ -2494,11 +2552,26 @@ class CarlaEnv(gym.Env):
             project_to_road=True)
         wheel_offroad_active = False
         solid_boundary_active = False
+        wheel_offroad_projection_tolerance_m = 0.35
         for wheel_index, wheel_location in enumerate(self._ego_wheel_locations()):
             wheel_waypoint = self._get_driving_waypoint(
                 wheel_location,
                 project_to_road=False)
             if wheel_waypoint is None:
+                projected_waypoint = self._get_driving_waypoint(
+                    wheel_location,
+                    project_to_road=True)
+                if projected_waypoint is not None:
+                    lateral_offset = abs(
+                        self._lateral_offset_from_waypoint(
+                            wheel_location,
+                            projected_waypoint))
+                    half_width = max(
+                        0.0,
+                        float(getattr(projected_waypoint, "lane_width", 3.5)) * 0.5)
+                    over_lane = max(0.0, lateral_offset - half_width)
+                    if over_lane <= wheel_offroad_projection_tolerance_m:
+                        continue
                 wheel_offroad_active = True
                 self._last_boundary_violation = {
                     "source": "wheel_offroad",
@@ -2507,6 +2580,14 @@ class CarlaEnv(gym.Env):
                     "y": float(wheel_location.y),
                     "marking": "",
                 }
+                if projected_waypoint is not None:
+                    self._last_boundary_violation.update(
+                        {
+                            "projected_lateral_offset": float(lateral_offset),
+                            "projected_lane_half_width": float(half_width),
+                            "projected_over_lane": float(over_lane),
+                        }
+                    )
                 break
             marking, side, lateral_offset = self._solid_boundary_marking_for_wheel(
                 wheel_location,
@@ -4713,6 +4794,26 @@ class CarlaEnv(gym.Env):
             if max_speed_limit_active
             else 0.0
         )
+        requested_action_accel = float(self.requested_action[0])
+        requested_action_steer = float(self.requested_action[1])
+        smoothed_action_accel = float(self.current_action[0])
+        smoothed_action_steer = float(self.current_action[1])
+        control_throttle = float(self.applied_control[0])
+        control_brake = float(self.applied_control[1])
+        control_steer = float(self.applied_control[2])
+        formal_static_control_reason = ""
+        formal_mode = not bool(getattr(self, "collection_mode", False))
+        start_yaw_alignment = dict(getattr(self, "_last_start_yaw_alignment", {}) or {})
+        if (
+            formal_mode
+            and control_throttle <= 1e-5
+            and control_brake <= 1e-5
+            and int(getattr(self, "progress_stall_consecutive_steps", 0)) > 0
+        ):
+            if requested_action_accel <= 0.0:
+                formal_static_control_reason = "actor_negative_accel_empty_control"
+            else:
+                formal_static_control_reason = "zero_throttle_empty_control"
         info = {
             "is_success": bool(self.isSuccess),
             "is_collision": bool(self.isCollided),
@@ -4733,16 +4834,16 @@ class CarlaEnv(gym.Env):
             "actor_used": not route_guided_used,
             "episode_index": int(self.reset_step),
             "episode_step": int(self.time_step),
-            "requested_action_accel": float(self.requested_action[0]),
-            "requested_action_steer": float(self.requested_action[1]),
-            "smoothed_action_accel": float(self.current_action[0]),
-            "smoothed_action_steer": float(self.current_action[1]),
+            "requested_action_accel": requested_action_accel,
+            "requested_action_steer": requested_action_steer,
+            "smoothed_action_accel": smoothed_action_accel,
+            "smoothed_action_steer": smoothed_action_steer,
             "executed_action": self.executed_action.astype(np.float32, copy=True),
             "executed_action_accel": float(self.executed_action[0]),
             "executed_action_steer": float(self.executed_action[1]),
-            "control_throttle": float(self.applied_control[0]),
-            "control_brake": float(self.applied_control[1]),
-            "control_steer": float(self.applied_control[2]),
+            "control_throttle": control_throttle,
+            "control_brake": control_brake,
+            "control_steer": control_steer,
             "actor_raw_action": self.requested_action.astype(np.float32, copy=True),
             "final_control_action": self.applied_control.astype(np.float32, copy=True),
             "anti_stall_forced": bool(self.anti_stall_forced),
@@ -4762,6 +4863,25 @@ class CarlaEnv(gym.Env):
             ),
             "formal_actor_only_envelope_reason": str(
                 self.formal_actor_only_envelope_reason
+            ),
+            "formal_static_control_reason": formal_static_control_reason,
+            "formal_start_yaw_alignment_enabled": bool(
+                start_yaw_alignment.get("enabled", False)
+            ),
+            "formal_start_yaw_alignment_applied": bool(
+                start_yaw_alignment.get("applied", False)
+            ),
+            "formal_start_yaw_alignment_source": str(
+                start_yaw_alignment.get("source", "")
+            ),
+            "formal_start_contract_yaw_deg": float(
+                start_yaw_alignment.get("contract_yaw_deg", 0.0)
+            ),
+            "formal_start_runtime_yaw_deg": float(
+                start_yaw_alignment.get("runtime_yaw_deg", 0.0)
+            ),
+            "formal_start_yaw_delta_deg": float(
+                start_yaw_alignment.get("yaw_delta_deg", 0.0)
             ),
             "emergency_blocked_consecutive_steps": int(
                 self.emergency_blocked_consecutive_steps

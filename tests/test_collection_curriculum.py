@@ -144,16 +144,16 @@ def test_collection_environment_config_lives_in_envparameter():
     )
     assert envcfg.USER_COLLECTION_ROUTE_COVERAGE_MIN_EXTRA_STEPS == 0
     assert envcfg.USER_COLLECTION_PURE_RANDOM_FRACTION == pytest.approx(0.15)
-    assert envcfg.USER_COLLECTION_ROUTE_MIX_START == pytest.approx(0.00)
-    assert envcfg.USER_COLLECTION_ACTION_NOISE_START == pytest.approx(0.34)
+    assert envcfg.USER_COLLECTION_ROUTE_MIX_START == pytest.approx(0.70)
+    assert envcfg.USER_COLLECTION_ACTION_NOISE_START == pytest.approx(0.18)
     assert envcfg.USER_COLLECTION_ACTION_NOISE_END == pytest.approx(0.03)
-    assert envcfg.USER_COLLECTION_RANDOM_BURST_PROB_START == pytest.approx(0.12)
+    assert envcfg.USER_COLLECTION_RANDOM_BURST_PROB_START == pytest.approx(0.03)
     assert envcfg.USER_COLLECTION_SAFE_RANDOM_DEVIATION_M == pytest.approx(2.00)
     assert envcfg.USER_COLLECTION_SAFE_RANDOM_YAW_RAD == pytest.approx(0.75)
     assert envcfg.USER_COLLECTION_SAFE_RANDOM_MIN_SPEED_MPS == pytest.approx(1.00)
-    assert envcfg.USER_COLLECTION_SAFE_RANDOM_STEER_LIMIT == pytest.approx(0.85)
-    assert envcfg.USER_COLLECTION_SAFE_ACTION_NOISE_START == pytest.approx(0.38)
-    assert envcfg.USER_COLLECTION_SAFE_RANDOM_BURST_PROB_START == pytest.approx(0.16)
+    assert envcfg.USER_COLLECTION_SAFE_RANDOM_STEER_LIMIT == pytest.approx(0.45)
+    assert envcfg.USER_COLLECTION_SAFE_ACTION_NOISE_START == pytest.approx(0.18)
+    assert envcfg.USER_COLLECTION_SAFE_RANDOM_BURST_PROB_START == pytest.approx(0.03)
     assert envcfg.USER_COLLECTION_ACCEL_NOISE_UNIFORM == pytest.approx(0.16)
     assert envcfg.USER_COLLECTION_STEER_NOISE_UNIFORM == pytest.approx(0.12)
     assert envcfg.USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M == pytest.approx(2.20)
@@ -166,7 +166,7 @@ def test_collection_environment_config_lives_in_envparameter():
     assert envcfg.USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW == pytest.approx(0.58)
     assert envcfg.USER_COLLECTION_MIN_NORMALIZED_ACCEL == pytest.approx(0.16)
     assert envcfg.USER_COLLECTION_LOW_SPEED_MIN_NORMALIZED_ACCEL == pytest.approx(0.25)
-    assert envcfg.USER_COLLECTION_RANDOM_STEER_LIMIT == pytest.approx(0.65)
+    assert envcfg.USER_COLLECTION_RANDOM_STEER_LIMIT == pytest.approx(0.35)
     assert envcfg.USER_COLLECTION_ACTION_BRAKE_CAP == pytest.approx(0.03)
     assert envcfg.USER_COLLECTION_PID_NOISE_BRAKE_CAP == pytest.approx(0.03)
     assert envcfg.USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS == 0
@@ -230,17 +230,31 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
         0.00
     )
     assert params["collection_route_coverage_min_extra_steps"] == 0
-    assert params["collection_route_mix_start"] == pytest.approx(0.00)
+    assert params["collection_route_mix_start"] == pytest.approx(
+        envcfg.USER_COLLECTION_ROUTE_MIX_START
+    )
     assert params["collection_pure_random_fraction"] == pytest.approx(0.15)
-    assert params["collection_action_noise_start"] == pytest.approx(0.34)
-    assert params["collection_action_noise_end"] == pytest.approx(0.03)
-    assert params["collection_random_burst_prob_start"] == pytest.approx(0.12)
+    assert params["collection_action_noise_start"] == pytest.approx(
+        envcfg.USER_COLLECTION_ACTION_NOISE_START
+    )
+    assert params["collection_action_noise_end"] == pytest.approx(
+        envcfg.USER_COLLECTION_ACTION_NOISE_END
+    )
+    assert params["collection_random_burst_prob_start"] == pytest.approx(
+        envcfg.USER_COLLECTION_RANDOM_BURST_PROB_START
+    )
     assert params["collection_safe_random_deviation_m"] == pytest.approx(2.00)
     assert params["collection_safe_random_yaw_rad"] == pytest.approx(0.75)
     assert params["collection_safe_random_min_speed_mps"] == pytest.approx(1.00)
-    assert params["collection_safe_random_steer_limit"] == pytest.approx(0.85)
-    assert params["collection_safe_action_noise_start"] == pytest.approx(0.38)
-    assert params["collection_safe_random_burst_prob_start"] == pytest.approx(0.16)
+    assert params["collection_safe_random_steer_limit"] == pytest.approx(
+        envcfg.USER_COLLECTION_SAFE_RANDOM_STEER_LIMIT
+    )
+    assert params["collection_safe_action_noise_start"] == pytest.approx(
+        envcfg.USER_COLLECTION_SAFE_ACTION_NOISE_START
+    )
+    assert params["collection_safe_random_burst_prob_start"] == pytest.approx(
+        envcfg.USER_COLLECTION_SAFE_RANDOM_BURST_PROB_START
+    )
     assert params["collection_accel_noise_uniform"] == pytest.approx(0.16)
     assert params["collection_steer_noise_uniform"] == pytest.approx(0.12)
     assert params["collection_recovery_route_deviation_m"] == pytest.approx(2.20)
@@ -254,7 +268,9 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     assert params["collection_min_throttle_when_slow"] == pytest.approx(0.58)
     assert params["collection_min_normalized_accel"] == pytest.approx(0.16)
     assert params["collection_low_speed_min_normalized_accel"] == pytest.approx(0.25)
-    assert params["collection_random_steer_limit"] == pytest.approx(0.65)
+    assert params["collection_random_steer_limit"] == pytest.approx(
+        envcfg.USER_COLLECTION_RANDOM_STEER_LIMIT
+    )
     assert params["collection_action_brake_cap"] == pytest.approx(0.03)
     assert params["collection_pid_noise_brake_cap"] == pytest.approx(0.03)
     assert params["solid_or_offroad_terminal_grace_steps"] == 0
@@ -350,12 +366,12 @@ def test_envmodel_and_formal_rl_share_carla_signature_and_download_speed():
     )
 
 
-def test_environment_model_contract_helpers_do_not_override_current_params():
-    params = {
-        "target_speed_mps": 20.0 / 3.6,
-        "cost_desired_speed_mps": 21.0 / 3.6,
-    }
-    snapshot = dict(params)
+def test_environment_model_context_binds_formal_params_to_envmodel_signature():
+    import train_env_model
+
+    params = envcfg.clone_config_value(train_env_model.USER_ENVIRONMENT_PARAMS)
+    expected_signature = envcfg.carla_environment_signature(params)
+    params["number_of_vehicles"] = 99
 
     envcfg.apply_environment_model_contract(
         params,
@@ -363,10 +379,10 @@ def test_environment_model_contract_helpers_do_not_override_current_params():
     )
     envcfg.apply_environment_model_training_context(
         params,
-        {"external_training_conditions": {"target_speed_mps": 99.0}},
+        {"carla_environment_signature": expected_signature},
     )
 
-    assert params == snapshot
+    assert envcfg.carla_environment_signature(params) == expected_signature
 
 
 def test_collection_curriculum_weights_grow_and_actions_stay_bounded():

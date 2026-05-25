@@ -97,7 +97,7 @@ USER_ENV_MODEL_SHOW_FORMAL_REWARD_WINDOW = False
 USER_FORMAL_RL_SHOW_CARLA_UE4_WINDOW = False
 
 # 正式 RL 阶段 pygame 传感器界面显示开关。
-USER_FORMAL_RL_SHOW_PYGAME_WINDOW = True
+USER_FORMAL_RL_SHOW_PYGAME_WINDOW = False
 
 # 正式 RL 阶段 OpenCV 训练图像回放窗口显示开关。
 USER_FORMAL_RL_SHOW_OPENCV_DISPLAY = False
@@ -215,7 +215,7 @@ USER_DOWNLOAD_NPC_TM_DISTANCE_M = 2.0
 # ------------------------------------------------------------------------------
 # 交通流参数：按下载目录基线对齐。
 # NPC 目标车辆数：不包含 ego 车，影响环境交通密度。
-USER_NPC_VEHICLES = 55
+USER_NPC_VEHICLES = 25
 
 # NPC 最少成功生成数：目标 50 NPC 时至少生成 30 辆，避免静默采集空交通。
 USER_MINIMUM_SPAWNED_NPC_VEHICLES = min(30, USER_NPC_VEHICLES)
@@ -574,7 +574,7 @@ USER_COLLECTION_MIXED_FRACTION = 0.3
 USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.4
 
 # 采集纯随机起步比例：前 15% 不混入全局路线 PID，除非触发恢复或 strict。
-USER_COLLECTION_PURE_RANDOM_FRACTION = 0.00
+USER_COLLECTION_PURE_RANDOM_FRACTION = 0.15
 
 # 采集动作噪声：前期大探索，后期收敛到小扰动。
 USER_COLLECTION_ACTION_NOISE_START = 0.18
@@ -1945,8 +1945,14 @@ def apply_environment_model_contract(env_params, contract):
 
 
 def apply_environment_model_training_context(env_params, context):
-    """正式 RL 只校验 envmodel 上下文，不从上下文静默覆盖当前环境参数。"""
-    return None
+    """正式 RL 用 envmodel 的 CARLA 签名作为唯一环境契约源。"""
+    expected_signature = context.get("carla_environment_signature")
+    if not isinstance(expected_signature, dict) or not expected_signature:
+        raise RuntimeError(
+            "环境模型训练上下文缺少 carla_environment_signature，禁止进入正式 RL。"
+        )
+    for key, value in expected_signature.items():
+        env_params[key] = clone_config_value(value)
 
 
 def _same_value(left, right):

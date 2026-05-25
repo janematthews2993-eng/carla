@@ -367,9 +367,58 @@ def _make_training_contract(env, env_params, config, scenario):
     return _with_contract_hash(contract)
 
 
+def _formal_env_model_snapshot(args):
+    if getattr(args, "training_phase", "full") != "formal_rl":
+        return None
+    model_dir = os.path.realpath(
+        os.path.abspath(
+            os.path.expanduser(
+                getattr(args, "env_model_source_dir", None)
+                or getattr(args, "env_model_dir", DEFAULT_ENV_MODEL_DIR)
+            )
+        )
+    )
+    metadata_path = os.path.join(model_dir, "metadata.json")
+    if not os.path.exists(metadata_path):
+        raise RuntimeError(f"正式 RL envmodel metadata 不存在：{metadata_path}")
+    with open(metadata_path, encoding="utf-8") as f:
+        metadata = json.load(f)
+
+    def _path_from_metadata(key, fallback):
+        value = metadata.get(key) or fallback
+        return os.path.realpath(os.path.abspath(os.path.expanduser(str(value))))
+
+    source_log_dir = metadata.get("source_log_dir")
+    if source_log_dir:
+        source_log_dir = os.path.realpath(
+            os.path.abspath(os.path.expanduser(str(source_log_dir)))
+        )
+    snapshot = {
+        "model_dir": model_dir,
+        "metadata_path": metadata_path,
+        "model_path": _path_from_metadata(
+            "model_path",
+            os.path.join(model_dir, "latent.pth"),
+        ),
+        "replay_buffer_path": _path_from_metadata(
+            "replay_buffer_path",
+            os.path.join(model_dir, "replay_buffer.pt"),
+        ),
+        "source_log_dir": source_log_dir,
+        "phase": str(metadata.get("phase", "")),
+        "training_contract_hash": metadata.get("training_contract_hash"),
+        "carla_environment_signature_sha256": metadata.get(
+            "carla_environment_signature_sha256"
+        ),
+        "collection_step": int(metadata.get("collection_step", 0)),
+        "latent_pretrain_step": int(metadata.get("latent_pretrain_step", 0)),
+        "replay_samples": int(metadata.get("replay_samples", 0)),
+    }
+    return _json_ready(snapshot)
+
+
 def _make_training_context(args, env_params, config, scenario, log_dir, resume_training):
-    return _json_ready(
-        {
+    context = {
             "schema_version": 1,
             "scenario": scenario,
             "log_dir": log_dir,
@@ -740,7 +789,10 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 ),
             },
         }
-    )
+    formal_snapshot = _formal_env_model_snapshot(args)
+    if formal_snapshot is not None:
+        context["formal_env_model"] = formal_snapshot
+    return _json_ready(context)
 
 
 def _apply_training_start_mode(args):
@@ -837,25 +889,22 @@ def _validate_split_training_entrypoint_config(args, config):
             )
         if int(config.get("formal_action_warmup_steps", 0)) < 0:
             raise ValueError("train_ego_rl.py formal_action_warmup_steps must be >= 0.")
-        if int(config.get("formal_action_warmup_steps", 0)) != 0:
-            raise ValueError("train_ego_rl.py formal_action_warmup_steps must be 0.")
         if int(config.get("formal_min_start_accel_steps", 0)) < 0:
             raise ValueError(
                 "train_ego_rl.py formal_min_start_accel_steps must be >= 0."
-            )
-        if int(config.get("formal_min_start_accel_steps", 0)) != 0:
-            raise ValueError(
-                "train_ego_rl.py formal_min_start_accel_steps must be 0."
             )
         formal_min_start_accel = float(config.get("formal_min_start_accel", 0.0))
         if formal_min_start_accel < 0.0 or formal_min_start_accel > 1.0:
             raise ValueError(
                 "train_ego_rl.py formal_min_start_accel must be in [0, 1]."
             )
-        if formal_min_start_accel != 0.0:
-            raise ValueError("train_ego_rl.py formal_min_start_accel must be 0.")
-        if float(config.get("formal_action_prior_weight", 0.0)) != 0.0:
-            raise ValueError("train_ego_rl.py formal_action_prior_weight must be 0.")
+        formal_action_prior_weight = float(
+            config.get("formal_action_prior_weight", 0.0)
+        )
+        if formal_action_prior_weight < 0.0 or formal_action_prior_weight > 1.0:
+            raise ValueError(
+                "train_ego_rl.py formal_action_prior_weight must be in [0, 1]."
+            )
         if not bool(config.get("freeze_latent_during_formal_rl", False)):
             raise ValueError("train_ego_rl.py must freeze latent/envmodel parameters.")
 

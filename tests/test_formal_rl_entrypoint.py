@@ -64,15 +64,15 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_bc_warmup_updates"]
         == train_ego_rl.USER_FORMAL_BC_WARMUP_UPDATES
     )
-    assert config["formal_bc_warmup_updates"] == 1000
-    assert config["formal_action_warmup_steps"] == 0
-    assert config["formal_initial_steer_limit"] == pytest.approx(0.80)
+    assert config["formal_bc_warmup_updates"] == 5000
+    assert config["formal_action_warmup_steps"] == 30000
+    assert config["formal_initial_steer_limit"] == pytest.approx(0.12)
     assert config["formal_steer_throttle_threshold"] == pytest.approx(1.01)
     assert config["formal_steer_throttle_cap"] == pytest.approx(3.00)
-    assert config["formal_min_start_accel"] == pytest.approx(0.0)
-    assert config["formal_min_start_accel_steps"] == 0
-    assert config["formal_action_prior_weight"] == pytest.approx(0.0)
-    assert config["formal_online_replay_action_prior"] is False
+    assert config["formal_min_start_accel"] == pytest.approx(0.25)
+    assert config["formal_min_start_accel_steps"] == 30000
+    assert config["formal_action_prior_weight"] == pytest.approx(0.05)
+    assert config["formal_online_replay_action_prior"] is True
     assert config["freeze_latent_during_formal_rl"] is True
     assert args.console_progress_only is False
     assert os.path.realpath(args.env_model_dir) == os.path.realpath(
@@ -84,7 +84,7 @@ def test_formal_rl_static_lock_accepts_neutral_actor_controls():
     train_ego_rl._validate_formal_rl_static_locks()
 
 
-def test_formal_rl_static_lock_rejects_extra_action_warmup(monkeypatch):
+def test_formal_rl_static_lock_allows_action_warmup(monkeypatch):
     runtime_config = dict(
         train_ego_rl.USER_RUNTIME_CONFIG,
         formal_action_warmup_steps=100,
@@ -96,7 +96,22 @@ def test_formal_rl_static_lock_rejects_extra_action_warmup(monkeypatch):
     monkeypatch.setattr(train_ego_rl, "USER_RUNTIME_CONFIG", runtime_config)
     monkeypatch.setattr(train_ego_rl, "USER_ALGORITHM_CONFIG", algo_config)
 
-    with pytest.raises(RuntimeError, match="formal_action_warmup_steps_must_be_0"):
+    train_ego_rl._validate_formal_rl_static_locks()
+
+
+def test_formal_rl_static_lock_rejects_negative_action_warmup(monkeypatch):
+    runtime_config = dict(
+        train_ego_rl.USER_RUNTIME_CONFIG,
+        formal_action_warmup_steps=-1,
+    )
+    algo_config = dict(
+        train_ego_rl.USER_ALGORITHM_CONFIG,
+        formal_action_warmup_steps=-1,
+    )
+    monkeypatch.setattr(train_ego_rl, "USER_RUNTIME_CONFIG", runtime_config)
+    monkeypatch.setattr(train_ego_rl, "USER_ALGORITHM_CONFIG", algo_config)
+
+    with pytest.raises(RuntimeError, match="formal_action_warmup_steps=-1"):
         train_ego_rl._validate_formal_rl_static_locks()
 
 

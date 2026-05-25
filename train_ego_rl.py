@@ -31,22 +31,22 @@ USER_NUM_STEPS = 300000
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
 
 # 正式 RL 先用 envmodel replay 初始化 actor，避免未训练策略输出长期负加速度。
-USER_FORMAL_BC_WARMUP_UPDATES = 1000
+USER_FORMAL_BC_WARMUP_UPDATES = 5000
 
 # 正式 RL 不做额外 critic 预热，避免偏离正式 RL 流程。
 USER_FORMAL_CRITIC_WARMUP_UPDATES = 0
 
-# 正式 RL 不对 actor 动作做额外 warmup/先验限幅；环境只保留契约内硬边界。
-USER_FORMAL_ACTION_WARMUP_STEPS = 0
-USER_FORMAL_INITIAL_STEER_LIMIT = 0.80
+# 正式 RL 冷启动只做 actor 输出整形，不启用 PID、route-guided 或环境 anti-stall。
+USER_FORMAL_ACTION_WARMUP_STEPS = 30000
+USER_FORMAL_INITIAL_STEER_LIMIT = 0.12
 USER_FORMAL_STEER_LIMIT = 0.80
 USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.01
 USER_FORMAL_STEER_THROTTLE_CAP = 3.00
-USER_FORMAL_MIN_START_ACCEL = 0.0
-USER_FORMAL_MIN_START_ACCEL_STEPS = 0
-USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.0
+USER_FORMAL_MIN_START_ACCEL = 0.25
+USER_FORMAL_MIN_START_ACCEL_STEPS = 30000
+USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.05
 USER_FORMAL_BC_LOSS_WEIGHT = 1.0
-USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = False
+USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = True
 
 # 正式 RL 运行态交通量必须等于 envmodel 契约。
 USER_FORMAL_RUNTIME_NPC_VEHICLES = envcfg.USER_NPC_VEHICLES
@@ -441,11 +441,6 @@ def _validate_formal_rl_static_locks():
             continue
         if action_warmup_steps < 0:
             errors.append(f"{label}.formal_action_warmup_steps={action_warmup_steps}")
-        elif action_warmup_steps != 0:
-            errors.append(
-                f"{label}.formal_action_warmup_steps_must_be_0="
-                f"{action_warmup_steps}"
-            )
         try:
             min_start_steps = int(config.get("formal_min_start_accel_steps", 0))
         except (TypeError, ValueError):
@@ -456,11 +451,6 @@ def _validate_formal_rl_static_locks():
             continue
         if min_start_steps < 0:
             errors.append(f"{label}.formal_min_start_accel_steps={min_start_steps}")
-        elif min_start_steps != 0:
-            errors.append(
-                f"{label}.formal_min_start_accel_steps_must_be_0="
-                f"{min_start_steps}"
-            )
         try:
             min_start_accel = float(config.get("formal_min_start_accel", 0.0))
         except (TypeError, ValueError):
@@ -471,10 +461,6 @@ def _validate_formal_rl_static_locks():
             continue
         if not 0.0 <= min_start_accel <= 1.0:
             errors.append(f"{label}.formal_min_start_accel={min_start_accel}")
-        elif min_start_accel != 0.0:
-            errors.append(
-                f"{label}.formal_min_start_accel_must_be_0={min_start_accel}"
-            )
         try:
             action_prior_weight = float(config.get("formal_action_prior_weight", 0.0))
         except (TypeError, ValueError):
@@ -483,11 +469,8 @@ def _validate_formal_rl_static_locks():
                 f"{config.get('formal_action_prior_weight')!r}"
             )
             continue
-        if action_prior_weight != 0.0:
-            errors.append(
-                f"{label}.formal_action_prior_weight_must_be_0="
-                f"{action_prior_weight}"
-            )
+        if not 0.0 <= action_prior_weight <= 1.0:
+            errors.append(f"{label}.formal_action_prior_weight={action_prior_weight}")
     if not bool(USER_ALGORITHM_CONFIG.get("freeze_latent_during_formal_rl", False)):
         errors.append("algo.freeze_latent_during_formal_rl=False")
     if _normalize_env_model_dir(USER_ENV_MODEL_DIR) != _normalize_env_model_dir(
@@ -533,11 +516,23 @@ def _apply_formal_rl_runtime_environment_overrides():
     )
     USER_ENVIRONMENT_PARAMS["number_of_vehicles"] = contract_npc_vehicles
     USER_ENVIRONMENT_PARAMS["minimum_spawned_npc_vehicles"] = contract_minimum_spawned
+    USER_ENVIRONMENT_PARAMS["show_pygame_window"] = False
+    USER_ENVIRONMENT_PARAMS["enable_display"] = False
+    USER_ENVIRONMENT_PARAMS["show_opencv_display"] = False
+    USER_ENVIRONMENT_PARAMS["show_formal_reward_window"] = False
+    USER_ENVIRONMENT_PARAMS["show_all_visualization_pages"] = False
+    USER_ENVIRONMENT_PARAMS["spectator"] = False
+    USER_ENVIRONMENT_PARAMS["carla_no_rendering_mode"] = False
+    USER_ENVIRONMENT_PARAMS["formal_align_start_yaw_to_road"] = True
     USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY = {
         "contract_number_of_vehicles": contract_npc_vehicles,
         "contract_minimum_spawned_npc_vehicles": contract_minimum_spawned,
         "runtime_number_of_vehicles": contract_npc_vehicles,
         "runtime_minimum_spawned_npc_vehicles": contract_minimum_spawned,
+        "runtime_pygame_window": False,
+        "runtime_spectator": False,
+        "runtime_no_rendering_mode": False,
+        "runtime_align_start_yaw_to_road": True,
     }
 
 
@@ -586,11 +581,17 @@ def _print_formal_rl_startup_banner(metadata):
         f"carla_ue4={USER_ENVIRONMENT_PARAMS['show_carla_ue4_window']} "
         f"pygame={USER_ENVIRONMENT_PARAMS['show_pygame_window']} "
         f"opencv={USER_ENVIRONMENT_PARAMS['show_opencv_display']} "
-        f"reward_cost={USER_ENVIRONMENT_PARAMS['show_formal_reward_window']}"
+        f"reward_cost={USER_ENVIRONMENT_PARAMS['show_formal_reward_window']} "
+        f"spectator={USER_ENVIRONMENT_PARAMS['spectator']} "
+        f"no_rendering={USER_ENVIRONMENT_PARAMS['carla_no_rendering_mode']}"
+    )
+    print(
+        "FORMAL_START_YAW_ALIGNMENT="
+        f"{USER_ENVIRONMENT_PARAMS.get('formal_align_start_yaw_to_road', False)}"
     )
     print(
         "FORMAL_RL_CONTROL="
-        "actor_only_no_pid_no_anti_stall_no_steer_clamp_bc_init_no_action_warmup"
+        "actor_only_no_pid_no_route_guided_no_env_anti_stall_with_bc_action_warmup"
     )
     print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")
     print(f"FORMAL_BC_WARMUP_UPDATES={USER_FORMAL_BC_WARMUP_UPDATES}")
@@ -599,6 +600,7 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"FORMAL_INITIAL_STEER_LIMIT={USER_FORMAL_INITIAL_STEER_LIMIT}")
     print(f"FORMAL_MIN_START_ACCEL={USER_FORMAL_MIN_START_ACCEL}")
     print(f"FORMAL_MIN_START_ACCEL_STEPS={USER_FORMAL_MIN_START_ACCEL_STEPS}")
+    print(f"FORMAL_ACTION_PRIOR_WEIGHT={USER_FORMAL_ACTION_PRIOR_WEIGHT}")
     print(
         "FORMAL_ONLINE_REPLAY_ACTION_PRIOR="
         f"{USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR}"
@@ -627,6 +629,7 @@ def _run_formal_rl_preflight(argv=None):
         f"formal_offline_warmup_updates={USER_FORMAL_OFFLINE_WARMUP_UPDATES} "
         f"formal_bc_warmup_updates={USER_FORMAL_BC_WARMUP_UPDATES} "
         f"formal_critic_warmup_updates={USER_FORMAL_CRITIC_WARMUP_UPDATES} "
+        f"formal_action_warmup_steps={USER_FORMAL_ACTION_WARMUP_STEPS} "
         f"formal_initial_steer_limit={USER_FORMAL_INITIAL_STEER_LIMIT} "
         f"formal_min_start_accel={USER_FORMAL_MIN_START_ACCEL} "
         f"formal_min_start_accel_steps={USER_FORMAL_MIN_START_ACCEL_STEPS} "
@@ -637,6 +640,11 @@ def _run_formal_rl_preflight(argv=None):
         f"{USER_ENVIRONMENT_PARAMS['number_of_vehicles']} "
         "runtime_minimum_spawned_npc_vehicles="
         f"{USER_ENVIRONMENT_PARAMS['minimum_spawned_npc_vehicles']} "
+        f"runtime_pygame_window={USER_ENVIRONMENT_PARAMS['show_pygame_window']} "
+        f"runtime_spectator={USER_ENVIRONMENT_PARAMS['spectator']} "
+        f"runtime_no_rendering={USER_ENVIRONMENT_PARAMS['carla_no_rendering_mode']} "
+        "runtime_align_start_yaw_to_road="
+        f"{USER_ENVIRONMENT_PARAMS.get('formal_align_start_yaw_to_road', False)} "
         f"formal_online_replay_action_prior={USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR} "
         "direct_formal_rl_training=1 "
         f"env_model_dir={USER_ENV_MODEL_DIR} "

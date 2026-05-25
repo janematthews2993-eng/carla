@@ -249,6 +249,8 @@ class Trainer:
             "episode_index",
             "episode_step",
             "terminal_reason",
+            "route_guided_used",
+            "actor_used",
             "lateral_distance",
             "yaw_error",
             "speed_mps",
@@ -260,10 +262,14 @@ class Trainer:
             "raw_requested_action_steer",
             "raw_executed_action_accel",
             "raw_executed_action_steer",
+            "policy_start_accel_floor",
+            "policy_start_accel_floor_applied",
             "control_throttle",
             "control_brake",
             "control_steer",
             "steer_safety_clamped",
+            "anti_stall_forced",
+            "anti_stall_active",
             "route_progress_delta",
             "route_progress",
             "route_deviation_distance",
@@ -280,8 +286,18 @@ class Trainer:
             "formal_actor_only_throttle_cap",
             "formal_actor_only_brake_request",
             "formal_actor_only_envelope_reason",
+            "formal_static_control_reason",
+            "zero_throttle_rate",
+            "empty_control_rate",
+            "formal_start_yaw_alignment_enabled",
+            "formal_start_yaw_alignment_applied",
+            "formal_start_yaw_alignment_source",
+            "formal_start_contract_yaw_deg",
+            "formal_start_runtime_yaw_deg",
+            "formal_start_yaw_delta_deg",
             "nearby_npc_count",
             "spawned_npc_vehicles",
+            "requested_npc_vehicles",
             "target_npc_vehicles",
             "formal_throttle_cap",
             "route_target_index",
@@ -697,6 +713,61 @@ class Trainer:
         if saved_hash != self.training_contract_hash:
             raise RuntimeError(self._contract_mismatch_message(self.training_contract_path, saved_hash))
 
+    def _current_formal_env_model_snapshot(self):
+        if self.training_phase != "formal_rl":
+            return {}
+        snapshot = self.training_context.get("formal_env_model")
+        if not snapshot:
+            raise RuntimeError(
+                "Formal RL training_context has no envmodel snapshot; refusing to train."
+            )
+        return self._json_ready(snapshot)
+
+    def _saved_formal_env_model_snapshot(self, payload):
+        if not isinstance(payload, dict):
+            return {}
+        snapshot = payload.get("formal_env_model")
+        if snapshot:
+            return self._json_ready(snapshot)
+        context = payload.get("training_context")
+        if isinstance(context, dict):
+            return self._json_ready(context.get("formal_env_model", {}))
+        return {}
+
+    def _formal_env_model_mismatch_message(self, source, saved_snapshot):
+        diff = self._context_diff(
+            self._json_ready(saved_snapshot),
+            self._current_formal_env_model_snapshot(),
+        )
+        return (
+            "Formal RL envmodel mismatch; refusing stale resume. "
+            f"source={source} diff={diff}. "
+            "Use train_ego_rl.py restart_formal_rl with the current envmodel."
+        )
+
+    def _validate_formal_env_model_snapshot(self, payload, source):
+        if self.training_phase != "formal_rl":
+            return
+        saved_snapshot = self._saved_formal_env_model_snapshot(payload)
+        if not saved_snapshot:
+            raise RuntimeError(
+                "Formal RL saved state has no envmodel snapshot; refusing stale resume. "
+                f"source={source}. Use train_ego_rl.py restart_formal_rl."
+            )
+        current_snapshot = self._current_formal_env_model_snapshot()
+        if saved_snapshot != current_snapshot:
+            raise RuntimeError(
+                self._formal_env_model_mismatch_message(source, saved_snapshot)
+            )
+
+    def _validate_existing_training_context_file(self):
+        if self.training_phase != "formal_rl":
+            return
+        if not os.path.exists(self.training_context_path):
+            return
+        previous = self._load_json_file(self.training_context_path)
+        self._validate_formal_env_model_snapshot(previous, self.training_context_path)
+
     def _write_training_contract_snapshot(self):
         if not os.path.exists(self.training_contract_path):
             self._atomic_json_save(self.training_contract, self.training_contract_path)
@@ -771,6 +842,11 @@ class Trainer:
             )
         if checkpoint_hash != self.training_contract_hash:
             raise RuntimeError(self._contract_mismatch_message(path, checkpoint_hash))
+        checkpoint_phase = str(payload.get("phase", ""))
+        if self.training_phase == "formal_rl" and (
+            "formal" in checkpoint_phase or "rl" in checkpoint_phase
+        ):
+            self._validate_formal_env_model_snapshot(payload, path)
 
     def _optimizer_to_device(self, optimizer):
         for state in optimizer.state.values():
@@ -1514,6 +1590,10 @@ class Trainer:
             "progress": progress,
             "training_contract": self.training_contract,
             "training_contract_hash": self.training_contract_hash,
+            "training_context": self.training_context,
+            "formal_env_model": self._current_formal_env_model_snapshot()
+            if self.training_phase == "formal_rl"
+            else {},
             "algo": self._algo_checkpoint_state(),
             "replay_buffer_path": replay_buffer_path,
             "replay_buffer_samples": self._current_replay_samples(),
@@ -2799,6 +2879,7 @@ class Trainer:
         self._last_env_speed_time = self.start_time
         self._last_env_speed_step = 0
         self._validate_existing_training_contract_file()
+        self._validate_existing_training_context_file()
         checkpoint = self._load_checkpoint_if_available()
         self._write_training_contract_snapshot()
         self._write_training_context_snapshot()
