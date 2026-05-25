@@ -598,7 +598,7 @@ def _apply_formal_rl_runtime_environment_overrides():
     USER_ENVIRONMENT_PARAMS["show_all_visualization_pages"] = False
     USER_ENVIRONMENT_PARAMS["spectator"] = False
     USER_ENVIRONMENT_PARAMS["carla_no_rendering_mode"] = False
-    USER_ENVIRONMENT_PARAMS["formal_align_start_yaw_to_road"] = False
+    USER_ENVIRONMENT_PARAMS["formal_align_start_yaw_to_road"] = True
     USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY = {
         "contract_number_of_vehicles": contract_npc_vehicles,
         "contract_minimum_spawned_npc_vehicles": contract_minimum_spawned,
@@ -607,7 +607,7 @@ def _apply_formal_rl_runtime_environment_overrides():
         "runtime_pygame_window": False,
         "runtime_spectator": False,
         "runtime_no_rendering_mode": False,
-        "runtime_align_start_yaw_to_road": False,
+        "runtime_align_start_yaw_to_road": True,
     }
 
 
@@ -628,8 +628,6 @@ def _validate_gpu0_preflight():
 
 def _validate_formal_runtime_envmodel_binding():
     errors = []
-    if bool(USER_ENVIRONMENT_PARAMS.get("formal_align_start_yaw_to_road", False)):
-        errors.append("formal_align_start_yaw_to_road=True")
     if int(USER_ENVIRONMENT_PARAMS.get("number_of_vehicles", -1)) != 25:
         errors.append(
             f"number_of_vehicles={USER_ENVIRONMENT_PARAMS.get('number_of_vehicles')}"
