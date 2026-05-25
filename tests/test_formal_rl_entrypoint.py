@@ -62,17 +62,35 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["formal_critic_warmup_updates"] == 3000
     assert config["formal_bc_warmup_updates"] == 5000
     assert config["formal_action_warmup_steps"] == 30000
-    assert config["formal_initial_steer_limit"] == pytest.approx(0.14)
+    assert config["formal_initial_steer_limit"] == pytest.approx(0.22)
     assert config["formal_steer_throttle_threshold"] == pytest.approx(0.22)
     assert config["formal_steer_throttle_cap"] == pytest.approx(0.28)
-    assert config["formal_min_start_accel"] == pytest.approx(0.0)
-    assert config["formal_min_start_accel_steps"] == 0
-    assert config["formal_online_replay_action_prior"] is True
+    assert config["formal_min_start_accel"] == pytest.approx(0.30)
+    assert config["formal_min_start_accel_steps"] == 15000
+    assert config["formal_online_replay_action_prior"] is False
     assert config["freeze_latent_during_formal_rl"] is True
     assert args.console_progress_only is False
     assert os.path.realpath(args.env_model_dir) == os.path.realpath(
         os.path.join(ROOT_DIR, "envmodel")
     )
+
+
+def test_formal_rl_static_lock_rejects_zero_start_accel(monkeypatch):
+    runtime_config = dict(
+        train_ego_rl.USER_RUNTIME_CONFIG,
+        formal_min_start_accel=0.0,
+        formal_min_start_accel_steps=0,
+    )
+    algo_config = dict(
+        train_ego_rl.USER_ALGORITHM_CONFIG,
+        formal_min_start_accel=0.0,
+        formal_min_start_accel_steps=0,
+    )
+    monkeypatch.setattr(train_ego_rl, "USER_RUNTIME_CONFIG", runtime_config)
+    monkeypatch.setattr(train_ego_rl, "USER_ALGORITHM_CONFIG", algo_config)
+
+    with pytest.raises(RuntimeError, match="formal_start_accel_required"):
+        train_ego_rl._validate_formal_rl_static_locks()
 
 
 def test_formal_rl_accepts_console_progress_only_cli():

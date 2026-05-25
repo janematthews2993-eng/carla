@@ -383,6 +383,20 @@ def test_formal_actor_only_high_steer_limits_throttle():
     assert env.formal_actor_only_throttle_cap == pytest.approx(0.16)
 
 
+def test_formal_actor_only_low_speed_route_error_preserves_start_throttle():
+    env = _base_control_env(collection_mode=False, speed=0.05)
+    env.min_moving_throttle = 0.30
+    env._formal_route_error_state = lambda: (0.0, 0.0, True, 3.0)
+
+    control = env._action_to_control(np.array([0.9, 0.80], dtype=np.float32))
+
+    assert control.throttle == pytest.approx(0.30)
+    assert control.brake == 0.0
+    assert env.formal_actor_only_envelope_active is True
+    assert "route_error" in env.formal_actor_only_envelope_reason
+    assert "high_steer" in env.formal_actor_only_envelope_reason
+
+
 def test_collection_pid_noise_brake_is_capped():
     class FixedRng:
         def __init__(self):

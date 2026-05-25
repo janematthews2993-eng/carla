@@ -38,15 +38,15 @@ USER_FORMAL_CRITIC_WARMUP_UPDATES = 3000
 
 # 正式 RL 早期动作保护：只约束策略输出，不改变 envmodel 绑定的环境签名。
 USER_FORMAL_ACTION_WARMUP_STEPS = 30000
-USER_FORMAL_INITIAL_STEER_LIMIT = 0.14
+USER_FORMAL_INITIAL_STEER_LIMIT = 0.22
 USER_FORMAL_STEER_LIMIT = 0.80
 USER_FORMAL_STEER_THROTTLE_THRESHOLD = 0.22
 USER_FORMAL_STEER_THROTTLE_CAP = 0.28
-USER_FORMAL_MIN_START_ACCEL = 0.0
-USER_FORMAL_MIN_START_ACCEL_STEPS = 0
+USER_FORMAL_MIN_START_ACCEL = 0.30
+USER_FORMAL_MIN_START_ACCEL_STEPS = 15000
 USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.35
 USER_FORMAL_BC_LOSS_WEIGHT = 1.0
-USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = True
+USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = False
 
 # 正式 RL 运行态交通降载：envmodel 契约仍按原始环境校验，校验通过后只影响本次 CARLA 训练生成量。
 USER_FORMAL_RUNTIME_NPC_VEHICLES = 30
@@ -439,6 +439,15 @@ def _validate_formal_rl_static_locks():
             continue
         if not 0.0 <= min_start_accel <= 1.0:
             errors.append(f"{label}.formal_min_start_accel={min_start_accel}")
+        if (
+            bool(envcfg.USER_FORMAL_RL_DISABLE_ANTI_STALL)
+            and not bool(envcfg.USER_ADAPTIVE_CONTROL_ENABLED)
+            and (min_start_steps <= 0 or min_start_accel <= 0.0)
+        ):
+            errors.append(
+                f"{label}.formal_start_accel_required="
+                f"{min_start_accel}/{min_start_steps}"
+            )
     if not bool(USER_ALGORITHM_CONFIG.get("freeze_latent_during_formal_rl", False)):
         errors.append("algo.freeze_latent_during_formal_rl=False")
     if _normalize_env_model_dir(USER_ENV_MODEL_DIR) != _normalize_env_model_dir(

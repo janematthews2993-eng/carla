@@ -2707,6 +2707,10 @@ class CarlaEnv(gym.Env):
         steer_ratio = abs(float(target_control[2])) / steer_limit
         throttle_cap = 1.0
         reasons = []
+        startup_speed = float(speed_mps) <= max(
+            float(self.anti_stall_speed),
+            float(self.stuck_speed_threshold),
+        )
 
         front_distance = float(self.formal_emergency_front_distance)
         safety_distance = max(2.5, float(traffic.get("safety_distance", 2.5)))
@@ -2740,6 +2744,18 @@ class CarlaEnv(gym.Env):
         elif steer_ratio >= 0.55:
             throttle_cap = min(throttle_cap, 0.26)
             reasons.append("turning")
+
+        if (
+            startup_speed
+            and not blocked
+            and float(target_control[0]) > 1e-6
+            and float(target_control[1]) <= 1e-6
+            and throttle_cap < float(self.min_moving_throttle)
+        ):
+            throttle_cap = max(
+                throttle_cap,
+                min(float(target_control[0]), float(self.min_moving_throttle)),
+            )
 
         if throttle_cap < 1.0:
             target_control[0] = min(target_control[0], throttle_cap)
