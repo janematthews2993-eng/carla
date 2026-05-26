@@ -317,10 +317,10 @@ USER_FORMAL_RL_COST_DESIRED_SPEED_MPS = (
 
 # 正式 RL actor-only 控制：禁止 PID、anti-stall 强制油门和转向安全接管。
 # 正式 RL 最大转向幅度：对齐下载目录 PID 控制上限。
-USER_FORMAL_MAX_STEER = 0.8
+USER_FORMAL_MAX_STEER = 1.0
 
 # 正式 RL 单步最大转向变化：对齐下载目录 PID 控制的 0.1 转向变化边界。
-USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.1
+USER_FORMAL_MAX_STEER_CONTROL_DELTA = 1.0
 
 # 是否禁用 anti-stall 强制油门：True 表示正式 RL 不替 actor 强行补油。
 USER_FORMAL_RL_DISABLE_ANTI_STALL = True
@@ -329,7 +329,7 @@ USER_FORMAL_RL_DISABLE_ANTI_STALL = True
 USER_FORMAL_SPEED_LIMIT_CONTROL_ENABLED = False
 
 # 是否启用转向安全夹紧：False 表示不替 actor 做转向安全接管。
-USER_FORMAL_STEER_SAFETY_CLAMP = True
+USER_FORMAL_STEER_SAFETY_CLAMP = False
 
 # 转向安全横向偏差阈值：启用转向安全夹紧时使用，单位米。
 USER_STEER_SAFETY_LATERAL_THRESHOLD = 0.45
@@ -372,10 +372,10 @@ USER_CONTROL_SMOOTHING_ALPHA = 0.0
 USER_MAX_ACCEL_DELTA = 1.0
 
 # 单步最大转向变化：保留宽松边界。
-USER_MAX_STEER_DELTA = 0.1
+USER_MAX_STEER_DELTA = 1.0
 
 # 单步最大转向控制变化：控制层额外转向变化边界。
-USER_MAX_STEER_CONTROL_DELTA = 0.1
+USER_MAX_STEER_CONTROL_DELTA = 1.0
 
 # 单步最大油门变化：保留宽松边界。
 USER_MAX_THROTTLE_DELTA = 1.0

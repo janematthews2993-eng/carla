@@ -25,32 +25,32 @@ USER_RUN_NAME = "active"
 # 正式 RL 步数与阶段开关
 # ------------------------------------------------------------------------------
 # 正式 RL 总环境步数：只控制 train_ego_rl.py 的 actor/critic 正式训练长度。
-USER_NUM_STEPS = 10000
+USER_NUM_STEPS = 300000
 
 # 正式 RL 每回合 reset 前是否用 envmodel 同分布 route-guided PID 做短暂预热。
 # True 更稳定；False 更纯粹，但冷启动更容易停死或偏航。
-USER_FORMAL_ENVMODEL_RESET_WARMUP = True
+USER_FORMAL_ENVMODEL_RESET_WARMUP = False
 
 # 正式 RL 禁止先用小 replay 做离线 SAC；该路径会把随机 actor 推向满舵。
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
 
 # 正式 RL 先用 envmodel replay 初始化 actor，避免未训练策略输出长期负加速度。
-USER_FORMAL_BC_WARMUP_UPDATES = 5000
+USER_FORMAL_BC_WARMUP_UPDATES = 0
 
 # 正式 RL 不做额外 critic 预热，避免偏离正式 RL 流程。
 USER_FORMAL_CRITIC_WARMUP_UPDATES = 0
 
 # 正式 RL 冷启动只做 actor 输出整形，不启用 PID、route-guided 或环境 anti-stall。
-USER_FORMAL_ACTION_WARMUP_STEPS = 30000
+USER_FORMAL_ACTION_WARMUP_STEPS = 0
 USER_FORMAL_INITIAL_STEER_LIMIT = 0.12
-USER_FORMAL_STEER_LIMIT = 0.80
+USER_FORMAL_STEER_LIMIT = 1.00
 USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.0
 USER_FORMAL_STEER_THROTTLE_CAP = 1.0
-USER_FORMAL_MIN_START_ACCEL = 0.25
-USER_FORMAL_MIN_START_ACCEL_STEPS = 1000
-USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.05
+USER_FORMAL_MIN_START_ACCEL = 0.0
+USER_FORMAL_MIN_START_ACCEL_STEPS = 0
+USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.0
 USER_FORMAL_BC_LOSS_WEIGHT = 1.0
-USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = True
+USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = False
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN = 0.40
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX = 0.50
 USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE = 0.99
@@ -602,6 +602,15 @@ def _bind_formal_start_action_warmup_to_envmodel(metadata):
     global USER_FORMAL_REPLAY_ACCEL_STATS
 
     stats = _load_envmodel_replay_action_stats(metadata)
+    if (
+        int(USER_ALGORITHM_CONFIG.get("formal_action_warmup_steps", 0)) <= 0
+        and int(USER_ALGORITHM_CONFIG.get("formal_min_start_accel_steps", 0)) <= 0
+    ):
+        USER_FORMAL_REPLAY_ACCEL_STATS = dict(stats)
+        logger = current_run_logger()
+        if logger is not None:
+            logger.write_event("formal_envmodel_replay_action_stats", stats)
+        return
     bound_steer_limit = float(stats["bound_initial_steer_limit"])
     bound_floor = float(stats["bound_min_start_accel"])
     USER_FORMAL_REPLAY_ACCEL_STATS = dict(stats)
@@ -728,12 +737,10 @@ def _validate_formal_runtime_envmodel_binding():
             "formal_envmodel_reset_warmup="
             f"{USER_ENVIRONMENT_PARAMS.get('formal_envmodel_reset_warmup')}"
         )
-    if not bool(USER_ENVIRONMENT_PARAMS.get("steer_safety_clamp", False)):
-        errors.append("steer_safety_clamp=False")
     if bool(USER_ENVIRONMENT_PARAMS.get("adaptive_control_enabled", True)):
         errors.append("adaptive_control_enabled=True")
     min_start_accel = float(USER_ALGORITHM_CONFIG.get("formal_min_start_accel", 0.0))
-    if not (
+    if int(USER_ALGORITHM_CONFIG.get("formal_min_start_accel_steps", 0)) > 0 and not (
         USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN
         <= min_start_accel
         <= USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX
@@ -742,7 +749,7 @@ def _validate_formal_runtime_envmodel_binding():
     initial_steer_limit = float(
         USER_ALGORITHM_CONFIG.get("formal_initial_steer_limit", 0.0)
     )
-    if not (
+    if int(USER_ALGORITHM_CONFIG.get("formal_action_warmup_steps", 0)) > 0 and not (
         USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN
         <= initial_steer_limit
         <= USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX
@@ -829,7 +836,8 @@ def _print_formal_rl_startup_banner(metadata):
     print(
         "FORMAL_RL_CONTROL="
         "actor_only_no_pid_no_route_guided_no_env_anti_stall_"
-        f"reset_warmup={USER_FORMAL_ENVMODEL_RESET_WARMUP}_and_steer_safety"
+        f"reset_warmup={USER_FORMAL_ENVMODEL_RESET_WARMUP}_"
+        f"steer_safety={USER_ENVIRONMENT_PARAMS.get('steer_safety_clamp', False)}"
     )
     print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")
     print(f"FORMAL_BC_WARMUP_UPDATES={USER_FORMAL_BC_WARMUP_UPDATES}")
