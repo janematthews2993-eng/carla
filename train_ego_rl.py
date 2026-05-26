@@ -25,7 +25,7 @@ USER_RUN_NAME = "active"
 # 正式 RL 步数与阶段开关
 # ------------------------------------------------------------------------------
 # 正式 RL 总环境步数：只控制 train_ego_rl.py 的 actor/critic 正式训练长度。
-USER_NUM_STEPS = 300000
+USER_NUM_STEPS = 10000
 
 # 正式 RL 禁止先用小 replay 做离线 SAC；该路径会把随机 actor 推向满舵。
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
@@ -43,15 +43,15 @@ USER_FORMAL_STEER_LIMIT = 0.80
 USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.0
 USER_FORMAL_STEER_THROTTLE_CAP = 1.0
 USER_FORMAL_MIN_START_ACCEL = 0.25
-USER_FORMAL_MIN_START_ACCEL_STEPS = 30000
+USER_FORMAL_MIN_START_ACCEL_STEPS = 1000
 USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.05
 USER_FORMAL_BC_LOSS_WEIGHT = 1.0
 USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = True
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN = 0.40
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX = 0.50
-USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE = 0.95
+USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE = 0.99
 USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN = 0.35
-USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.50
+USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.65
 USER_FORMAL_REPLAY_ACCEL_STATS = {}
 
 # 正式 RL 运行态交通量必须等于 envmodel 契约。
@@ -253,6 +253,8 @@ FORMAL_RL_LOCKED_STEP_CLI_OPTIONS = frozenset(
         "--initial-collection-steps",
         "--initial_learning_steps",
         "--initial-learning-steps",
+        "--num_steps",
+        "--num-steps",
     }
 )
 
@@ -318,7 +320,7 @@ def _reject_formal_rl_collection_cli_overrides(argv):
         option = arg.split("=", 1)[0]
         if option in FORMAL_RL_LOCKED_STEP_CLI_OPTIONS:
             raise RuntimeError(
-                "train_ego_rl.py 禁止覆盖采集/环境模型预训练步数；"
+                "train_ego_rl.py 禁止覆盖正式 RL 步数或采集/环境模型预训练步数；"
                 f"请删除命令行参数：{option}"
             )
 
@@ -373,6 +375,10 @@ def _validate_formal_rl_static_locks():
         errors.append(
             f"cli.initial_learning_steps={USER_CLI_DEFAULTS.get('initial_learning_steps')}"
         )
+    if int(USER_CLI_DEFAULTS.get("num_steps", -1)) != USER_NUM_STEPS:
+        errors.append(f"cli.num_steps={USER_CLI_DEFAULTS.get('num_steps')}")
+    if int(USER_RUNTIME_CONFIG.get("num_steps", -1)) != 10000:
+        errors.append(f"runtime.num_steps={USER_RUNTIME_CONFIG.get('num_steps')}")
     if int(USER_ALGORITHM_CONFIG.get("initial_collection_steps", -1)) != 0:
         errors.append(
             "algo.initial_collection_steps="
@@ -576,7 +582,8 @@ def _load_envmodel_replay_action_stats(metadata):
         "min_accel": float(accel.min().item()),
         "max_accel": float(accel.max().item()),
         "mean_abs_steer": float(abs_steer.mean().item()),
-        "q95_abs_steer": q_bound_abs_steer,
+        "q_abs_steer": q_bound_abs_steer,
+        "q_abs_steer_quantile": float(USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE),
         "min_steer": float(steer.min().item()),
         "max_steer": float(steer.max().item()),
         "bound_min_start_accel": float(floor),
@@ -624,7 +631,15 @@ def _apply_formal_rl_runtime_environment_overrides():
     USER_ENVIRONMENT_PARAMS["show_all_visualization_pages"] = False
     USER_ENVIRONMENT_PARAMS["spectator"] = False
     USER_ENVIRONMENT_PARAMS["carla_no_rendering_mode"] = False
-    USER_ENVIRONMENT_PARAMS["formal_align_start_yaw_to_road"] = True
+    USER_ENVIRONMENT_PARAMS["formal_align_start_yaw_to_road"] = False
+    USER_ENVIRONMENT_PARAMS["formal_envmodel_reset_warmup"] = True
+    USER_ENVIRONMENT_PARAMS["formal_envmodel_reset_speed_cap_mps"] = (
+        envcfg.USER_FORMAL_ENVMODEL_RESET_SPEED_CAP_MPS
+    )
+    USER_ENVIRONMENT_PARAMS["steer_safety_clamp"] = (
+        envcfg.USER_FORMAL_STEER_SAFETY_CLAMP
+    )
+    USER_ENVIRONMENT_PARAMS["adaptive_control_enabled"] = False
     USER_ENVIRONMENT_PARAMS["formal_terminate_on_offroad"] = False
     USER_ENVIRONMENT_PARAMS["formal_terminate_on_route_deviation"] = False
     USER_ENVIRONMENT_PARAMS["formal_terminate_on_solid_or_offroad"] = False
@@ -636,7 +651,13 @@ def _apply_formal_rl_runtime_environment_overrides():
         "runtime_pygame_window": False,
         "runtime_spectator": False,
         "runtime_no_rendering_mode": False,
-        "runtime_align_start_yaw_to_road": True,
+        "runtime_align_start_yaw_to_road": False,
+        "runtime_formal_envmodel_reset_warmup": True,
+        "runtime_formal_envmodel_reset_speed_cap_mps": (
+            envcfg.USER_FORMAL_ENVMODEL_RESET_SPEED_CAP_MPS
+        ),
+        "runtime_steer_safety_clamp": envcfg.USER_FORMAL_STEER_SAFETY_CLAMP,
+        "runtime_adaptive_control_enabled": False,
         "runtime_offroad_terminal": False,
         "runtime_route_deviation_terminal": False,
         "runtime_solid_or_offroad_terminal": False,
@@ -688,6 +709,14 @@ def _validate_formal_runtime_envmodel_binding():
         or abs(float(start[5]) - float(envcfg.USER_EGO_START_YAW_DEG)) > 1e-6
     ):
         errors.append(f"start_yaw={start[5] if len(start) >= 6 else None}")
+    if bool(USER_ENVIRONMENT_PARAMS.get("formal_align_start_yaw_to_road", True)):
+        errors.append("formal_align_start_yaw_to_road=True")
+    if not bool(USER_ENVIRONMENT_PARAMS.get("formal_envmodel_reset_warmup", False)):
+        errors.append("formal_envmodel_reset_warmup=False")
+    if not bool(USER_ENVIRONMENT_PARAMS.get("steer_safety_clamp", False)):
+        errors.append("steer_safety_clamp=False")
+    if bool(USER_ENVIRONMENT_PARAMS.get("adaptive_control_enabled", True)):
+        errors.append("adaptive_control_enabled=True")
     min_start_accel = float(USER_ALGORITHM_CONFIG.get("formal_min_start_accel", 0.0))
     if not (
         USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN
@@ -778,8 +807,16 @@ def _print_formal_rl_startup_banner(metadata):
         f"{USER_ENVIRONMENT_PARAMS.get('formal_align_start_yaw_to_road', False)}"
     )
     print(
+        "FORMAL_RESET_WARMUP="
+        f"{USER_ENVIRONMENT_PARAMS.get('formal_envmodel_reset_warmup', False)}"
+    )
+    print(
+        "FORMAL_STEER_SAFETY_CLAMP="
+        f"{USER_ENVIRONMENT_PARAMS.get('steer_safety_clamp', False)}"
+    )
+    print(
         "FORMAL_RL_CONTROL="
-        "actor_only_no_pid_no_route_guided_no_env_anti_stall_with_bc_action_warmup"
+        "actor_only_no_pid_no_route_guided_no_env_anti_stall_with_reset_warmup_and_steer_safety"
     )
     print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")
     print(f"FORMAL_BC_WARMUP_UPDATES={USER_FORMAL_BC_WARMUP_UPDATES}")
@@ -794,7 +831,8 @@ def _print_formal_rl_startup_banner(metadata):
         f"mean={replay_stats.get('mean_accel')} "
         f"min={replay_stats.get('min_accel')} "
         f"max={replay_stats.get('max_accel')} "
-        f"abs_steer_q95={replay_stats.get('q95_abs_steer')} "
+        f"abs_steer_q={replay_stats.get('q_abs_steer_quantile')} "
+        f"value={replay_stats.get('q_abs_steer')} "
     )
     print(f"FORMAL_ACTION_PRIOR_WEIGHT={USER_FORMAL_ACTION_PRIOR_WEIGHT}")
     print(
@@ -842,6 +880,10 @@ def _run_formal_rl_preflight(argv=None):
         f"runtime_no_rendering={USER_ENVIRONMENT_PARAMS['carla_no_rendering_mode']} "
         "runtime_align_start_yaw_to_road="
         f"{USER_ENVIRONMENT_PARAMS.get('formal_align_start_yaw_to_road', False)} "
+        "runtime_formal_envmodel_reset_warmup="
+        f"{USER_ENVIRONMENT_PARAMS.get('formal_envmodel_reset_warmup', False)} "
+        "runtime_steer_safety_clamp="
+        f"{USER_ENVIRONMENT_PARAMS.get('steer_safety_clamp', False)} "
         f"formal_online_replay_action_prior={USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR} "
         "direct_formal_rl_training=1 "
         f"env_model_dir={USER_ENV_MODEL_DIR} "

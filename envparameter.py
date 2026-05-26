@@ -329,7 +329,7 @@ USER_FORMAL_RL_DISABLE_ANTI_STALL = True
 USER_FORMAL_SPEED_LIMIT_CONTROL_ENABLED = False
 
 # 是否启用转向安全夹紧：False 表示不替 actor 做转向安全接管。
-USER_FORMAL_STEER_SAFETY_CLAMP = False
+USER_FORMAL_STEER_SAFETY_CLAMP = True
 
 # 转向安全横向偏差阈值：启用转向安全夹紧时使用，单位米。
 USER_STEER_SAFETY_LATERAL_THRESHOLD = 0.45
@@ -526,6 +526,12 @@ USER_ROUTE_GUIDED_MIN_START_THROTTLE = 0.38
 
 # route-guided reset 预热 tick：reset 后等待控制稳定的物理 tick 数。
 USER_ROUTE_GUIDED_RESET_WARMUP_TICKS = 20
+
+# formal RL reset 只在首帧前复用 envmodel 的 route-guided warmup 分布。
+USER_FORMAL_ENVMODEL_RESET_WARMUP = True
+
+# formal reset warmup 首帧速度上限：匹配 envmodel 首帧低速分布，正式 step 中再由 actor 加速。
+USER_FORMAL_ENVMODEL_RESET_SPEED_CAP_MPS = 2.20
 
 # route-guided 严格控制：False 表示采集用路线动作引导，但不覆盖随机探索动作。
 USER_ROUTE_GUIDED_STRICT_CONTROL = False
@@ -1195,6 +1201,7 @@ FORMAL_RL_SIGNATURE_RUNTIME_OVERRIDE_KEYS = frozenset(
     {
         "spectator",
         "carla_no_rendering_mode",
+        "steer_safety_clamp",
         "formal_terminate_on_offroad",
         "formal_terminate_on_solid_or_offroad",
         "formal_terminate_on_route_deviation",
@@ -1456,6 +1463,10 @@ def _base_environment_params(runtime_config=None):
             "route_guided_max_steer": USER_ROUTE_GUIDED_MAX_STEER,
             "route_guided_min_start_throttle": USER_ROUTE_GUIDED_MIN_START_THROTTLE,
             "route_guided_reset_warmup_ticks": USER_ROUTE_GUIDED_RESET_WARMUP_TICKS,
+            "formal_envmodel_reset_warmup": USER_FORMAL_ENVMODEL_RESET_WARMUP,
+            "formal_envmodel_reset_speed_cap_mps": (
+                USER_FORMAL_ENVMODEL_RESET_SPEED_CAP_MPS
+            ),
             "route_guided_strict_control": USER_ROUTE_GUIDED_STRICT_CONTROL,
             "route_reference_start_to_destination": (
                 USER_ROUTE_REFERENCE_START_TO_DESTINATION
@@ -2176,7 +2187,7 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "formal_pid_forbidden": True,
         "formal_rl_disable_anti_stall": True,
         "formal_speed_limit_control_enabled": False,
-        "steer_safety_clamp": False,
+        "steer_safety_clamp": True,
         "adaptive_control_enabled": False,
         "formal_curriculum_enabled": False,
         "formal_npc_curriculum_enabled": False,

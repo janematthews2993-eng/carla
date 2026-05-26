@@ -145,6 +145,13 @@ class CarlaEnv(gym.Env):
         self.formal_align_start_yaw_to_road = bool(
             params.get('formal_align_start_yaw_to_road', False)
         )
+        self.formal_envmodel_reset_warmup = bool(
+            params.get('formal_envmodel_reset_warmup', False)
+        )
+        self.formal_envmodel_reset_speed_cap_mps = max(
+            0.0,
+            float(params.get('formal_envmodel_reset_speed_cap_mps', 0.0)),
+        )
         self.enable_spectator = bool(params['spectator'])
         self.tm_distance = params['tm_distance']
         self.tm_respawn_dormant_vehicles = bool(params['tm_respawn_dormant_vehicles'])
@@ -251,6 +258,13 @@ class CarlaEnv(gym.Env):
         self.force_route_guided_pid_control = bool(params['force_route_guided_pid_control'])
         self.route_reference_start_to_destination = bool(params['route_reference_start_to_destination'])
         self.collection_mode = False
+        self._reset_route_guided_pid_active = False
+        self._reset_envmodel_warmup_action_active = False
+        self._last_reset_route_guided_used = False
+        self._last_reset_warmup_ticks = 0
+        self._last_reset_route_progress_post_warmup = 0.0
+        self._last_reset_route_deviation_post_warmup = 0.0
+        self._last_reset_initial_speed_mps = 0.0
         self.collection_pid_noise = bool(params['collection_pid_noise'])
         self.collection_steer_noise_std = max(0.0, float(params['collection_steer_noise_std']))
         self.collection_accel_noise_std = max(0.0, float(params['collection_accel_noise_std']))
@@ -739,10 +753,26 @@ class CarlaEnv(gym.Env):
                 deactivate()
 
     def _route_guided_pid_enabled(self):
-        enabled = bool(self.collection_mode and self.route_guided_collection)
+        enabled = bool(
+            (self.collection_mode and self.route_guided_collection)
+            or getattr(self, "_reset_route_guided_pid_active", False)
+        )
         if not enabled:
             self._route_guided_control_pending = None
         return enabled
+
+    def _reset_route_guided_pid_enabled(self):
+        return bool(
+            self.route_guided_collection
+            and self.route_guided_reset_warmup_ticks > 0
+            and (
+                self.collection_mode
+                or (
+                    self.formal_envmodel_reset_warmup
+                    and not self.formal_align_start_yaw_to_road
+                )
+            )
+        )
     
     def _init_display(self):
         """
@@ -1092,6 +1122,13 @@ class CarlaEnv(gym.Env):
                 self._last_collection_curriculum_diagnostics = {}
                 self._last_route_guided_target_index = 0
                 self._last_route_guided_target_path_distance = 0.0
+                self._reset_route_guided_pid_active = False
+                self._reset_envmodel_warmup_action_active = False
+                self._last_reset_route_guided_used = False
+                self._last_reset_warmup_ticks = 0
+                self._last_reset_route_progress_post_warmup = 0.0
+                self._last_reset_route_deviation_post_warmup = 0.0
+                self._last_reset_initial_speed_mps = 0.0
                 self._last_route_progress = 0.0
                 self._last_route_deviation = 0.0
                 self._last_route_progress_delta = 0.0
@@ -1407,7 +1444,9 @@ class CarlaEnv(gym.Env):
                     ),
                 )
 
-                if self._route_guided_pid_enabled():
+                reset_route_guided_used = self._reset_route_guided_pid_enabled()
+                self._reset_route_guided_pid_active = reset_route_guided_used
+                if reset_route_guided_used:
                     self.controller = VehiclePIDController(
                         vehicle = self.ego,
                         args_lateral=self.pid_lateral_city_args,
@@ -1435,38 +1474,60 @@ class CarlaEnv(gym.Env):
                 self.isSolidOrOffroad = False
                 self.isSpecialSpeed = False
                 self.terminal_reason = ""
-                if self._route_guided_pid_enabled():
+                if reset_route_guided_used:
                     self._set_ego_forward_speed(self.reset_start_speed)
                 warmup_ticks = max(3, self.physics_ticks_per_step)
-                if self._route_guided_pid_enabled():
+                if reset_route_guided_used:
                     warmup_ticks = max(warmup_ticks, self.route_guided_reset_warmup_ticks)
+                self._last_reset_route_guided_used = bool(reset_route_guided_used)
+                self._last_reset_warmup_ticks = int(warmup_ticks)
                 reset_stage(
                     "reset_warmup_start",
                     reset_attempt,
                     warmup_ticks=int(warmup_ticks),
-                    route_guided_used=bool(self._route_guided_pid_enabled()),
+                    route_guided_used=bool(reset_route_guided_used),
+                    formal_envmodel_reset_warmup=bool(
+                        self.formal_envmodel_reset_warmup
+                    ),
                 )
                 reset_warmup_failed = False
                 for _ in range(warmup_ticks):
                     try:
-                        if self._route_guided_pid_enabled():
+                        if reset_route_guided_used:
                             warmup_action = self.route_guided_action()
                             warmup_control = self._consume_route_guided_control(warmup_action)
-                            if warmup_control is not None:
-                                self.ego.apply_control(warmup_control)
-                            elif warmup_action is not None:
-                                self.ego.apply_control(self._action_to_control(warmup_action))
+                            self._reset_envmodel_warmup_action_active = True
+                            try:
+                                if warmup_control is not None:
+                                    self.ego.apply_control(warmup_control)
+                                elif warmup_action is not None:
+                                    self.ego.apply_control(
+                                        self._action_to_control(warmup_action)
+                                    )
+                            finally:
+                                self._reset_envmodel_warmup_action_active = False
                         else:
                             self._set_ego_forward_speed(self.reset_start_speed)
                         frame = self.world.tick()
                         self._set_spectator()
                         self._wait_for_sensor_frame(frame)
+                        if (
+                            reset_route_guided_used
+                            and not self.collection_mode
+                            and self.formal_envmodel_reset_speed_cap_mps > 0.0
+                            and self.ego is not None
+                            and get_speed(self.ego)
+                            > self.formal_envmodel_reset_speed_cap_mps
+                        ):
+                            self._set_ego_forward_speed(
+                                self.formal_envmodel_reset_speed_cap_mps
+                            )
                         self._write_carla_tick_record(
                             self._make_carla_tick_record(
                                 frame,
                                 substep=0,
                                 context="reset_warmup",
-                                route_guided_used=self._route_guided_pid_enabled(),
+                                route_guided_used=reset_route_guided_used,
                             )
                         )
                     except Exception as exc:
@@ -1494,6 +1555,11 @@ class CarlaEnv(gym.Env):
                         )
                         reset_warmup_failed = True
                         break
+                self._reset_route_guided_pid_active = False
+                self._reset_envmodel_warmup_action_active = False
+                self._route_guided_control_pending = None
+                if reset_route_guided_used and not self.collection_mode:
+                    self.controller = None
                 if reset_warmup_failed:
                     self._clear_all_actors()
                     continue
@@ -1504,7 +1570,20 @@ class CarlaEnv(gym.Env):
                     self.target_waypoint = self._state_reference_waypoint()
                 route_progress_post_warmup = self._last_route_progress
                 route_deviation_post_warmup = self._last_route_deviation
+                reset_initial_speed_mps = 0.0
+                if (
+                    reset_route_guided_used
+                    and not self.collection_mode
+                    and self.formal_envmodel_reset_speed_cap_mps > 0.0
+                    and self.ego is not None
+                    and get_speed(self.ego)
+                    > self.formal_envmodel_reset_speed_cap_mps
+                ):
+                    self._set_ego_forward_speed(
+                        self.formal_envmodel_reset_speed_cap_mps
+                    )
                 if self.ego is not None and len(self.path) >= 2:
+                    reset_initial_speed_mps = float(get_speed(self.ego))
                     route_progress_post_warmup, route_deviation_post_warmup = (
                         self._route_progress_and_deviation(self.ego.get_location())
                     )
@@ -1512,9 +1591,59 @@ class CarlaEnv(gym.Env):
                     self._last_route_deviation = route_deviation_post_warmup
                     self._last_route_progress_delta = 0.0
                     self._motion_counters_refreshed_step = -1
+                post_warmup_traffic = self._traffic_context(reset_initial_speed_mps)
+                post_warmup_front_distance = float(
+                    post_warmup_traffic["front_vehicle_distance"]
+                )
+                post_warmup_front_clear = (
+                    not math.isfinite(post_warmup_front_distance)
+                    or post_warmup_front_distance >= self.npc_start_front_clearance_m
+                )
+                if (
+                    reset_route_guided_used
+                    and not self.collection_mode
+                    and not post_warmup_front_clear
+                ):
+                    last_reset_error = RuntimeError(
+                        "Unsafe formal reset after envmodel warmup: "
+                        f"front_vehicle_distance={post_warmup_front_distance:.3f}m "
+                        f"clearance={self.npc_start_front_clearance_m:.3f}m"
+                    )
+                    self.reset_fail_count += 1
+                    reset_stage(
+                        "reset_post_warmup_start_blocked",
+                        reset_attempt,
+                        front_vehicle_distance_m=post_warmup_front_distance,
+                        front_clearance_m=float(self.npc_start_front_clearance_m),
+                        nearby_npc_count=int(post_warmup_traffic["nearby_npc_count"]),
+                    )
+                    self._runtime_event(
+                        "carla_reset_retry",
+                        {
+                            "reason": str(last_reset_error),
+                            "reset_attempt": reset_attempt + 1,
+                            "reset_fail_count": int(self.reset_fail_count),
+                            "front_vehicle_distance_m": post_warmup_front_distance,
+                            "front_clearance_m": float(
+                                self.npc_start_front_clearance_m
+                            ),
+                        },
+                    )
+                    self._clear_all_actors()
+                    continue
+                self._last_reset_initial_speed_mps = float(reset_initial_speed_mps)
+                self._last_reset_route_progress_post_warmup = float(
+                    route_progress_post_warmup
+                )
+                self._last_reset_route_deviation_post_warmup = float(
+                    route_deviation_post_warmup
+                )
                 reset_stage(
                     "reset_warmup_complete",
                     reset_attempt,
+                    route_guided_used=bool(reset_route_guided_used),
+                    warmup_ticks=int(warmup_ticks),
+                    initial_speed_mps=float(reset_initial_speed_mps),
                     route_progress_post_warmup_m=float(route_progress_post_warmup),
                     route_deviation_post_warmup_m=float(route_deviation_post_warmup),
                     route_deviation_m=float(route_deviation_post_warmup),
@@ -2734,9 +2863,6 @@ class CarlaEnv(gym.Env):
         traffic = self._traffic_context(float(speed_mps))
         emergency_distance = max(2.5, min(7.0, 1.5 + float(speed_mps) * 0.55))
         front_distance = float("inf")
-        traffic_front_distance = float(traffic.get("front_vehicle_distance", float("inf")))
-        if math.isfinite(traffic_front_distance):
-            front_distance = min(front_distance, traffic_front_distance)
         if self.ego is not None:
             ego_transform = self.ego.get_transform()
             ego_location = ego_transform.location
@@ -2786,8 +2912,58 @@ class CarlaEnv(gym.Env):
         if self.collection_mode or self.adaptive_control_enabled:
             return target_control, force_drive
 
-        # 正式 RL 的安全由 cost/safety critic 学习；这里仅刷新前车诊断，不接管 actor。
-        self._formal_emergency_obstacle(speed_mps)
+        blocked, _ = self._formal_emergency_obstacle(speed_mps)
+        if blocked:
+            brake_request = 0.0
+            if speed_mps > 0.25:
+                brake_request = min(self.max_brake, 0.08 + 0.025 * float(speed_mps))
+            target_control[0] = 0.0
+            target_control[1] = max(target_control[1], brake_request)
+            force_drive = False
+            self.formal_actor_only_envelope_active = True
+            self.formal_actor_only_brake_request = float(brake_request)
+            self.formal_actor_only_envelope_reason = "front_obstacle_emergency"
+            return target_control, force_drive
+
+        low_speed_limit = max(float(self.min_ego_speed), float(self.anti_stall_speed))
+        route_deviation = float(getattr(self, "_last_route_deviation", 0.0))
+        low_speed_target = min(
+            float(self.target_speed_mps) * 0.72,
+            max(low_speed_limit, 4.0),
+        )
+        if (
+            speed_mps < low_speed_target
+            and route_deviation
+            <= max(4.0, self.steer_safety_lateral_threshold * 8.0)
+            and target_control[1] <= 1e-6
+        ):
+            throttle_floor = self._steer_aware_throttle_floor(
+                self.anti_stall_throttle,
+                target_control[2],
+            )
+            if target_control[0] < throttle_floor:
+                target_control[0] = throttle_floor
+                force_drive = True
+                self.min_moving_forced = True
+                self.formal_actor_only_envelope_active = True
+                self.formal_actor_only_throttle_cap = 1.0
+                self.formal_actor_only_envelope_reason = "low_speed_throttle_floor"
+        if (
+            speed_mps < low_speed_limit
+            and target_control[1] > 1e-6
+            and target_control[0] <= 0.05
+        ):
+            throttle_floor = self._steer_aware_throttle_floor(
+                self.min_moving_throttle,
+                target_control[2],
+            )
+            target_control[0] = max(target_control[0], throttle_floor)
+            target_control[1] = 0.0
+            force_drive = True
+            self.min_moving_forced = True
+            self.formal_actor_only_envelope_active = True
+            self.formal_actor_only_throttle_cap = 1.0
+            self.formal_actor_only_envelope_reason = "low_speed_brake_release"
         return target_control, force_drive
 
     def _steer_aware_throttle_floor(self, throttle_floor, steer):
@@ -3100,8 +3276,11 @@ class CarlaEnv(gym.Env):
 
         lateral_ratio = 0.0
         yaw_ratio = 0.0
+        route_deviation = float(getattr(self, "_last_route_deviation", 0.0))
         if self.steer_safety_lateral_threshold > 0.0:
-            lateral_ratio = abs(lateral_distance) / self.steer_safety_lateral_threshold
+            lateral_ratio = max(abs(lateral_distance), route_deviation) / (
+                self.steer_safety_lateral_threshold
+            )
         if self.steer_safety_yaw_threshold > 0.0:
             yaw_ratio = abs(yaw_error) / self.steer_safety_yaw_threshold
         severity = float(max(lateral_ratio, yaw_ratio))
@@ -3135,6 +3314,13 @@ class CarlaEnv(gym.Env):
         corrective_steer = float(np.clip(corrective_steer, -steer_limit, steer_limit))
         if abs(corrective_steer) < 1e-6:
             return steer
+        route_deviation = float(getattr(self, "_last_route_deviation", 0.0))
+        if (
+            self.steer_safety_lateral_threshold > 0.0
+            and route_deviation > self.steer_safety_lateral_threshold
+        ):
+            self.steer_safety_clamped = abs(steer - corrective_steer) > 1e-6
+            return corrective_steer
         if (
             not wrong_direction
             and steer * corrective_steer > 0.0
@@ -3308,7 +3494,9 @@ class CarlaEnv(gym.Env):
     def _action_to_control(self, action):  # NOSONAR
         action = np.clip(np.asarray(action, dtype=np.float32), self.action_space.low, self.action_space.high)
         accel, steer = action
-        formal_mode = not self.collection_mode
+        formal_mode = not self.collection_mode and not bool(
+            getattr(self, "_reset_envmodel_warmup_action_active", False)
+        )
         self.anti_stall_forced = False
         self.anti_stall_active = False
         self.min_moving_forced = False
@@ -3319,7 +3507,7 @@ class CarlaEnv(gym.Env):
         if accel > 0:
             throttle = np.clip(accel / 3, 0, 1)
             brake = 0.0
-        elif not formal_mode and accel < -self.brake_deadband:
+        elif accel < -self.brake_deadband:
             throttle = 0.0
             brake = np.clip((-accel - self.brake_deadband) / (3 - self.brake_deadband), 0, self.max_brake)
         else:
@@ -3329,6 +3517,28 @@ class CarlaEnv(gym.Env):
         speed = get_speed(self.ego)
         adaptive_context = None
         emergency_blocked = False
+        if (
+            formal_mode
+            and self.steer_safety_clamp
+            and self.ego is not None
+            and len(getattr(self, "path", []) or []) >= 2
+        ):
+            try:
+                route_progress, route_deviation = self._route_progress_and_deviation(
+                    self.ego.get_location(),
+                    reference_progress=self._last_route_progress,
+                )
+                self._last_route_progress_delta = max(
+                    0.0,
+                    route_progress - self._last_route_progress,
+                )
+                self._last_route_progress = max(
+                    self._last_route_progress,
+                    route_progress,
+                )
+                self._last_route_deviation = float(route_deviation)
+            except Exception:
+                pass
         if formal_mode and not self.adaptive_control_enabled:
             emergency_blocked = False
         else:
@@ -3342,10 +3552,12 @@ class CarlaEnv(gym.Env):
             self.low_speed_steps = 0
 
         steer_limit = self._actor_max_steer()
-        if formal_mode and self.adaptive_control_enabled and adaptive_context is not None:
-            steer_limit = adaptive_context["adaptive_steer_limit"]
+        if formal_mode and (self.adaptive_control_enabled or self.steer_safety_clamp):
+            if adaptive_context is None:
+                adaptive_context = self._adaptive_control_context(speed)
+            steer_limit = min(steer_limit, adaptive_context["adaptive_steer_limit"])
         steer = float(np.clip(steer, -steer_limit, steer_limit))
-        if formal_mode and self.adaptive_control_enabled:
+        if formal_mode and self.steer_safety_clamp:
             steer = self._formal_steer_safety_limit(steer, adaptive_context)
 
         target_control = np.array([throttle, brake, steer], dtype=np.float32)
@@ -3734,6 +3946,7 @@ class CarlaEnv(gym.Env):
         if (
             not self.collection_pid_noise
             or not self._route_guided_pid_enabled()
+            or not self.collection_mode
             or self.collection_strict_route_active
             or self.collection_recovery_active
             or (
@@ -4901,6 +5114,18 @@ class CarlaEnv(gym.Env):
             ),
             "formal_start_yaw_delta_deg": float(
                 start_yaw_alignment.get("yaw_delta_deg", 0.0)
+            ),
+            "formal_envmodel_reset_warmup": bool(
+                self.formal_envmodel_reset_warmup
+            ),
+            "reset_route_guided_used": bool(self._last_reset_route_guided_used),
+            "reset_warmup_ticks": int(self._last_reset_warmup_ticks),
+            "reset_initial_speed_mps": float(self._last_reset_initial_speed_mps),
+            "reset_route_progress_post_warmup_m": float(
+                self._last_reset_route_progress_post_warmup
+            ),
+            "reset_route_deviation_post_warmup_m": float(
+                self._last_reset_route_deviation_post_warmup
             ),
             "emergency_blocked_consecutive_steps": int(
                 self.emergency_blocked_consecutive_steps
