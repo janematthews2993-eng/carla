@@ -1,9 +1,7 @@
 # ruff: noqa: E402
 """训练 envmodel：只执行环境采集和 latent 预训练。"""
 
-import json
 import os
-import runpy
 import sys
 
 import envparameter as envcfg
@@ -180,8 +178,6 @@ USER_RUNTIME_CONFIG = {
 USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
 ENV_MODEL_ENTRYPOINT_SCRIPT = "train_env_model.py"
 ENV_MODEL_TRAINING_PHASE = "env_model"
-FORMAL_RL_ENTRYPOINT_SCRIPT = "train_ego_rl.py"
-FORMAL_RL_TRAINING_PHASE = "formal_rl"
 
 # 算法配置派生值：由 USER_RUNTIME_CONFIG 生成，传给共享训练器。
 USER_ALGORITHM_CONFIG = envcfg.make_algorithm_config("env_model", USER_RUNTIME_CONFIG)
@@ -195,8 +191,6 @@ USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(
 USER_CLI_DEFAULTS = envcfg.make_cli_defaults("env_model", USER_RUNTIME_CONFIG)
 
 FORCE_ENVMODEL_RETRAIN_FLAG = "--force-envmodel-retrain"
-ENVMODEL_HANDOFF_PREFLIGHT_ENV = "SAFE_E2E_ENVMODEL_HANDOFF_PREFLIGHT"
-
 LOCKED_ENVMODEL_STEP_CLI_OPTIONS = frozenset(
     {
         "--initial_collection_steps",
@@ -229,82 +223,6 @@ def _is_help_requested(argv):
     return any(arg in ("-h", "--help") for arg in _argv_list(argv))
 
 
-def _load_existing_envmodel_metadata():
-    metadata_path = os.path.join(USER_ENV_MODEL_DIR, "metadata.json")
-    if not os.path.exists(metadata_path):
-        return None
-    try:
-        with open(metadata_path, encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, json.JSONDecodeError) as exc:
-        raise RuntimeError(f"envmodel metadata 无法读取：{metadata_path}") from exc
-
-
-def _existing_envmodel_is_complete(metadata):
-    if not isinstance(metadata, dict):
-        return False
-    if str(metadata.get("phase", "")) != "latent_pretraining_complete":
-        return False
-    required_paths = [
-        os.path.join(USER_ENV_MODEL_DIR, "latent.pth"),
-        os.path.join(USER_ENV_MODEL_DIR, "replay_buffer.pt"),
-        os.path.join(USER_ENV_MODEL_DIR, "metadata.json"),
-    ]
-    if any(not os.path.exists(path) for path in required_paths):
-        return False
-    for key in ("collection_step", "latent_pretrain_step", "replay_samples"):
-        try:
-            if int(metadata.get(key, 0)) <= 0:
-                return False
-        except (TypeError, ValueError):
-            return False
-    return True
-
-
-def _formal_rl_handoff_argv():
-    target_script = os.path.join(envcfg.PROJECT_ROOT, FORMAL_RL_ENTRYPOINT_SCRIPT)
-    argv = [
-        target_script,
-        "--env-model-dir",
-        os.path.abspath(USER_ENV_MODEL_DIR),
-    ]
-    if os.environ.get(ENVMODEL_HANDOFF_PREFLIGHT_ENV, "").strip() == "1":
-        argv.append("--formal-rl-preflight")
-    return argv
-
-
-def handoff_to_formal_rl_if_envmodel_complete(force_retrain):
-    metadata = _load_existing_envmodel_metadata()
-    if force_retrain or not _existing_envmodel_is_complete(metadata):
-        return False
-
-    os.environ["CUDA_DEVICE_ORDER"] = "PCI_BUS_ID"
-    os.environ["CUDA_VISIBLE_DEVICES"] = "0"
-    os.environ["SAFE_E2E_EXPECT_ENTRYPOINT"] = FORMAL_RL_ENTRYPOINT_SCRIPT
-    os.environ["SAFE_E2E_EXPECT_PHASE"] = FORMAL_RL_TRAINING_PHASE
-
-    target_argv = _formal_rl_handoff_argv()
-    print("=" * 72)
-    print("ENVMODEL_COMPLETE_HANDOFF_TO_FORMAL_RL=1")
-    print(f"SOURCE_ENTRYPOINT={ENV_MODEL_ENTRYPOINT_SCRIPT}")
-    print(f"TARGET_ENTRYPOINT={FORMAL_RL_ENTRYPOINT_SCRIPT}")
-    print(f"TARGET_PHASE={FORMAL_RL_TRAINING_PHASE}")
-    print("WILL_COLLECT_ENVIRONMENT_DATA=0")
-    print(f"ENV_MODEL_DIR={os.path.abspath(USER_ENV_MODEL_DIR)}")
-    print(f"ENV_MODEL_PHASE={metadata.get('phase')}")
-    print("=" * 72)
-    sys.stdout.flush()
-    sys.stderr.flush()
-
-    previous_argv = sys.argv[:]
-    try:
-        sys.argv = target_argv
-        runpy.run_path(target_argv[0], run_name="__main__")
-    finally:
-        sys.argv = previous_argv
-    return True
-
-
 def reject_envmodel_step_cli_overrides(argv):
     """禁止 CLI 覆盖 envmodel 采集/学习步数，步数只能改本文件 USER_* 常量。"""
     cli_args = _argv_list(argv)
@@ -323,6 +241,9 @@ def _print_env_model_startup_banner():
     print(f"ENTRYPOINT={ENV_MODEL_ENTRYPOINT_SCRIPT}")
     print(f"TRAINING_PHASE={ENV_MODEL_TRAINING_PHASE}")
     print("WILL_COLLECT_ENVIRONMENT_DATA=1")
+    print("WILL_TRAIN_ENVMODEL=1")
+    print("WILL_RUN_FORMAL_RL=0")
+    print("ENVMODEL_COMPLETE_HANDOFF_TO_FORMAL_RL=0")
     print(f"INITIAL_COLLECTION_STEPS={USER_INITIAL_COLLECTION_STEPS}")
     print(f"INITIAL_LEARNING_STEPS={USER_INITIAL_LEARNING_STEPS}")
     print(f"ENV_MODEL_DIR={os.path.abspath(USER_ENV_MODEL_DIR)}")
@@ -338,6 +259,7 @@ def _print_env_model_startup_banner():
 
 def _run(argv=None):
     force_retrain, cli_args = _extract_force_envmodel_retrain_flag(argv)
+    del force_retrain
     envcfg.reject_carla_environment_cli_overrides(cli_args, "train_env_model.py")
     validate_entrypoint_environment_expectation(
         ENV_MODEL_ENTRYPOINT_SCRIPT,
@@ -356,10 +278,6 @@ def _run(argv=None):
 
 
 def main(argv=None):
-    force_retrain, cli_args = _extract_force_envmodel_retrain_flag(argv)
-    if not _is_help_requested(cli_args):
-        if handoff_to_formal_rl_if_envmodel_complete(force_retrain):
-            return
     with runtime_logging_context(
         "train_env_model",
         argv=argv,

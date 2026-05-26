@@ -226,6 +226,17 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
         params["minimum_spawned_npc_vehicles"]
         == envcfg.USER_MINIMUM_SPAWNED_NPC_VEHICLES
     )
+    assert train_env_model.USER_CLI_DEFAULTS["training_phase"] == "env_model"
+    assert train_env_model.USER_CLI_DEFAULTS["entrypoint_script"] == "train_env_model.py"
+    assert (
+        train_env_model.USER_CLI_DEFAULTS["training_start_mode"]
+        == "restart_from_collection"
+    )
+    assert train_env_model.USER_ALGORITHM_CONFIG["collect_with_policy"] is False
+    assert (
+        train_env_model.USER_ALGORITHM_CONFIG["freeze_latent_during_formal_rl"]
+        is False
+    )
     assert params["collection_route_coverage_max_extra_fraction"] == pytest.approx(
         0.00
     )
@@ -292,6 +303,37 @@ def test_train_env_model_rejects_envmodel_step_cli_overrides():
     for option in locked_options:
         with pytest.raises(RuntimeError, match="采集/学习步数只能修改"):
             train_env_model.reject_envmodel_step_cli_overrides([option])
+
+
+def test_train_env_model_main_never_handoffs_to_formal_rl(monkeypatch):
+    import train_env_model
+
+    called = {}
+
+    class NullRuntimeLoggingContext:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return None
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+    def fake_run(argv=None):
+        called["argv"] = list(argv or [])
+
+    monkeypatch.setattr(
+        train_env_model,
+        "runtime_logging_context",
+        NullRuntimeLoggingContext,
+    )
+    monkeypatch.setattr(train_env_model, "_run", fake_run)
+
+    train_env_model.main([])
+
+    assert called["argv"] == []
+    assert not hasattr(train_env_model, "handoff_to_formal_rl_if_envmodel_complete")
 
 
 def test_train_safe_common_cannot_override_collection_curriculum():
