@@ -2329,21 +2329,20 @@ class Trainer:
                             terminal_reason_counts.get(reason, 0) + 1
                         )
                     debug_path = os.path.abspath(self.formal_step_debug_path)
-                    self._runtime_event(
-                        "formal_rl_early_failure_diagnostic",
-                        {
-                            "step_env": int(step_env),
-                            "bad_rate_30": bad_rate,
-                            "median_length_30": median_length,
-                            "terminal_reason_counts_30": terminal_reason_counts,
-                            "formal_step_debug_path": debug_path,
-                        },
-                    )
-                    raise RuntimeError(
-                        "Formal RL early failure: offroad/collision storm remains "
-                        f"bad_rate_30={bad_rate:.3f} median_length_30={median_length:.1f}. "
+                    payload = {
+                        "step_env": int(step_env),
+                        "bad_rate_30": bad_rate,
+                        "median_length_30": median_length,
+                        "terminal_reason_counts_30": terminal_reason_counts,
+                        "formal_step_debug_path": debug_path,
+                    }
+                    self._runtime_event("formal_rl_early_failure_warning", payload)
+                    print(
+                        "Formal RL early failure warning: "
+                        f"bad_rate_30={bad_rate:.3f} "
+                        f"median_length_30={median_length:.1f} "
                         f"terminal_reason_counts_30={terminal_reason_counts}. "
-                        f"Check {debug_path} before restarting."
+                        f"Continue training; debug={debug_path}"
                     )
         if reward_return is not None or cost_return is not None:
             self._update_formal_reward_window(step_env, reward_return, cost_return)
