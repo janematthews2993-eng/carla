@@ -2186,7 +2186,6 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "formal_pid_forbidden": True,
         "formal_rl_disable_anti_stall": True,
         "formal_speed_limit_control_enabled": False,
-        "steer_safety_clamp": True,
         "adaptive_control_enabled": False,
         "formal_curriculum_enabled": False,
         "formal_npc_curriculum_enabled": False,
