@@ -624,13 +624,7 @@ def _apply_formal_rl_runtime_environment_overrides():
     )
     USER_ENVIRONMENT_PARAMS["number_of_vehicles"] = contract_npc_vehicles
     USER_ENVIRONMENT_PARAMS["minimum_spawned_npc_vehicles"] = contract_minimum_spawned
-    USER_ENVIRONMENT_PARAMS["show_pygame_window"] = False
-    USER_ENVIRONMENT_PARAMS["enable_display"] = False
-    USER_ENVIRONMENT_PARAMS["show_opencv_display"] = False
-    USER_ENVIRONMENT_PARAMS["show_formal_reward_window"] = False
-    USER_ENVIRONMENT_PARAMS["show_all_visualization_pages"] = False
     USER_ENVIRONMENT_PARAMS["spectator"] = False
-    USER_ENVIRONMENT_PARAMS["carla_no_rendering_mode"] = False
     USER_ENVIRONMENT_PARAMS["formal_align_start_yaw_to_road"] = False
     USER_ENVIRONMENT_PARAMS["formal_envmodel_reset_warmup"] = True
     USER_ENVIRONMENT_PARAMS["formal_envmodel_reset_speed_cap_mps"] = (
@@ -648,9 +642,16 @@ def _apply_formal_rl_runtime_environment_overrides():
         "contract_minimum_spawned_npc_vehicles": contract_minimum_spawned,
         "runtime_number_of_vehicles": contract_npc_vehicles,
         "runtime_minimum_spawned_npc_vehicles": contract_minimum_spawned,
-        "runtime_pygame_window": False,
+        "runtime_carla_ue4_window": USER_ENVIRONMENT_PARAMS["show_carla_ue4_window"],
+        "runtime_pygame_window": USER_ENVIRONMENT_PARAMS["show_pygame_window"],
+        "runtime_opencv_display": USER_ENVIRONMENT_PARAMS["show_opencv_display"],
+        "runtime_reward_cost_window": USER_ENVIRONMENT_PARAMS[
+            "show_formal_reward_window"
+        ],
         "runtime_spectator": False,
-        "runtime_no_rendering_mode": False,
+        "runtime_no_rendering_mode": USER_ENVIRONMENT_PARAMS[
+            "carla_no_rendering_mode"
+        ],
         "runtime_align_start_yaw_to_road": False,
         "runtime_formal_envmodel_reset_warmup": True,
         "runtime_formal_envmodel_reset_speed_cap_mps": (
@@ -875,7 +876,13 @@ def _run_formal_rl_preflight(argv=None):
         f"{USER_ENVIRONMENT_PARAMS['number_of_vehicles']} "
         "runtime_minimum_spawned_npc_vehicles="
         f"{USER_ENVIRONMENT_PARAMS['minimum_spawned_npc_vehicles']} "
+        "runtime_carla_ue4_window="
+        f"{USER_ENVIRONMENT_PARAMS['show_carla_ue4_window']} "
         f"runtime_pygame_window={USER_ENVIRONMENT_PARAMS['show_pygame_window']} "
+        "runtime_opencv_display="
+        f"{USER_ENVIRONMENT_PARAMS['show_opencv_display']} "
+        "runtime_reward_cost_window="
+        f"{USER_ENVIRONMENT_PARAMS['show_formal_reward_window']} "
         f"runtime_spectator={USER_ENVIRONMENT_PARAMS['spectator']} "
         f"runtime_no_rendering={USER_ENVIRONMENT_PARAMS['carla_no_rendering_mode']} "
         "runtime_align_start_yaw_to_road="

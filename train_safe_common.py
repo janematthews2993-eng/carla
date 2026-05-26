@@ -262,6 +262,7 @@ def _validate_runtime_entrypoint_guard(args):
 def _make_env_params(args, scenario):
     locked_params = getattr(args, "environment_params_overrides", None)
     env_params = envcfg.clone_config_value(locked_params if locked_params else params)
+    locked_visualization = locked_params if locked_params else {}
     collection_plan = envcfg.make_collection_curriculum_plan(
         getattr(args, "initial_collection_steps", 0)
     )
@@ -270,13 +271,33 @@ def _make_env_params(args, scenario):
         {
             "start": list(scenario_config["start"]),
             "destination": list(scenario_config["destination"]),
-            "enable_display": bool(args.enable_display),
-            "show_opencv_display": bool(args.show_opencv_display),
-            "show_all_visualization_pages": bool(args.show_all_visualization_pages),
-            "show_carla_ue4_window": not bool(args.carla_render_offscreen),
-            "show_pygame_window": bool(args.enable_display),
+            "enable_display": bool(
+                locked_visualization.get("enable_display", args.enable_display)
+            ),
+            "show_opencv_display": bool(
+                locked_visualization.get(
+                    "show_opencv_display", args.show_opencv_display
+                )
+            ),
+            "show_all_visualization_pages": bool(
+                locked_visualization.get(
+                    "show_all_visualization_pages",
+                    args.show_all_visualization_pages,
+                )
+            ),
+            "show_carla_ue4_window": bool(
+                locked_visualization.get(
+                    "show_carla_ue4_window", not bool(args.carla_render_offscreen)
+                )
+            ),
+            "show_pygame_window": bool(
+                locked_visualization.get("show_pygame_window", args.enable_display)
+            ),
             "show_formal_reward_window": bool(
-                getattr(args, "show_formal_reward_window", False)
+                locked_visualization.get(
+                    "show_formal_reward_window",
+                    getattr(args, "show_formal_reward_window", False),
+                )
             ),
             "collection_explore_fraction": collection_plan["explore_fraction"],
             "collection_mixed_fraction": collection_plan["mixed_fraction"],

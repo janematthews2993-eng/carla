@@ -326,6 +326,13 @@ def _print_env_model_startup_banner():
     print(f"INITIAL_COLLECTION_STEPS={USER_INITIAL_COLLECTION_STEPS}")
     print(f"INITIAL_LEARNING_STEPS={USER_INITIAL_LEARNING_STEPS}")
     print(f"ENV_MODEL_DIR={os.path.abspath(USER_ENV_MODEL_DIR)}")
+    print(
+        "WINDOWS="
+        f"carla_ue4={USER_ENVIRONMENT_PARAMS['show_carla_ue4_window']} "
+        f"pygame={USER_ENVIRONMENT_PARAMS['show_pygame_window']} "
+        f"opencv={USER_ENVIRONMENT_PARAMS['show_opencv_display']} "
+        f"reward_cost={USER_ENVIRONMENT_PARAMS['show_formal_reward_window']}"
+    )
     print("=" * 72)
 
 
