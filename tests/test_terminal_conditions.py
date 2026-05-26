@@ -28,6 +28,8 @@ def _base_terminal_env(collection_mode=True):
     env.solid_or_offroad_consecutive_steps = 0
     env._effective_solid_or_offroad_terminal_grace_steps = 0
     env._last_route_deviation_active = False
+    env._last_solid_line_touch_active = False
+    env._last_lane_invasion_solid_active = False
     env.route_deviation_consecutive_steps = 0
     env._effective_route_deviation_grace_steps = 0
     env._last_route_deviation = 6.1
@@ -207,24 +209,59 @@ def test_collection_solid_or_offroad_grace_still_terminates_after_limit():
     assert env.terminal_reason == "solid_or_offroad_wheel"
 
 
-def test_formal_solid_or_offroad_waits_for_route_deviation():
+def test_formal_solid_line_touch_terminates_without_route_deviation():
     env = _base_terminal_env(collection_mode=False)
     env.formal_terminate_on_solid_or_offroad = True
     env._effective_solid_or_offroad_terminal_grace_steps = 0
 
     def refresh_violation_counters():
         env._last_solid_or_offroad_active = True
+        env._last_solid_line_touch_active = True
         env.solid_or_offroad_consecutive_steps = 1
         env._last_route_deviation_active = False
         env.route_deviation_consecutive_steps = 0
+        env._last_route_deviation = 1.5
         env._last_offroad_active = False
         env.offroad_consecutive_steps = 0
-        env._last_boundary_violation = {"source": "lane_invasion_sensor"}
+        env._last_boundary_violation = {
+            "source": "solid_line_touch",
+            "wheel_index": 2,
+            "side": "right",
+            "marking": "Solid",
+        }
 
     env._refresh_violation_counters = refresh_violation_counters
 
-    assert env._terminal() is False
-    assert env.terminal_reason == ""
+    assert env._terminal() is True
+    assert env.isSolidOrOffroad is True
+    assert env.isOutOfLane is True
+    assert env.isOutOfRoute is False
+    assert env.terminal_reason == "solid_line_touch"
+
+
+def test_formal_lane_invasion_solid_terminates_without_route_deviation():
+    env = _base_terminal_env(collection_mode=False)
+    env.formal_terminate_on_solid_or_offroad = True
+
+    def refresh_violation_counters():
+        env._last_solid_or_offroad_active = True
+        env._last_lane_invasion_solid_active = True
+        env.solid_or_offroad_consecutive_steps = 1
+        env._last_route_deviation_active = False
+        env.route_deviation_consecutive_steps = 0
+        env._last_route_deviation = 2.0
+        env._last_offroad_active = False
+        env.offroad_consecutive_steps = 0
+        env._last_boundary_violation = {
+            "source": "lane_invasion_sensor",
+            "wheel_index": -1,
+            "marking": "Solid",
+        }
+
+    env._refresh_violation_counters = refresh_violation_counters
+
+    assert env._terminal() is True
+    assert env.terminal_reason == "solid_line_touch"
 
 
 def test_formal_solid_or_offroad_with_route_deviation_terminates():
@@ -249,6 +286,79 @@ def test_formal_solid_or_offroad_with_route_deviation_terminates():
     assert env.isSolidOrOffroad is True
     assert env.isOutOfRoute is True
     assert env.terminal_reason == "solid_or_offroad_route_deviation"
+
+
+@pytest.mark.parametrize("wheel_index", [0, 1, 2, 3])
+def test_any_wheel_touching_solid_line_is_detected(wheel_index):
+    env = object.__new__(CarlaEnv)
+    env.ego = SimpleNamespace(get_location=lambda: carla.Location(x=0.0, y=0.0))
+    env.map = SimpleNamespace()
+    env.solid_lane_marking_types = frozenset({"Solid"})
+    env.solid_line_touch_margin_m = 0.20
+    env._last_boundary_violation = {}
+    waypoint = SimpleNamespace(
+        transform=carla.Transform(
+            carla.Location(x=0.0, y=0.0, z=0.0),
+            carla.Rotation(yaw=0.0),
+        ),
+        lane_width=4.0,
+        left_lane_marking=SimpleNamespace(type=carla.LaneMarkingType.Broken),
+        right_lane_marking=SimpleNamespace(type=carla.LaneMarkingType.Solid),
+    )
+    wheel_locations = [carla.Location(x=float(i), y=0.0, z=0.0) for i in range(4)]
+    wheel_locations[wheel_index] = carla.Location(
+        x=float(wheel_index),
+        y=1.81,
+        z=0.0,
+    )
+    env._ego_wheel_locations = lambda: wheel_locations
+    env._get_driving_waypoint = lambda *args, **kwargs: waypoint
+
+    wheel_offroad, solid_boundary, solid_line_touch = (
+        CarlaEnv._wheel_solid_or_offroad_active(env)
+    )
+
+    assert wheel_offroad is False
+    assert solid_boundary is False
+    assert solid_line_touch is True
+    assert env._last_boundary_violation["source"] == "solid_line_touch"
+    assert env._last_boundary_violation["wheel_index"] == wheel_index
+    assert env._last_boundary_violation["side"] == "right"
+    assert env._last_boundary_violation["marking"] == "Solid"
+    assert env._last_boundary_violation["lane_half_width"] == pytest.approx(2.0)
+
+
+def test_broken_line_touch_is_not_solid_line_touch():
+    env = object.__new__(CarlaEnv)
+    env.ego = SimpleNamespace(get_location=lambda: carla.Location(x=0.0, y=0.0))
+    env.map = SimpleNamespace()
+    env.solid_lane_marking_types = frozenset({"Solid"})
+    env.solid_line_touch_margin_m = 0.20
+    env._last_boundary_violation = {}
+    waypoint = SimpleNamespace(
+        transform=carla.Transform(
+            carla.Location(x=0.0, y=0.0, z=0.0),
+            carla.Rotation(yaw=0.0),
+        ),
+        lane_width=4.0,
+        left_lane_marking=SimpleNamespace(type=carla.LaneMarkingType.Broken),
+        right_lane_marking=SimpleNamespace(type=carla.LaneMarkingType.Broken),
+    )
+    env._ego_wheel_locations = lambda: [
+        carla.Location(x=0.0, y=1.81, z=0.0),
+        carla.Location(x=1.0, y=0.0, z=0.0),
+        carla.Location(x=2.0, y=0.0, z=0.0),
+        carla.Location(x=3.0, y=0.0, z=0.0),
+    ]
+    env._get_driving_waypoint = lambda *args, **kwargs: waypoint
+
+    wheel_offroad, solid_boundary, solid_line_touch = (
+        CarlaEnv._wheel_solid_or_offroad_active(env)
+    )
+
+    assert wheel_offroad is False
+    assert solid_boundary is False
+    assert solid_line_touch is False
 
 
 def test_collection_offroad_grace_delays_then_terminates():

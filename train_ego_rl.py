@@ -678,6 +678,8 @@ def _apply_formal_rl_runtime_environment_overrides():
         "runtime_offroad_terminal": False,
         "runtime_route_deviation_terminal": False,
         "runtime_solid_or_offroad_terminal": True,
+        "runtime_solid_line_touch_terminal": True,
+        "runtime_route_deviation_required_for_solid_line_touch": False,
         "runtime_route_deviation_detector": True,
         "runtime_route_deviation_terminal_distance_m": 6.0,
         "runtime_route_deviation_grace_steps": 0,
@@ -863,6 +865,10 @@ def _print_formal_rl_startup_banner(metadata):
         f"{USER_ENVIRONMENT_PARAMS.get('steer_safety_clamp', False)}"
     )
     print(
+        "FORMAL_SOLID_LINE_TOUCH_TERMINAL=True "
+        "ROUTE_DEVIATION_REQUIRED_FOR_SOLID_LINE_TOUCH=False"
+    )
+    print(
         "FORMAL_RL_CONTROL="
         "actor_only_no_pid_no_route_guided_no_env_anti_stall_"
         f"reset_warmup={USER_FORMAL_ENVMODEL_RESET_WARMUP}_"
@@ -935,6 +941,8 @@ def _run_formal_rl_preflight(argv=None):
         f"runtime_no_rendering={USER_ENVIRONMENT_PARAMS['carla_no_rendering_mode']} "
         "runtime_align_start_yaw_to_road="
         f"{USER_ENVIRONMENT_PARAMS.get('formal_align_start_yaw_to_road', False)} "
+        "runtime_solid_line_touch_terminal=True "
+        "runtime_route_deviation_required_for_solid_line_touch=False "
         "runtime_formal_envmodel_reset_warmup="
         f"{USER_ENVIRONMENT_PARAMS.get('formal_envmodel_reset_warmup', False)} "
         "runtime_steer_safety_clamp="

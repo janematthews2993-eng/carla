@@ -505,6 +505,8 @@ class CarlaEnv(gym.Env):
         self._last_solid_or_offroad_active = False
         self._last_wheel_offroad_active = False
         self._last_solid_boundary_active = False
+        self._last_solid_line_touch_active = False
+        self.solid_line_touch_margin_m = 0.20
         self._last_lane_invasion_solid_active = False
         self._last_lane_invasion_history_len = 0
         self._last_boundary_violation = {}
@@ -1118,6 +1120,7 @@ class CarlaEnv(gym.Env):
                 self._last_solid_or_offroad_active = False
                 self._last_wheel_offroad_active = False
                 self._last_solid_boundary_active = False
+                self._last_solid_line_touch_active = False
                 self._last_lane_invasion_solid_active = False
                 self._last_lane_invasion_history_len = 0
                 self._last_boundary_violation = {}
@@ -2729,6 +2732,36 @@ class CarlaEnv(gym.Env):
             return marking, "left", lateral_offset
         return None, None, lateral_offset
 
+    def _solid_line_touch_for_wheel(self, location, reference_waypoint):
+        if reference_waypoint is None:
+            return None
+        lateral_offset = self._lateral_offset_from_waypoint(location, reference_waypoint)
+        half_width = max(0.0, float(getattr(reference_waypoint, "lane_width", 3.5)) * 0.5)
+        touch_margin = max(
+            0.0,
+            float(getattr(self, "solid_line_touch_margin_m", 0.20)),
+        )
+        touch_threshold = max(0.0, half_width - touch_margin)
+        if lateral_offset >= touch_threshold:
+            marking = getattr(reference_waypoint, "right_lane_marking", None)
+            side = "right"
+        elif lateral_offset <= -touch_threshold:
+            marking = getattr(reference_waypoint, "left_lane_marking", None)
+            side = "left"
+        else:
+            return None
+        if marking is None or not self._is_solid_like_lane_marking(marking):
+            return None
+        return {
+            "source": "solid_line_touch",
+            "side": side,
+            "lateral_offset": float(lateral_offset),
+            "lane_half_width": float(half_width),
+            "touch_margin": float(touch_margin),
+            "distance_to_line": float(half_width - abs(lateral_offset)),
+            "marking": self._lane_marking_type_name(marking),
+        }
+
     def _lane_invasion_solid_active(self):
         sensor = getattr(self, "lane_invasion_sensor", None)
         if sensor is None:
@@ -2752,12 +2785,13 @@ class CarlaEnv(gym.Env):
 
     def _wheel_solid_or_offroad_active(self):
         if self.ego is None or self.map is None:
-            return False, False
+            return False, False, False
         reference_waypoint = self._get_driving_waypoint(
             self.ego.get_location(),
             project_to_road=True)
         wheel_offroad_active = False
         solid_boundary_active = False
+        solid_line_touch_active = False
         wheel_offroad_projection_tolerance_m = 0.35
         for wheel_index, wheel_location in enumerate(self._ego_wheel_locations()):
             wheel_waypoint = self._get_driving_waypoint(
@@ -2795,6 +2829,21 @@ class CarlaEnv(gym.Env):
                         }
                     )
                 break
+            touch_violation = self._solid_line_touch_for_wheel(
+                wheel_location,
+                reference_waypoint,
+            )
+            if touch_violation is not None:
+                solid_line_touch_active = True
+                touch_violation.update(
+                    {
+                        "wheel_index": int(wheel_index),
+                        "x": float(wheel_location.x),
+                        "y": float(wheel_location.y),
+                    }
+                )
+                self._last_boundary_violation = touch_violation
+                break
             marking, side, lateral_offset = self._solid_boundary_marking_for_wheel(
                 wheel_location,
                 reference_waypoint)
@@ -2810,16 +2859,24 @@ class CarlaEnv(gym.Env):
                     "marking": self._lane_marking_type_name(marking),
                 }
                 break
-        return wheel_offroad_active, solid_boundary_active
+        return wheel_offroad_active, solid_boundary_active, solid_line_touch_active
 
     def _solid_or_offroad_boundary_exceeded(self):
         self._last_boundary_violation = {}
         lane_invasion_solid_active = self._lane_invasion_solid_active()
-        wheel_offroad_active, solid_boundary_active = self._wheel_solid_or_offroad_active()
+        wheel_offroad_active, solid_boundary_active, solid_line_touch_active = (
+            self._wheel_solid_or_offroad_active()
+        )
         self._last_lane_invasion_solid_active = bool(lane_invasion_solid_active)
         self._last_wheel_offroad_active = bool(wheel_offroad_active)
         self._last_solid_boundary_active = bool(solid_boundary_active)
-        return bool(lane_invasion_solid_active or wheel_offroad_active or solid_boundary_active)
+        self._last_solid_line_touch_active = bool(solid_line_touch_active)
+        return bool(
+            lane_invasion_solid_active
+            or wheel_offroad_active
+            or solid_boundary_active
+            or solid_line_touch_active
+        )
 
     def _refresh_violation_counters(self):
         route_deviation_active = bool(self._route_deviation_exceeded())
@@ -4742,6 +4799,32 @@ class CarlaEnv(gym.Env):
             and self.route_deviation_consecutive_steps
             > self._effective_route_deviation_grace_steps
         )
+        solid_line_touch_terminal_ready = bool(
+            formal_mode
+            and self.formal_terminate_on_solid_or_offroad
+            and (
+                self._last_solid_line_touch_active
+                or self._last_lane_invasion_solid_active
+            )
+        )
+        if solid_line_touch_terminal_ready:
+            violation = dict(self._last_boundary_violation or {})
+            print(
+                'Solid line touch! Episode %d cost %d steps '
+                'route_deviation %.2fm source %s wheel %s side %s marking %s .' % (
+                    self.reset_step,
+                    self.time_step,
+                    self._last_route_deviation,
+                    violation.get("source", "unknown"),
+                    violation.get("wheel_index", "unknown"),
+                    violation.get("side", ""),
+                    violation.get("marking", ""),
+                )
+            )
+            self.isOutOfLane = True
+            self.isSolidOrOffroad = True
+            self.terminal_reason = "solid_line_touch"
+            return True
         if solid_or_offroad_terminal_ready and (
             not formal_mode or route_deviation_terminal_ready
         ):
@@ -4989,6 +5072,11 @@ class CarlaEnv(gym.Env):
                 "wheel_boundary_detector": "physics_wheels_with_bbox_fallback",
                 "lane_invasion_sensor": True,
                 "wheel_boundary_terminal_phase": "all_modes",
+                "solid_line_touch_terminal": True,
+                "route_deviation_required_for_solid_line_touch": False,
+                "solid_line_touch_margin_m": float(
+                    getattr(self, "solid_line_touch_margin_m", 0.20)
+                ),
             },
             "reference_route": {
                 "source": "configured_start_to_destination"
@@ -5283,6 +5371,10 @@ class CarlaEnv(gym.Env):
             ),
             "wheel_offroad_active": bool(self._last_wheel_offroad_active),
             "solid_boundary_active": bool(self._last_solid_boundary_active),
+            "solid_line_touch_active": bool(self._last_solid_line_touch_active),
+            "solid_line_touch_margin_m": float(
+                getattr(self, "solid_line_touch_margin_m", 0.20)
+            ),
             "lane_invasion_solid_active": bool(
                 self._last_lane_invasion_solid_active
             ),
@@ -5295,6 +5387,15 @@ class CarlaEnv(gym.Env):
             ),
             "boundary_violation_marking": str(
                 (self._last_boundary_violation or {}).get("marking", "")
+            ),
+            "boundary_violation_side": str(
+                (self._last_boundary_violation or {}).get("side", "")
+            ),
+            "boundary_lateral_offset_m": float(
+                (self._last_boundary_violation or {}).get("lateral_offset", 0.0)
+            ),
+            "boundary_lane_half_width_m": float(
+                (self._last_boundary_violation or {}).get("lane_half_width", 0.0)
             ),
             "route_deviation_consecutive_steps": int(self.route_deviation_consecutive_steps),
             "stuck_consecutive_steps": int(self.stuck_consecutive_steps),
