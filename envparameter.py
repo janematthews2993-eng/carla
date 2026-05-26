@@ -527,9 +527,6 @@ USER_ROUTE_GUIDED_MIN_START_THROTTLE = 0.38
 # route-guided reset 预热 tick：reset 后等待控制稳定的物理 tick 数。
 USER_ROUTE_GUIDED_RESET_WARMUP_TICKS = 20
 
-# formal RL reset 只在首帧前复用 envmodel 的 route-guided warmup 分布。
-USER_FORMAL_ENVMODEL_RESET_WARMUP = True
-
 # formal reset warmup 首帧速度上限：匹配 envmodel 首帧低速分布，正式 step 中再由 actor 加速。
 USER_FORMAL_ENVMODEL_RESET_SPEED_CAP_MPS = 2.20
 
@@ -1463,7 +1460,9 @@ def _base_environment_params(runtime_config=None):
             "route_guided_max_steer": USER_ROUTE_GUIDED_MAX_STEER,
             "route_guided_min_start_throttle": USER_ROUTE_GUIDED_MIN_START_THROTTLE,
             "route_guided_reset_warmup_ticks": USER_ROUTE_GUIDED_RESET_WARMUP_TICKS,
-            "formal_envmodel_reset_warmup": USER_FORMAL_ENVMODEL_RESET_WARMUP,
+            "formal_envmodel_reset_warmup": _runtime_bool(
+                runtime_config, "formal_envmodel_reset_warmup", False
+            ),
             "formal_envmodel_reset_speed_cap_mps": (
                 USER_FORMAL_ENVMODEL_RESET_SPEED_CAP_MPS
             ),

@@ -27,6 +27,10 @@ USER_RUN_NAME = "active"
 # 正式 RL 总环境步数：只控制 train_ego_rl.py 的 actor/critic 正式训练长度。
 USER_NUM_STEPS = 10000
 
+# 正式 RL 每回合 reset 前是否用 envmodel 同分布 route-guided PID 做短暂预热。
+# True 更稳定；False 更纯粹，但冷启动更容易停死或偏航。
+USER_FORMAL_ENVMODEL_RESET_WARMUP = True
+
 # 正式 RL 禁止先用小 replay 做离线 SAC；该路径会把随机 actor 推向满舵。
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
 
@@ -174,6 +178,7 @@ USER_RUNTIME_CONFIG = {
     "output_root": USER_OUTPUT_ROOT,
     "run_name": USER_RUN_NAME,
     "num_steps": USER_NUM_STEPS,
+    "formal_envmodel_reset_warmup": USER_FORMAL_ENVMODEL_RESET_WARMUP,
     "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
     "formal_bc_warmup_updates": USER_FORMAL_BC_WARMUP_UPDATES,
     "formal_critic_warmup_updates": USER_FORMAL_CRITIC_WARMUP_UPDATES,
@@ -626,7 +631,9 @@ def _apply_formal_rl_runtime_environment_overrides():
     USER_ENVIRONMENT_PARAMS["minimum_spawned_npc_vehicles"] = contract_minimum_spawned
     USER_ENVIRONMENT_PARAMS["spectator"] = False
     USER_ENVIRONMENT_PARAMS["formal_align_start_yaw_to_road"] = False
-    USER_ENVIRONMENT_PARAMS["formal_envmodel_reset_warmup"] = True
+    USER_ENVIRONMENT_PARAMS["formal_envmodel_reset_warmup"] = bool(
+        USER_FORMAL_ENVMODEL_RESET_WARMUP
+    )
     USER_ENVIRONMENT_PARAMS["formal_envmodel_reset_speed_cap_mps"] = (
         envcfg.USER_FORMAL_ENVMODEL_RESET_SPEED_CAP_MPS
     )
@@ -653,7 +660,9 @@ def _apply_formal_rl_runtime_environment_overrides():
             "carla_no_rendering_mode"
         ],
         "runtime_align_start_yaw_to_road": False,
-        "runtime_formal_envmodel_reset_warmup": True,
+        "runtime_formal_envmodel_reset_warmup": bool(
+            USER_FORMAL_ENVMODEL_RESET_WARMUP
+        ),
         "runtime_formal_envmodel_reset_speed_cap_mps": (
             envcfg.USER_FORMAL_ENVMODEL_RESET_SPEED_CAP_MPS
         ),
@@ -712,8 +721,13 @@ def _validate_formal_runtime_envmodel_binding():
         errors.append(f"start_yaw={start[5] if len(start) >= 6 else None}")
     if bool(USER_ENVIRONMENT_PARAMS.get("formal_align_start_yaw_to_road", True)):
         errors.append("formal_align_start_yaw_to_road=True")
-    if not bool(USER_ENVIRONMENT_PARAMS.get("formal_envmodel_reset_warmup", False)):
-        errors.append("formal_envmodel_reset_warmup=False")
+    if bool(USER_ENVIRONMENT_PARAMS.get("formal_envmodel_reset_warmup", False)) != bool(
+        USER_FORMAL_ENVMODEL_RESET_WARMUP
+    ):
+        errors.append(
+            "formal_envmodel_reset_warmup="
+            f"{USER_ENVIRONMENT_PARAMS.get('formal_envmodel_reset_warmup')}"
+        )
     if not bool(USER_ENVIRONMENT_PARAMS.get("steer_safety_clamp", False)):
         errors.append("steer_safety_clamp=False")
     if bool(USER_ENVIRONMENT_PARAMS.get("adaptive_control_enabled", True)):
@@ -782,6 +796,7 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"ENV_MODEL_DIR={USER_ENV_MODEL_DIR}")
     print(f"ENV_MODEL_SOURCE={metadata.get('source_log_dir')}")
     print(f"NUM_STEPS={USER_NUM_STEPS}")
+    print(f"FORMAL_RESET_WARMUP={USER_FORMAL_ENVMODEL_RESET_WARMUP}")
     runtime_override = USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY
     print(
         "ENVMODEL_CONTRACT_NPC_VEHICLES="
@@ -808,16 +823,13 @@ def _print_formal_rl_startup_banner(metadata):
         f"{USER_ENVIRONMENT_PARAMS.get('formal_align_start_yaw_to_road', False)}"
     )
     print(
-        "FORMAL_RESET_WARMUP="
-        f"{USER_ENVIRONMENT_PARAMS.get('formal_envmodel_reset_warmup', False)}"
-    )
-    print(
         "FORMAL_STEER_SAFETY_CLAMP="
         f"{USER_ENVIRONMENT_PARAMS.get('steer_safety_clamp', False)}"
     )
     print(
         "FORMAL_RL_CONTROL="
-        "actor_only_no_pid_no_route_guided_no_env_anti_stall_with_reset_warmup_and_steer_safety"
+        "actor_only_no_pid_no_route_guided_no_env_anti_stall_"
+        f"reset_warmup={USER_FORMAL_ENVMODEL_RESET_WARMUP}_and_steer_safety"
     )
     print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")
     print(f"FORMAL_BC_WARMUP_UPDATES={USER_FORMAL_BC_WARMUP_UPDATES}")
@@ -862,6 +874,8 @@ def _run_formal_rl_preflight(argv=None):
         f"training_start_mode={USER_CLI_DEFAULTS['training_start_mode']} "
         f"initial_collection_steps={USER_CLI_DEFAULTS['initial_collection_steps']} "
         f"initial_learning_steps={USER_CLI_DEFAULTS['initial_learning_steps']} "
+        f"num_steps={USER_NUM_STEPS} "
+        f"formal_envmodel_reset_warmup={USER_FORMAL_ENVMODEL_RESET_WARMUP} "
         f"formal_offline_warmup_updates={USER_FORMAL_OFFLINE_WARMUP_UPDATES} "
         f"formal_bc_warmup_updates={USER_FORMAL_BC_WARMUP_UPDATES} "
         f"formal_critic_warmup_updates={USER_FORMAL_CRITIC_WARMUP_UPDATES} "
