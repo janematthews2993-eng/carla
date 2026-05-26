@@ -56,6 +56,7 @@ from gym_carla.envs.sensors_manger import (
     Cameras,
     CollisionSensor,
     LaneInvasionSensor,
+    safe_stop_sensor,
 )
 from gym_carla.envs.bev_render import BirdeyeRender
 from gym_carla.envs.global_route_planner import GlobalRoutePlanner
@@ -4601,7 +4602,7 @@ class CarlaEnv(gym.Env):
         for sensor in self.sensor_list:
             try:
                 if sensor is not None:
-                    sensor.stop()
+                    safe_stop_sensor(sensor)
             except Exception:
                 pass
 

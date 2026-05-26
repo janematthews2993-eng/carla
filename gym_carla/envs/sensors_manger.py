@@ -47,6 +47,17 @@ except ImportError as exc:
     raise RuntimeError('cannot import pygame, make sure pygame package is installed') from exc
 
 
+def safe_stop_sensor(sensor):
+    if sensor is None:
+        return
+    try:
+        if hasattr(sensor, "is_listening") and not sensor.is_listening:
+            return
+        sensor.stop()
+    except Exception:
+        pass
+
+
 class CustomTimer:
     def __init__(self):
         try:
@@ -343,10 +354,7 @@ class CameraManager(object):
     def destroy(self):
         self.deactivate()
         if self.sensor is not None:
-            try:
-                self.sensor.stop()
-            except Exception:
-                pass
+            safe_stop_sensor(self.sensor)
             self.sensor.destroy()
 
     def deactivate(self):
@@ -378,6 +386,7 @@ class LaneInvasionSensor(object):
 
     def destroy(self):
         if self.sensor is not None:
+            safe_stop_sensor(self.sensor)
             self.sensor.destroy()
 
     @staticmethod
@@ -420,10 +429,7 @@ class CollisionSensor(object):
     def destroy(self):
         self.deactivate()
         if self.sensor is not None:
-            try:
-                self.sensor.stop()
-            except Exception:
-                pass
+            safe_stop_sensor(self.sensor)
             self.sensor.destroy()
 
     def deactivate(self):
@@ -465,6 +471,7 @@ class GnssSensor(object):
         self.sensor.listen(lambda event: GnssSensor._on_gnss_event(weak_self, event))
 
     def destroy(self):
+        safe_stop_sensor(self.sensor)
         self.sensor.destroy()
     
     def get_data(self):
@@ -502,6 +509,7 @@ class IMUSensor(object):
         return self.data
     
     def destroy(self):
+        safe_stop_sensor(self.sensor)
         self.sensor.destroy()
 
     @staticmethod
@@ -549,6 +557,7 @@ class RadarSensor(object):
             lambda radar_data: RadarSensor._Radar_callback(weak_self, radar_data))
     
     def destroy(self):
+        safe_stop_sensor(self.sensor)
         self.sensor.destroy()
     
     def get_data(self):
@@ -690,7 +699,7 @@ def run_simulation(args, client):
 
     finally:
         for s in sensor_list:
-            s.stop()
+            safe_stop_sensor(s)
             s.destroy()
         for v in vehicle_list:
             v.destroy()

@@ -19,6 +19,7 @@ import hashlib
 import os
 import glob
 from gym_carla.envs.misc import display_to_rgb
+from gym_carla.envs.sensors_manger import safe_stop_sensor
 
 try:
     import pygame
@@ -663,7 +664,7 @@ def _demo_exit_requested():
 
 def _destroy_demo_actors(client, world, original_settings, vehicle_list, sensor_list):
     for sensor in sensor_list:
-        sensor.stop()
+        safe_stop_sensor(sensor)
         sensor.destroy()
     for vehicle in vehicle_list:
         vehicle.destroy()
