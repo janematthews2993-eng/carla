@@ -677,8 +677,12 @@ def _apply_formal_rl_runtime_environment_overrides():
         "runtime_adaptive_control_enabled": False,
         "runtime_offroad_terminal": False,
         "runtime_route_deviation_terminal": False,
-        "runtime_solid_or_offroad_terminal": True,
-        "runtime_solid_line_touch_terminal": True,
+        "runtime_solid_or_offroad_terminal": bool(
+            USER_ENVIRONMENT_PARAMS["formal_terminate_on_solid_or_offroad"]
+        ),
+        "runtime_solid_line_touch_terminal": bool(
+            USER_ENVIRONMENT_PARAMS["formal_terminate_on_solid_or_offroad"]
+        ),
         "runtime_route_deviation_required_for_solid_line_touch": False,
         "runtime_route_deviation_detector": True,
         "runtime_route_deviation_terminal_distance_m": 6.0,
@@ -941,7 +945,8 @@ def _run_formal_rl_preflight(argv=None):
         f"runtime_no_rendering={USER_ENVIRONMENT_PARAMS['carla_no_rendering_mode']} "
         "runtime_align_start_yaw_to_road="
         f"{USER_ENVIRONMENT_PARAMS.get('formal_align_start_yaw_to_road', False)} "
-        "runtime_solid_line_touch_terminal=True "
+        "runtime_solid_line_touch_terminal="
+        f"{USER_ENVIRONMENT_PARAMS['formal_terminate_on_solid_or_offroad']} "
         "runtime_route_deviation_required_for_solid_line_touch=False "
         "runtime_formal_envmodel_reset_warmup="
         f"{USER_ENVIRONMENT_PARAMS.get('formal_envmodel_reset_warmup', False)} "

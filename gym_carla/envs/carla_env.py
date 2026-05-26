@@ -5072,7 +5072,9 @@ class CarlaEnv(gym.Env):
                 "wheel_boundary_detector": "physics_wheels_with_bbox_fallback",
                 "lane_invasion_sensor": True,
                 "wheel_boundary_terminal_phase": "all_modes",
-                "solid_line_touch_terminal": True,
+                "solid_line_touch_terminal": bool(
+                    self.formal_terminate_on_solid_or_offroad
+                ),
                 "route_deviation_required_for_solid_line_touch": False,
                 "solid_line_touch_margin_m": float(
                     getattr(self, "solid_line_touch_margin_m", 0.20)

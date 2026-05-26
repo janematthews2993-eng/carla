@@ -464,7 +464,8 @@ USER_SCENARIO_OVERRIDES = {
 # ------------------------------------------------------------------------------
 # 终止条件参数
 # ------------------------------------------------------------------------------
-# 终止规则：参考正式 RL 不因越界/压实线检测立即终止；该信号只进 cost/日志。
+# 终止规则：envmodel 采集和正式 RL 共用同一份边界终止契约。
+# 车轮碰实线/边界只记 cost/日志，不终止；偏离全局规划路线超过 6m 仍终止。
 USER_FORMAL_TERMINATE_ON_OFFROAD = False
 USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = False
 USER_FORMAL_TERMINATE_ON_ROUTE_DEVIATION = False
