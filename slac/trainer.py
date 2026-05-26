@@ -297,6 +297,13 @@ class Trainer:
             "formal_start_contract_yaw_deg",
             "formal_start_runtime_yaw_deg",
             "formal_start_yaw_delta_deg",
+            "formal_start_route_yaw_deg",
+            "formal_start_lane_yaw_deg",
+            "formal_start_contract_x",
+            "formal_start_contract_y",
+            "formal_start_runtime_x",
+            "formal_start_runtime_y",
+            "formal_start_projection_distance_m",
             "formal_envmodel_reset_warmup",
             "reset_route_guided_used",
             "reset_warmup_ticks",
@@ -319,6 +326,13 @@ class Trainer:
             "policy_start_accel_cap",
             "policy_unshaped_action_accel",
             "policy_unshaped_action_steer",
+            "boundary_violation_source",
+            "boundary_violation_wheel_index",
+            "boundary_violation_marking",
+            "wheel_offroad_active",
+            "solid_boundary_active",
+            "lane_invasion_solid_active",
+            "replay_buffer_samples",
         )
         self._validate_training_phase_boundaries()
 
@@ -2079,6 +2093,8 @@ class Trainer:
                 value = int(step_env)
             elif field == "terminal":
                 value = bool(info.get("terminal_reason"))
+            elif field == "replay_buffer_samples":
+                value = len(self.algo.buffer)
             else:
                 value = info.get(field, "")
             if isinstance(value, np.generic):

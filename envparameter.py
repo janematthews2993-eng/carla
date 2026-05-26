@@ -1202,6 +1202,7 @@ FORMAL_RL_SIGNATURE_RUNTIME_OVERRIDE_KEYS = frozenset(
         "formal_terminate_on_offroad",
         "formal_terminate_on_solid_or_offroad",
         "formal_terminate_on_route_deviation",
+        "terminate_on_route_deviation",
         "route_deviation_terminal_distance",
     }
 )
@@ -2193,6 +2194,7 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "formal_terminate_on_offroad": False,
         "formal_terminate_on_solid_or_offroad": True,
         "formal_terminate_on_route_deviation": False,
+        "terminate_on_route_deviation": True,
         "route_deviation_terminal_distance": 6.0,
         "solid_or_offroad_terminal_grace_steps": 0,
     }

@@ -529,6 +529,13 @@ class CarlaEnv(gym.Env):
             "contract_yaw_deg": 0.0,
             "runtime_yaw_deg": 0.0,
             "yaw_delta_deg": 0.0,
+            "route_yaw_deg": 0.0,
+            "lane_yaw_deg": 0.0,
+            "contract_x": 0.0,
+            "contract_y": 0.0,
+            "runtime_x": 0.0,
+            "runtime_y": 0.0,
+            "projection_distance_m": 0.0,
         }
 
         # action and observation space
@@ -1923,6 +1930,8 @@ class CarlaEnv(gym.Env):
     def _start_transform_for_reset(self):
         transform = vec2carla_transform(self.start)
         contract_yaw = float(transform.rotation.yaw)
+        contract_x = float(transform.location.x)
+        contract_y = float(transform.location.y)
         self._last_start_yaw_alignment = {
             "enabled": bool(self.formal_align_start_yaw_to_road),
             "applied": False,
@@ -1930,6 +1939,13 @@ class CarlaEnv(gym.Env):
             "contract_yaw_deg": contract_yaw,
             "runtime_yaw_deg": contract_yaw,
             "yaw_delta_deg": 0.0,
+            "route_yaw_deg": contract_yaw,
+            "lane_yaw_deg": contract_yaw,
+            "contract_x": contract_x,
+            "contract_y": contract_y,
+            "runtime_x": contract_x,
+            "runtime_y": contract_y,
+            "projection_distance_m": 0.0,
         }
         if (
             not self.formal_align_start_yaw_to_road
@@ -1954,14 +1970,33 @@ class CarlaEnv(gym.Env):
         lane_yaw = float(waypoint.transform.rotation.yaw)
         route_yaw = self._start_route_direction_yaw(waypoint.transform.location)
         runtime_yaw = self._yaw_aligned_to_route_direction(lane_yaw, route_yaw)
+        projected_location = waypoint.transform.location
+        projected_z = float(projected_location.z)
+        contract_z = float(transform.location.z)
+        projection_dx = float(projected_location.x) - contract_x
+        projection_dy = float(projected_location.y) - contract_y
+        transform.location.x = float(projected_location.x)
+        transform.location.y = float(projected_location.y)
+        transform.location.z = max(contract_z, projected_z + 0.05)
+        transform.rotation.pitch = float(waypoint.transform.rotation.pitch)
+        transform.rotation.roll = float(waypoint.transform.rotation.roll)
         transform.rotation.yaw = runtime_yaw
         self._last_start_yaw_alignment = {
             "enabled": True,
             "applied": True,
-            "source": "nearest_driving_waypoint_route_direction",
+            "source": "projected_driving_waypoint_route_direction",
             "contract_yaw_deg": contract_yaw,
             "runtime_yaw_deg": runtime_yaw,
             "yaw_delta_deg": self._normalize_degrees(runtime_yaw - contract_yaw),
+            "route_yaw_deg": float(runtime_yaw if route_yaw is None else route_yaw),
+            "lane_yaw_deg": lane_yaw,
+            "contract_x": contract_x,
+            "contract_y": contract_y,
+            "runtime_x": float(transform.location.x),
+            "runtime_y": float(transform.location.y),
+            "projection_distance_m": math.sqrt(
+                projection_dx * projection_dx + projection_dy * projection_dy
+            ),
         }
         return transform
 
@@ -5166,6 +5201,27 @@ class CarlaEnv(gym.Env):
             ),
             "formal_start_yaw_delta_deg": float(
                 start_yaw_alignment.get("yaw_delta_deg", 0.0)
+            ),
+            "formal_start_route_yaw_deg": float(
+                start_yaw_alignment.get("route_yaw_deg", 0.0)
+            ),
+            "formal_start_lane_yaw_deg": float(
+                start_yaw_alignment.get("lane_yaw_deg", 0.0)
+            ),
+            "formal_start_contract_x": float(
+                start_yaw_alignment.get("contract_x", 0.0)
+            ),
+            "formal_start_contract_y": float(
+                start_yaw_alignment.get("contract_y", 0.0)
+            ),
+            "formal_start_runtime_x": float(
+                start_yaw_alignment.get("runtime_x", 0.0)
+            ),
+            "formal_start_runtime_y": float(
+                start_yaw_alignment.get("runtime_y", 0.0)
+            ),
+            "formal_start_projection_distance_m": float(
+                start_yaw_alignment.get("projection_distance_m", 0.0)
             ),
             "formal_envmodel_reset_warmup": bool(
                 self.formal_envmodel_reset_warmup

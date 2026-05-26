@@ -41,21 +41,22 @@ USER_FORMAL_BC_WARMUP_UPDATES = 0
 USER_FORMAL_CRITIC_WARMUP_UPDATES = 0
 
 # 正式 RL 冷启动只做 actor 输出整形，不启用 PID、route-guided 或环境 anti-stall。
-USER_FORMAL_ACTION_WARMUP_STEPS = 0
-USER_FORMAL_INITIAL_STEER_LIMIT = 0.12
+# 前 500 个环境步限制大转向并给正向起步加速度，避免未收敛 actor 起步满舵/反向。
+USER_FORMAL_ACTION_WARMUP_STEPS = 500
+USER_FORMAL_INITIAL_STEER_LIMIT = 0.20
 USER_FORMAL_STEER_LIMIT = 1.00
 USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.0
 USER_FORMAL_STEER_THROTTLE_CAP = 1.0
-USER_FORMAL_MIN_START_ACCEL = 0.0
-USER_FORMAL_MIN_START_ACCEL_STEPS = 0
+USER_FORMAL_MIN_START_ACCEL = 0.40
+USER_FORMAL_MIN_START_ACCEL_STEPS = 500
 USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.0
 USER_FORMAL_BC_LOSS_WEIGHT = 1.0
 USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = False
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN = 0.40
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX = 0.50
 USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE = 0.99
-USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN = 0.35
-USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.65
+USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN = 0.20
+USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.30
 USER_FORMAL_REPLAY_ACCEL_STATS = {}
 
 # 正式 RL 运行态交通量必须等于 envmodel 契约。
@@ -650,6 +651,7 @@ def _apply_formal_rl_runtime_environment_overrides():
     USER_ENVIRONMENT_PARAMS["formal_terminate_on_offroad"] = False
     USER_ENVIRONMENT_PARAMS["formal_terminate_on_route_deviation"] = False
     USER_ENVIRONMENT_PARAMS["formal_terminate_on_solid_or_offroad"] = True
+    USER_ENVIRONMENT_PARAMS["terminate_on_route_deviation"] = True
     USER_ENVIRONMENT_PARAMS["route_deviation_terminal_distance"] = 6.0
     USER_ENVIRONMENT_PARAMS["route_deviation_grace_steps"] = 0
     USER_ENVIRONMENT_PARAMS["solid_or_offroad_terminal_grace_steps"] = 0
@@ -676,6 +678,7 @@ def _apply_formal_rl_runtime_environment_overrides():
         "runtime_offroad_terminal": False,
         "runtime_route_deviation_terminal": False,
         "runtime_solid_or_offroad_terminal": True,
+        "runtime_route_deviation_detector": True,
         "runtime_route_deviation_terminal_distance_m": 6.0,
         "runtime_route_deviation_grace_steps": 0,
         "runtime_solid_or_offroad_terminal_grace_steps": 0,
@@ -772,6 +775,8 @@ def _validate_formal_runtime_envmodel_binding():
         USER_ENVIRONMENT_PARAMS.get("formal_terminate_on_solid_or_offroad", False)
     ):
         errors.append("formal_terminate_on_solid_or_offroad=False")
+    if not bool(USER_ENVIRONMENT_PARAMS.get("terminate_on_route_deviation", False)):
+        errors.append("terminate_on_route_deviation=False")
     route_deviation_terminal_distance = float(
         USER_ENVIRONMENT_PARAMS.get("route_deviation_terminal_distance", 0.0)
     )

@@ -3,6 +3,7 @@ import os
 import sys
 from types import SimpleNamespace
 
+import carla
 import numpy as np
 import pytest
 
@@ -306,6 +307,38 @@ def test_route_deviation_grace_zero_terminates_same_step():
     assert env._terminal() is True
     assert env.isOutOfRoute is True
     assert env.terminal_reason == "route_deviation"
+
+
+def test_formal_start_transform_projects_to_driving_waypoint_and_route_direction():
+    env = object.__new__(CarlaEnv)
+    env.start = [42.0, -5.0, 0.275, 0.0, 0.0, 135.0]
+    env.formal_align_start_yaw_to_road = True
+    env.collection_mode = False
+    waypoint_transform = carla.Transform(
+        carla.Location(x=40.0, y=-4.0, z=0.0),
+        carla.Rotation(pitch=1.0, yaw=1.0, roll=2.0),
+    )
+    env.map = SimpleNamespace(
+        get_waypoint=lambda *args, **kwargs: SimpleNamespace(
+            transform=waypoint_transform
+        )
+    )
+    env._start_route_direction_yaw = lambda _location: -179.0
+
+    transform = CarlaEnv._start_transform_for_reset(env)
+
+    assert transform.location.x == pytest.approx(40.0)
+    assert transform.location.y == pytest.approx(-4.0)
+    assert transform.location.z == pytest.approx(0.275)
+    assert transform.rotation.pitch == pytest.approx(1.0)
+    assert transform.rotation.roll == pytest.approx(2.0)
+    assert transform.rotation.yaw == pytest.approx(-179.0)
+    assert env._last_start_yaw_alignment["source"] == (
+        "projected_driving_waypoint_route_direction"
+    )
+    assert env._last_start_yaw_alignment["projection_distance_m"] == pytest.approx(
+        np.sqrt(5.0)
+    )
 
 
 def test_collection_stalled_terminal_is_collection_only():

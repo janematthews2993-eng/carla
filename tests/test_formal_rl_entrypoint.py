@@ -66,12 +66,12 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         == train_ego_rl.USER_FORMAL_BC_WARMUP_UPDATES
     )
     assert config["formal_bc_warmup_updates"] == 0
-    assert config["formal_action_warmup_steps"] == 0
-    assert config["formal_initial_steer_limit"] == pytest.approx(0.12)
+    assert config["formal_action_warmup_steps"] == 500
+    assert config["formal_initial_steer_limit"] == pytest.approx(0.20)
     assert config["formal_steer_throttle_threshold"] == pytest.approx(1.00)
     assert config["formal_steer_throttle_cap"] == pytest.approx(1.00)
-    assert config["formal_min_start_accel"] == pytest.approx(0.0)
-    assert config["formal_min_start_accel_steps"] == 0
+    assert config["formal_min_start_accel"] == pytest.approx(0.40)
+    assert config["formal_min_start_accel_steps"] == 500
     assert config["formal_action_prior_weight"] == pytest.approx(0.0)
     assert config["formal_online_replay_action_prior"] is False
     assert config["freeze_latent_during_formal_rl"] is True
