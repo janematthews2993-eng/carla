@@ -1885,6 +1885,41 @@ class CarlaEnv(gym.Env):
     def _normalize_degrees(value):
         return ((float(value) + 180.0) % 360.0) - 180.0
 
+    @staticmethod
+    def _yaw_from_locations(start_location, end_location):
+        dx = float(end_location.x) - float(start_location.x)
+        dy = float(end_location.y) - float(start_location.y)
+        if dx * dx + dy * dy <= 1e-6:
+            return None
+        return math.degrees(math.atan2(dy, dx))
+
+    def _start_route_direction_yaw(self, start_location):
+        if self.map is None:
+            return None
+        destination_location = vec2carla_transform(self.destination).location
+        try:
+            route_start = self._project_to_driving_location(start_location)
+            route_destination = self._project_to_driving_location(destination_location)
+            route = self._trace_route(route_start, route_destination)
+        except Exception:
+            route = []
+            route_start = start_location
+
+        for waypoint, _ in route:
+            waypoint_location = waypoint.transform.location
+            yaw = self._yaw_from_locations(route_start, waypoint_location)
+            if yaw is not None:
+                return yaw
+        return self._yaw_from_locations(route_start, destination_location)
+
+    def _yaw_aligned_to_route_direction(self, lane_yaw, route_yaw):
+        if route_yaw is None:
+            return float(lane_yaw)
+        delta = abs(self._normalize_degrees(float(lane_yaw) - float(route_yaw)))
+        if delta > 90.0:
+            return self._normalize_degrees(float(lane_yaw) + 180.0)
+        return float(lane_yaw)
+
     def _start_transform_for_reset(self):
         transform = vec2carla_transform(self.start)
         contract_yaw = float(transform.rotation.yaw)
@@ -1916,12 +1951,14 @@ class CarlaEnv(gym.Env):
             )
         if waypoint is None:
             return transform
-        runtime_yaw = float(waypoint.transform.rotation.yaw)
+        lane_yaw = float(waypoint.transform.rotation.yaw)
+        route_yaw = self._start_route_direction_yaw(waypoint.transform.location)
+        runtime_yaw = self._yaw_aligned_to_route_direction(lane_yaw, route_yaw)
         transform.rotation.yaw = runtime_yaw
         self._last_start_yaw_alignment = {
             "enabled": True,
             "applied": True,
-            "source": "nearest_driving_waypoint",
+            "source": "nearest_driving_waypoint_route_direction",
             "contract_yaw_deg": contract_yaw,
             "runtime_yaw_deg": runtime_yaw,
             "yaw_delta_deg": self._normalize_degrees(runtime_yaw - contract_yaw),
@@ -4659,20 +4696,30 @@ class CarlaEnv(gym.Env):
         self._refresh_violation_counters()
         formal_mode = not self.collection_mode
 
-        if (
+        solid_or_offroad_terminal_ready = bool(
             self.formal_terminate_on_solid_or_offroad
             and self._last_solid_or_offroad_active
             and self.solid_or_offroad_consecutive_steps
             > self._effective_solid_or_offroad_terminal_grace_steps
+        )
+        route_deviation_terminal_ready = bool(
+            self._last_route_deviation_active
+            and self.route_deviation_consecutive_steps
+            > self._effective_route_deviation_grace_steps
+        )
+        if solid_or_offroad_terminal_ready and (
+            not formal_mode or route_deviation_terminal_ready
         ):
             violation = dict(self._last_boundary_violation or {})
             print(
                 'Solid/offroad wheel boundary! Episode %d cost %d steps '
-                'consecutive %d grace %d source %s wheel %s marking %s .' % (
+                'consecutive %d grace %d route_deviation %.2fm '
+                'source %s wheel %s marking %s .' % (
                     self.reset_step,
                     self.time_step,
                     self.solid_or_offroad_consecutive_steps,
                     self._effective_solid_or_offroad_terminal_grace_steps,
+                    self._last_route_deviation,
                     violation.get("source", "unknown"),
                     violation.get("wheel_index", "unknown"),
                     violation.get("marking", ""),
@@ -4680,7 +4727,11 @@ class CarlaEnv(gym.Env):
             )
             self.isOutOfLane = True
             self.isSolidOrOffroad = True
-            self.terminal_reason = "solid_or_offroad_wheel"
+            if formal_mode:
+                self.isOutOfRoute = True
+                self.terminal_reason = "solid_or_offroad_route_deviation"
+            else:
+                self.terminal_reason = "solid_or_offroad_wheel"
             return True
 
         if (

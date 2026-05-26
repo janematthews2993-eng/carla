@@ -1991,6 +1991,7 @@ class Trainer:
             "collision": 2.0,
             "route_deviation": 3.0,
             "solid_or_offroad_wheel": 4.0,
+            "solid_or_offroad_route_deviation": 4.5,
             "off_drivable_road": 5.0,
             "timeout": 6.0,
             "collection_stalled": 7.0,

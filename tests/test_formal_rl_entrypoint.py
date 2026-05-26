@@ -47,6 +47,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert args.resume_training is False
     assert args.initial_collection_steps == 0
     assert args.initial_learning_steps == 0
+    assert config["num_steps"] == 5000
     assert config["initial_collection_steps"] == 0
     assert config["initial_learning_steps"] == 0
     assert config["collect_with_policy"] is False
@@ -64,15 +65,15 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_bc_warmup_updates"]
         == train_ego_rl.USER_FORMAL_BC_WARMUP_UPDATES
     )
-    assert config["formal_bc_warmup_updates"] == 5000
-    assert config["formal_action_warmup_steps"] == 30000
+    assert config["formal_bc_warmup_updates"] == 0
+    assert config["formal_action_warmup_steps"] == 0
     assert config["formal_initial_steer_limit"] == pytest.approx(0.12)
     assert config["formal_steer_throttle_threshold"] == pytest.approx(1.00)
     assert config["formal_steer_throttle_cap"] == pytest.approx(1.00)
-    assert config["formal_min_start_accel"] == pytest.approx(0.25)
-    assert config["formal_min_start_accel_steps"] == 30000
-    assert config["formal_action_prior_weight"] == pytest.approx(0.05)
-    assert config["formal_online_replay_action_prior"] is True
+    assert config["formal_min_start_accel"] == pytest.approx(0.0)
+    assert config["formal_min_start_accel_steps"] == 0
+    assert config["formal_action_prior_weight"] == pytest.approx(0.0)
+    assert config["formal_online_replay_action_prior"] is False
     assert config["freeze_latent_during_formal_rl"] is True
     assert args.console_progress_only is False
     assert os.path.realpath(args.env_model_dir) == os.path.realpath(

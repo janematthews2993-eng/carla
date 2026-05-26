@@ -20,6 +20,9 @@ def _base_terminal_env(collection_mode=True):
     env.time_step = 5
     env.collection_mode = collection_mode
     env.formal_terminate_on_solid_or_offroad = False
+    env.formal_terminate_on_offroad = False
+    env.formal_terminate_on_route_deviation = False
+    env.terminate_on_route_deviation = True
     env._last_solid_or_offroad_active = False
     env.solid_or_offroad_consecutive_steps = 0
     env._effective_solid_or_offroad_terminal_grace_steps = 0
@@ -71,10 +74,13 @@ def _base_control_env(collection_mode=True, speed=0.0):
     env.throttle_after_envelope = 0.0
     env.steer_safety_clamped = False
     env.steer_safety_speed_limited = False
+    env.steer_safety_clamp = False
+    env.path = []
     env.collection_low_speed_brake_suppressed = False
     env.low_speed_steps = 0
     env.adaptive_control_enabled = False
     env.front_vehicle = False
+    env.min_ego_speed = 0.85
     env.anti_stall_speed = 0.65
     env.collection_recovery_min_speed_mps = 1.00
     env.collection_recovery_active = False
@@ -98,6 +104,8 @@ def _base_control_env(collection_mode=True, speed=0.0):
     env.formal_emergency_front_distance = float("inf")
     env.emergency_blocked_consecutive_steps = 0
     env.stuck_speed_threshold = 0.10
+    env.steer_safety_lateral_threshold = 0.45
+    env._last_route_deviation = 0.0
     env.target_speed_mps = 5.0
     env.formal_max_steer = 1.0
     env.route_guided_max_steer = 0.85
@@ -198,7 +206,7 @@ def test_collection_solid_or_offroad_grace_still_terminates_after_limit():
     assert env.terminal_reason == "solid_or_offroad_wheel"
 
 
-def test_formal_solid_or_offroad_keeps_zero_grace_terminal():
+def test_formal_solid_or_offroad_waits_for_route_deviation():
     env = _base_terminal_env(collection_mode=False)
     env.formal_terminate_on_solid_or_offroad = True
     env._effective_solid_or_offroad_terminal_grace_steps = 0
@@ -206,6 +214,30 @@ def test_formal_solid_or_offroad_keeps_zero_grace_terminal():
     def refresh_violation_counters():
         env._last_solid_or_offroad_active = True
         env.solid_or_offroad_consecutive_steps = 1
+        env._last_route_deviation_active = False
+        env.route_deviation_consecutive_steps = 0
+        env._last_offroad_active = False
+        env.offroad_consecutive_steps = 0
+        env._last_boundary_violation = {"source": "lane_invasion_sensor"}
+
+    env._refresh_violation_counters = refresh_violation_counters
+
+    assert env._terminal() is False
+    assert env.terminal_reason == ""
+
+
+def test_formal_solid_or_offroad_with_route_deviation_terminates():
+    env = _base_terminal_env(collection_mode=False)
+    env.formal_terminate_on_solid_or_offroad = True
+    env._effective_solid_or_offroad_terminal_grace_steps = 0
+    env._effective_route_deviation_grace_steps = 0
+
+    def refresh_violation_counters():
+        env._last_solid_or_offroad_active = True
+        env.solid_or_offroad_consecutive_steps = 1
+        env._last_route_deviation_active = True
+        env.route_deviation_consecutive_steps = 1
+        env._last_route_deviation = 6.1
         env._last_offroad_active = False
         env.offroad_consecutive_steps = 0
         env._last_boundary_violation = {"source": "lane_invasion_sensor"}
@@ -213,7 +245,9 @@ def test_formal_solid_or_offroad_keeps_zero_grace_terminal():
     env._refresh_violation_counters = refresh_violation_counters
 
     assert env._terminal() is True
-    assert env.terminal_reason == "solid_or_offroad_wheel"
+    assert env.isSolidOrOffroad is True
+    assert env.isOutOfRoute is True
+    assert env.terminal_reason == "solid_or_offroad_route_deviation"
 
 
 def test_collection_offroad_grace_delays_then_terminates():
@@ -245,6 +279,7 @@ def test_collection_offroad_grace_delays_then_terminates():
 
 def test_formal_offroad_keeps_zero_grace_terminal():
     env = _base_terminal_env(collection_mode=False)
+    env.formal_terminate_on_offroad = True
     env._effective_offroad_terminal_grace_steps = 0
 
     def refresh_violation_counters():
@@ -353,11 +388,11 @@ def test_formal_negative_accel_coasts_without_collection_brake():
     control = env._action_to_control(np.array([-3.0, 0.0], dtype=np.float32))
 
     assert control.throttle == 0.0
-    assert control.brake == 0.0
+    assert control.brake == pytest.approx(env.max_brake)
     assert env.anti_stall_active is False
 
 
-def test_formal_actor_only_front_vehicle_does_not_override_actor():
+def test_formal_actor_only_front_vehicle_emergency_brakes():
     env = _base_control_env(collection_mode=False, speed=2.0)
     env._formal_emergency_obstacle = lambda speed: (
         True,
@@ -366,10 +401,10 @@ def test_formal_actor_only_front_vehicle_does_not_override_actor():
 
     control = env._action_to_control(np.array([3.0, 0.0], dtype=np.float32))
 
-    assert control.throttle == pytest.approx(1.0)
-    assert control.brake == 0.0
-    assert env.formal_actor_only_envelope_active is False
-    assert env.formal_actor_only_envelope_reason == ""
+    assert control.throttle == 0.0
+    assert control.brake > 0.0
+    assert env.formal_actor_only_envelope_active is True
+    assert env.formal_actor_only_envelope_reason == "front_obstacle_emergency"
 
 
 def test_formal_actor_only_high_steer_does_not_limit_throttle():
@@ -392,8 +427,8 @@ def test_formal_actor_only_route_error_does_not_apply_hard_envelope():
 
     assert control.throttle == pytest.approx(0.30)
     assert control.brake == 0.0
-    assert env.formal_actor_only_envelope_active is False
-    assert env.formal_actor_only_envelope_reason == ""
+    assert env.formal_actor_only_envelope_active is True
+    assert env.formal_actor_only_envelope_reason == "low_speed_throttle_floor"
 
 
 def test_collection_pid_noise_brake_is_capped():

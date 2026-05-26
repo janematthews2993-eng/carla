@@ -25,7 +25,7 @@ USER_RUN_NAME = "active"
 # 正式 RL 步数与阶段开关
 # ------------------------------------------------------------------------------
 # 正式 RL 总环境步数：只控制 train_ego_rl.py 的 actor/critic 正式训练长度。
-USER_NUM_STEPS = 300000
+USER_NUM_STEPS = 5000
 
 # 正式 RL 每回合 reset 前是否用 envmodel 同分布 route-guided PID 做短暂预热。
 # True 更稳定；False 更纯粹，但冷启动更容易停死或偏航。
@@ -350,8 +350,7 @@ def _reject_wrong_training_start_mode_cli_override(argv):
             index += 1
         if value is not None and value not in FORMAL_RL_ALLOWED_START_MODES:
             raise RuntimeError(
-                "train_ego_rl.py 只能进入正式 RL，禁止启动模式："
-                f"{value}"
+                f"train_ego_rl.py 只能进入正式 RL，禁止启动模式：{value}"
             )
 
 
@@ -401,9 +400,7 @@ def _validate_formal_rl_static_locks():
         ("algo", USER_ALGORITHM_CONFIG),
     ):
         try:
-            formal_warmup_updates = int(
-                config.get("formal_offline_warmup_updates", 0)
-            )
+            formal_warmup_updates = int(config.get("formal_offline_warmup_updates", 0))
         except (TypeError, ValueError):
             errors.append(
                 f"{label}.formal_offline_warmup_updates="
@@ -430,9 +427,7 @@ def _validate_formal_rl_static_locks():
         if formal_bc_updates < 0:
             errors.append(f"{label}.formal_bc_warmup_updates={formal_bc_updates}")
         try:
-            formal_critic_updates = int(
-                config.get("formal_critic_warmup_updates", 0)
-            )
+            formal_critic_updates = int(config.get("formal_critic_warmup_updates", 0))
         except (TypeError, ValueError):
             errors.append(
                 f"{label}.formal_critic_warmup_updates="
@@ -531,7 +526,9 @@ def _load_envmodel_replay_action_stats(metadata):
     try:
         import torch
     except Exception as exc:
-        raise RuntimeError("FORMAL_RL_ENVMODEL=FAIL 无法导入 torch 读取 replay。") from exc
+        raise RuntimeError(
+            "FORMAL_RL_ENVMODEL=FAIL 无法导入 torch 读取 replay。"
+        ) from exc
     try:
         payload = torch.load(replay_path, map_location="cpu", weights_only=False)
     except Exception as exc:
@@ -639,7 +636,7 @@ def _apply_formal_rl_runtime_environment_overrides():
     USER_ENVIRONMENT_PARAMS["number_of_vehicles"] = contract_npc_vehicles
     USER_ENVIRONMENT_PARAMS["minimum_spawned_npc_vehicles"] = contract_minimum_spawned
     USER_ENVIRONMENT_PARAMS["spectator"] = False
-    USER_ENVIRONMENT_PARAMS["formal_align_start_yaw_to_road"] = False
+    USER_ENVIRONMENT_PARAMS["formal_align_start_yaw_to_road"] = True
     USER_ENVIRONMENT_PARAMS["formal_envmodel_reset_warmup"] = bool(
         USER_FORMAL_ENVMODEL_RESET_WARMUP
     )
@@ -652,7 +649,10 @@ def _apply_formal_rl_runtime_environment_overrides():
     USER_ENVIRONMENT_PARAMS["adaptive_control_enabled"] = False
     USER_ENVIRONMENT_PARAMS["formal_terminate_on_offroad"] = False
     USER_ENVIRONMENT_PARAMS["formal_terminate_on_route_deviation"] = False
-    USER_ENVIRONMENT_PARAMS["formal_terminate_on_solid_or_offroad"] = False
+    USER_ENVIRONMENT_PARAMS["formal_terminate_on_solid_or_offroad"] = True
+    USER_ENVIRONMENT_PARAMS["route_deviation_terminal_distance"] = 6.0
+    USER_ENVIRONMENT_PARAMS["route_deviation_grace_steps"] = 0
+    USER_ENVIRONMENT_PARAMS["solid_or_offroad_terminal_grace_steps"] = 0
     USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY = {
         "contract_number_of_vehicles": contract_npc_vehicles,
         "contract_minimum_spawned_npc_vehicles": contract_minimum_spawned,
@@ -665,13 +665,9 @@ def _apply_formal_rl_runtime_environment_overrides():
             "show_formal_reward_window"
         ],
         "runtime_spectator": False,
-        "runtime_no_rendering_mode": USER_ENVIRONMENT_PARAMS[
-            "carla_no_rendering_mode"
-        ],
-        "runtime_align_start_yaw_to_road": False,
-        "runtime_formal_envmodel_reset_warmup": bool(
-            USER_FORMAL_ENVMODEL_RESET_WARMUP
-        ),
+        "runtime_no_rendering_mode": USER_ENVIRONMENT_PARAMS["carla_no_rendering_mode"],
+        "runtime_align_start_yaw_to_road": True,
+        "runtime_formal_envmodel_reset_warmup": bool(USER_FORMAL_ENVMODEL_RESET_WARMUP),
         "runtime_formal_envmodel_reset_speed_cap_mps": (
             envcfg.USER_FORMAL_ENVMODEL_RESET_SPEED_CAP_MPS
         ),
@@ -679,7 +675,10 @@ def _apply_formal_rl_runtime_environment_overrides():
         "runtime_adaptive_control_enabled": False,
         "runtime_offroad_terminal": False,
         "runtime_route_deviation_terminal": False,
-        "runtime_solid_or_offroad_terminal": False,
+        "runtime_solid_or_offroad_terminal": True,
+        "runtime_route_deviation_terminal_distance_m": 6.0,
+        "runtime_route_deviation_grace_steps": 0,
+        "runtime_solid_or_offroad_terminal_grace_steps": 0,
     }
 
 
@@ -728,8 +727,8 @@ def _validate_formal_runtime_envmodel_binding():
         or abs(float(start[5]) - float(envcfg.USER_EGO_START_YAW_DEG)) > 1e-6
     ):
         errors.append(f"start_yaw={start[5] if len(start) >= 6 else None}")
-    if bool(USER_ENVIRONMENT_PARAMS.get("formal_align_start_yaw_to_road", True)):
-        errors.append("formal_align_start_yaw_to_road=True")
+    if not bool(USER_ENVIRONMENT_PARAMS.get("formal_align_start_yaw_to_road", False)):
+        errors.append("formal_align_start_yaw_to_road=False")
     if bool(USER_ENVIRONMENT_PARAMS.get("formal_envmodel_reset_warmup", False)) != bool(
         USER_FORMAL_ENVMODEL_RESET_WARMUP
     ):
@@ -769,6 +768,31 @@ def _validate_formal_runtime_envmodel_binding():
         errors.append("formal_terminate_on_offroad=True")
     if bool(USER_ENVIRONMENT_PARAMS.get("formal_terminate_on_route_deviation", True)):
         errors.append("formal_terminate_on_route_deviation=True")
+    if not bool(
+        USER_ENVIRONMENT_PARAMS.get("formal_terminate_on_solid_or_offroad", False)
+    ):
+        errors.append("formal_terminate_on_solid_or_offroad=False")
+    route_deviation_terminal_distance = float(
+        USER_ENVIRONMENT_PARAMS.get("route_deviation_terminal_distance", 0.0)
+    )
+    if abs(route_deviation_terminal_distance - 6.0) > 1e-6:
+        errors.append(
+            "route_deviation_terminal_distance="
+            f"{route_deviation_terminal_distance}"
+        )
+    if int(USER_ENVIRONMENT_PARAMS.get("route_deviation_grace_steps", -1)) != 0:
+        errors.append(
+            "route_deviation_grace_steps="
+            f"{USER_ENVIRONMENT_PARAMS.get('route_deviation_grace_steps')}"
+        )
+    if (
+        int(USER_ENVIRONMENT_PARAMS.get("solid_or_offroad_terminal_grace_steps", -1))
+        != 0
+    ):
+        errors.append(
+            "solid_or_offroad_terminal_grace_steps="
+            f"{USER_ENVIRONMENT_PARAMS.get('solid_or_offroad_terminal_grace_steps')}"
+        )
     if errors:
         raise RuntimeError("FORMAL_RL_RUNTIME_BINDING=FAIL " + "; ".join(errors))
 
@@ -856,10 +880,7 @@ def _print_formal_rl_startup_banner(metadata):
         f"value={replay_stats.get('q_abs_steer')} "
     )
     print(f"FORMAL_ACTION_PRIOR_WEIGHT={USER_FORMAL_ACTION_PRIOR_WEIGHT}")
-    print(
-        "FORMAL_ONLINE_REPLAY_ACTION_PRIOR="
-        f"{USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR}"
-    )
+    print(f"FORMAL_ONLINE_REPLAY_ACTION_PRIOR={USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR}")
     print(f"FREEZE_LATENT_DURING_FORMAL_RL={USER_FREEZE_LATENT_DURING_FORMAL_RL}")
     print(f"REWARD_COST_WINDOW={envcfg.USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW}")
     print("=" * 72)

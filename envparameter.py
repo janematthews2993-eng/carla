@@ -97,13 +97,13 @@ USER_ENV_MODEL_SHOW_FORMAL_REWARD_WINDOW = False
 USER_FORMAL_RL_SHOW_CARLA_UE4_WINDOW = False
 
 # 正式 RL 阶段 pygame 传感器界面显示开关。
-USER_FORMAL_RL_SHOW_PYGAME_WINDOW = False
+USER_FORMAL_RL_SHOW_PYGAME_WINDOW = True
 
 # 正式 RL 阶段 OpenCV 训练图像回放窗口显示开关。
 USER_FORMAL_RL_SHOW_OPENCV_DISPLAY = False
 
 # 正式 RL 阶段每回合 reward/cost 实时曲线窗口显示开关。
-USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW = False
+USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW = True
 
 # ------------------------------------------------------------------------------
 # CARLA 服务与同步仿真参数
@@ -1202,6 +1202,7 @@ FORMAL_RL_SIGNATURE_RUNTIME_OVERRIDE_KEYS = frozenset(
         "formal_terminate_on_offroad",
         "formal_terminate_on_solid_or_offroad",
         "formal_terminate_on_route_deviation",
+        "route_deviation_terminal_distance",
     }
 )
 
@@ -2190,8 +2191,9 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "formal_curriculum_enabled": False,
         "formal_npc_curriculum_enabled": False,
         "formal_terminate_on_offroad": False,
-        "formal_terminate_on_solid_or_offroad": False,
+        "formal_terminate_on_solid_or_offroad": True,
         "formal_terminate_on_route_deviation": False,
+        "route_deviation_terminal_distance": 6.0,
         "solid_or_offroad_terminal_grace_steps": 0,
     }
     for key, expected in expected_actor_only.items():
