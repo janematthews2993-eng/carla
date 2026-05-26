@@ -382,7 +382,7 @@ def _validate_formal_rl_static_locks():
         )
     if int(USER_CLI_DEFAULTS.get("num_steps", -1)) != USER_NUM_STEPS:
         errors.append(f"cli.num_steps={USER_CLI_DEFAULTS.get('num_steps')}")
-    if int(USER_RUNTIME_CONFIG.get("num_steps", -1)) != 10000:
+    if int(USER_RUNTIME_CONFIG.get("num_steps", -1)) != USER_NUM_STEPS:
         errors.append(f"runtime.num_steps={USER_RUNTIME_CONFIG.get('num_steps')}")
     if int(USER_ALGORITHM_CONFIG.get("initial_collection_steps", -1)) != 0:
         errors.append(
