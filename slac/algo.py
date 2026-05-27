@@ -1869,15 +1869,15 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         sample_low = low.astype(np.float32, copy=True)
         sample_high = high.astype(np.float32, copy=True)
         if len(loc) > 0:
-            loc[0] = 0.35
-            scale[0] = 0.16
-            sample_low[0] = max(float(sample_low[0]), 0.05)
-            sample_high[0] = min(float(sample_high[0]), 0.55)
+            loc[0] = 0.48
+            scale[0] = 0.12
+            sample_low[0] = max(float(sample_low[0]), 0.35)
+            sample_high[0] = min(float(sample_high[0]), 0.62)
         if len(loc) > 1:
             loc[1] = 0.0
-            scale[1] = 0.18
-            sample_low[1] = max(float(sample_low[1]), -0.35)
-            sample_high[1] = min(float(sample_high[1]), 0.35)
+            scale[1] = 0.12
+            sample_low[1] = max(float(sample_low[1]), -0.22)
+            sample_high[1] = min(float(sample_high[1]), 0.22)
         target = self.rng.normal(loc=loc, scale=scale, size=self.action_shape)
         target = np.clip(target.astype(np.float32), sample_low, sample_high)
         prior = np.clip(

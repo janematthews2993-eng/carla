@@ -104,12 +104,12 @@ def test_formal_random_exploration_uses_forward_compatible_truncated_gaussian(mo
     assert np.isfinite(actions).all()
     assert np.all(actions >= _ActionSpace.low)
     assert np.all(actions <= _ActionSpace.high)
-    assert 0.25 < float(actions[:, 0].mean()) < 0.45
+    assert 0.42 < float(actions[:, 0].mean()) < 0.56
     assert abs(float(actions[:, 1].mean())) < 0.08
     assert np.mean(actions[:, 0] <= 0.0) == pytest.approx(0.0)
-    assert np.mean(actions[:, 0] > 0.25) > 0.80
-    assert np.max(actions[:, 0]) <= 0.55
-    assert np.max(np.abs(actions[:, 1])) <= 0.35
-    assert np.mean(np.abs(actions[:, 1]) > 0.15) > 0.02
+    assert np.mean(actions[:, 0] > 0.40) > 0.80
+    assert np.max(actions[:, 0]) <= 0.62
+    assert np.max(np.abs(actions[:, 1])) <= 0.22
+    assert np.mean(np.abs(actions[:, 1]) > 0.10) > 0.02
     assert np.max(np.abs(np.diff(actions[:, 0]))) < 0.25
-    assert np.max(np.abs(np.diff(actions[:, 1]))) < 0.25
+    assert np.max(np.abs(np.diff(actions[:, 1]))) < 0.18
