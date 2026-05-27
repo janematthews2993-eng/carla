@@ -1870,14 +1870,14 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         sample_high = high.astype(np.float32, copy=True)
         if len(loc) > 0:
             loc[0] = 0.48
-            scale[0] = 0.12
-            sample_low[0] = max(float(sample_low[0]), 0.35)
-            sample_high[0] = min(float(sample_high[0]), 0.62)
+            scale[0] = 0.18
+            sample_low[0] = max(float(sample_low[0]), -0.12)
+            sample_high[0] = min(float(sample_high[0]), 0.75)
         if len(loc) > 1:
             loc[1] = 0.0
-            scale[1] = 0.12
-            sample_low[1] = max(float(sample_low[1]), -0.22)
-            sample_high[1] = min(float(sample_high[1]), 0.22)
+            scale[1] = 0.60
+            sample_low[1] = max(float(sample_low[1]), -0.95)
+            sample_high[1] = min(float(sample_high[1]), 0.95)
         target = self.rng.normal(loc=loc, scale=scale, size=self.action_shape)
         target = np.clip(target.astype(np.float32), sample_low, sample_high)
         prior = np.clip(
@@ -1885,7 +1885,11 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             sample_low,
             sample_high,
         )
-        action = 0.70 * prior + 0.30 * target
+        action = 0.45 * prior + 0.55 * target
+        if len(action) >= 2:
+            turn = min(1.0, abs(float(action[1])))
+            turn_accel_cap = max(0.20, 0.68 - 0.45 * turn)
+            action[0] = min(float(action[0]), turn_accel_cap)
         action = np.where(np.isfinite(action), action, 0.0).astype(np.float32)
         action = np.clip(action, low, high).astype(np.float32)
         self.random_action = action.astype(np.float32, copy=True)
