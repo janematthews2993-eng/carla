@@ -47,7 +47,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert args.resume_training is False
     assert args.initial_collection_steps == 0
     assert args.initial_learning_steps == 0
-    assert config["num_steps"] == 1000
+    assert config["num_steps"] == 300000
     assert config["initial_collection_steps"] == 0
     assert config["initial_learning_steps"] == 0
     assert config["collect_with_policy"] is False

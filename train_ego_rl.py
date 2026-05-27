@@ -25,7 +25,7 @@ USER_RUN_NAME = "active"
 # 正式 RL 步数与阶段开关
 # ------------------------------------------------------------------------------
 # 正式 RL 总环境步数：只控制 train_ego_rl.py 的 actor/critic 正式训练长度。
-USER_NUM_STEPS = 1000
+USER_NUM_STEPS = 300000
 
 # 正式 RL 每回合 reset 前是否用 envmodel 同分布 route-guided PID 做短暂预热。
 # True 更稳定；False 更纯粹，但冷启动更容易停死或偏航。
