@@ -1864,13 +1864,10 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
     def _sample_formal_random_action(self, env):
         low = np.asarray(env.action_space.low, dtype=np.float32)
         high = np.asarray(env.action_space.high, dtype=np.float32)
-        mean = np.zeros(self.action_shape, dtype=np.float32)
-        scale = np.full(self.action_shape, 0.35, dtype=np.float32)
-        if len(mean) > 0:
-            mean[0] = 0.35
-            scale[0] = 0.45
-        action = self.rng.normal(loc=mean, scale=scale).astype(np.float32)
-        action = np.where(np.isfinite(action), action, mean).astype(np.float32)
+        scale = np.maximum(np.abs(low), np.abs(high)).astype(np.float32)
+        noise = self.rng.normal(loc=0.0, scale=2.0, size=self.action_shape)
+        action = np.tanh(noise).astype(np.float32) * scale
+        action = np.where(np.isfinite(action), action, 0.0).astype(np.float32)
         action = np.clip(action, low, high).astype(np.float32)
         self.last_unshaped_policy_action = action.astype(np.float32, copy=True)
         self.last_raw_policy_action = action.astype(np.float32, copy=True)
