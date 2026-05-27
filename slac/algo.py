@@ -1862,7 +1862,16 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.formal_random_exploration_active = bool(enabled)
 
     def _sample_formal_random_action(self, env):
-        action = self._sample_smooth_random_action(env)
+        low = np.asarray(env.action_space.low, dtype=np.float32)
+        high = np.asarray(env.action_space.high, dtype=np.float32)
+        mean = np.zeros(self.action_shape, dtype=np.float32)
+        scale = np.full(self.action_shape, 0.35, dtype=np.float32)
+        if len(mean) > 0:
+            mean[0] = 0.35
+            scale[0] = 0.45
+        action = self.rng.normal(loc=mean, scale=scale).astype(np.float32)
+        action = np.where(np.isfinite(action), action, mean).astype(np.float32)
+        action = np.clip(action, low, high).astype(np.float32)
         self.last_unshaped_policy_action = action.astype(np.float32, copy=True)
         self.last_raw_policy_action = action.astype(np.float32, copy=True)
         self.last_policy_steer_limited = False

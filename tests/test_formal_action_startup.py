@@ -5,6 +5,15 @@ import torch
 from slac.algo import LatentPolicySafetyCriticSlac
 
 
+class _ActionSpace:
+    low = np.array([-3.0, -1.0], dtype=np.float32)
+    high = np.array([3.0, 1.0], dtype=np.float32)
+
+
+class _Env:
+    action_space = _ActionSpace()
+
+
 def _formal_algo(
     *,
     formal_env_step=0,
@@ -29,6 +38,9 @@ def _formal_algo(
     algo.formal_action_prior_weight = action_prior_weight
     algo.action_scale = torch.ones(2)
     algo.action_bias = torch.zeros(2)
+    algo.action_shape = (2,)
+    algo.rng = np.random.default_rng(0)
+    algo.random_action = np.array([0.65, 0.0], dtype=np.float32)
     return algo
 
 
@@ -71,3 +83,28 @@ def test_reference_config_keeps_full_contract_action_range():
     assert shaped[1] == pytest.approx(0.95)
     assert info["steer_limited"] is False
     assert info["throttle_limited"] is False
+
+
+def test_formal_random_exploration_uses_independent_truncated_gaussian(monkeypatch):
+    algo = _formal_algo()
+    algo.rng = np.random.default_rng(7)
+    algo.random_action = np.array([0.65, 0.99], dtype=np.float32)
+
+    def fail_smooth_sampler(self, env):
+        raise AssertionError("formal random exploration must not use smoothed random walk")
+
+    monkeypatch.setattr(
+        LatentPolicySafetyCriticSlac,
+        "_sample_smooth_random_action",
+        fail_smooth_sampler,
+    )
+
+    actions = np.stack([algo._sample_formal_random_action(_Env()) for _ in range(2048)])
+
+    assert np.isfinite(actions).all()
+    assert np.all(actions >= _ActionSpace.low)
+    assert np.all(actions <= _ActionSpace.high)
+    assert actions[:, 0].mean() > 0.15
+    assert abs(float(actions[:, 1].mean())) < 0.05
+    assert np.mean(np.abs(actions[:, 1]) > 0.98) < 0.03
+    assert np.allclose(algo.random_action, np.array([0.65, 0.99], dtype=np.float32))
