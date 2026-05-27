@@ -15,7 +15,7 @@ class _Env:
 
 
 def test_formal_actor_lr_is_conservative_during_critic_bootstrap():
-    assert _formal_actor_lr(1e-4) == pytest.approx(1e-5)
+    assert _formal_actor_lr(1e-4) == pytest.approx(1e-6)
 
 
 def _formal_algo(

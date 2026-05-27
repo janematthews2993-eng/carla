@@ -31,7 +31,7 @@ CRITIC_MODEL_FILE = "critic.pth"
 SAFETY_CRITIC_MODEL_FILE = "safety_critic.pth"
 MODEL_DIR_MISSING = "There are no model dir."
 TORCH_LOAD_SUPPORTS_WEIGHTS_ONLY = "weights_only" in inspect.signature(torch.load).parameters
-FORMAL_ACTOR_LR_MULTIPLIER = 0.1
+FORMAL_ACTOR_LR_MULTIPLIER = 0.01
 
 
 def _episode_horizon_from_config(action_repeat, episode_horizon):
