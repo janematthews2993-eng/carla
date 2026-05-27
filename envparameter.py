@@ -1222,26 +1222,17 @@ def _runtime_optional(runtime_config, key, default=None):
 
 
 def _runtime_bool(runtime_config, key, default):
-    """从入口脚本运行配置读取布尔值；未传入时使用内部默认值。"""
     if runtime_config is None or key not in runtime_config:
         return bool(default)
     return bool(runtime_config[key])
 
 
-def _visualization_params(runtime_config=None):
-    """组装本文件派生的窗口显示配置，避免 CLI 或共享默认值覆盖。"""
-    show_carla_ue4_window = _runtime_bool(
-        runtime_config, "show_carla_ue4_window", DEFAULT_SHOW_CARLA_UE4_WINDOW
-    )
-    show_pygame_window = _runtime_bool(
-        runtime_config, "show_pygame_window", DEFAULT_SHOW_PYGAME_WINDOW
-    )
-    show_opencv_display = _runtime_bool(
-        runtime_config, "show_opencv_display", DEFAULT_SHOW_OPENCV_DISPLAY
-    )
-    show_formal_reward_window = _runtime_bool(
-        runtime_config, "show_reward_cost_window", DEFAULT_SHOW_FORMAL_REWARD_WINDOW
-    )
+def _visualization_params():
+    """非 split 入口兜底窗口配置；envmodel/formal RL 会被阶段 USER_* 覆盖。"""
+    show_carla_ue4_window = bool(DEFAULT_SHOW_CARLA_UE4_WINDOW)
+    show_pygame_window = bool(DEFAULT_SHOW_PYGAME_WINDOW)
+    show_opencv_display = bool(DEFAULT_SHOW_OPENCV_DISPLAY)
+    show_formal_reward_window = bool(DEFAULT_SHOW_FORMAL_REWARD_WINDOW)
     show_all_visualization_pages = (
         show_carla_ue4_window and show_pygame_window and show_opencv_display
     )
@@ -1315,7 +1306,7 @@ def validate_phase_visualization_params(env_params, phase, label):
 
 def _base_environment_params(runtime_config=None):
     environment_params = get_base_environment_params()
-    visualization_params = _visualization_params(runtime_config)
+    visualization_params = _visualization_params()
     collection_curriculum_plan = make_collection_curriculum_plan(
         _runtime_optional(
             runtime_config,
@@ -1860,9 +1851,6 @@ def make_cli_defaults(phase, runtime_config):
                 "training_start_mode": training_start_mode,
                 "resume_training": resume_training,
                 "entrypoint_script": "train_ego_rl.py",
-                "show_formal_reward_window": bool(
-                    _runtime_value(runtime_config, "show_reward_cost_window")
-                ),
             }
         )
     else:

@@ -293,8 +293,18 @@ def test_entrypoint_window_params_are_locked_by_phase():
     import train_ego_rl
     import train_env_model
 
+    runtime_window_keys = (
+        "show_carla_ue4_window",
+        "show_pygame_window",
+        "show_opencv_display",
+        "show_reward_cost_window",
+    )
     envmodel_expected = envcfg.phase_visualization_params("env_model")
     formal_expected = envcfg.phase_visualization_params("formal_rl")
+
+    for key in runtime_window_keys:
+        assert key not in train_env_model.USER_RUNTIME_CONFIG
+        assert key not in train_ego_rl.USER_RUNTIME_CONFIG
 
     for key, expected in envmodel_expected.items():
         assert train_env_model.USER_ENVIRONMENT_PARAMS[key] is expected
@@ -317,6 +327,44 @@ def test_entrypoint_window_params_are_locked_by_phase():
     ):
         assert train_ego_rl.USER_CLI_DEFAULTS[key] is formal_expected[key]
     assert train_ego_rl.USER_CLI_DEFAULTS["carla_render_offscreen"] is True
+
+
+def test_runtime_window_values_cannot_override_phase_lock():
+    import train_ego_rl
+    import train_env_model
+
+    cases = (
+        ("env_model", train_env_model.USER_RUNTIME_CONFIG),
+        ("formal_rl", train_ego_rl.USER_RUNTIME_CONFIG),
+    )
+    for phase, base_runtime_config in cases:
+        expected = envcfg.phase_visualization_params(phase)
+        runtime_config = dict(
+            base_runtime_config,
+            show_carla_ue4_window=not expected["show_carla_ue4_window"],
+            show_pygame_window=not expected["show_pygame_window"],
+            show_opencv_display=not expected["show_opencv_display"],
+            show_reward_cost_window=not expected["show_formal_reward_window"],
+        )
+
+        env_params = envcfg.make_environment_params(phase, runtime_config)
+        cli_defaults = envcfg.make_cli_defaults(phase, runtime_config)
+
+        for key, value in expected.items():
+            assert env_params[key] is value
+        for key in (
+            "enable_display",
+            "show_opencv_display",
+            "show_all_visualization_pages",
+            "show_formal_reward_window",
+        ):
+            assert cli_defaults[key] is expected[key]
+        assert cli_defaults["carla_render_offscreen"] is (
+            not (
+                expected["show_carla_ue4_window"]
+                or expected["show_all_visualization_pages"]
+            )
+        )
 
 
 def test_window_cli_overrides_are_rejected():
@@ -357,6 +405,7 @@ def test_envmodel_visualization_cli_cannot_override_phase_lock():
 
     assert args.enable_display is expected["enable_display"]
     assert args.show_opencv_display is expected["show_opencv_display"]
+    assert args.show_all_visualization_pages is expected["show_all_visualization_pages"]
     assert args.show_formal_reward_window is expected["show_formal_reward_window"]
     assert args.carla_render_offscreen is (not expected["show_carla_ue4_window"])
     for key, value in expected.items():

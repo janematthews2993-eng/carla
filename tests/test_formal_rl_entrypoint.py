@@ -101,6 +101,7 @@ def test_formal_rl_visualization_cli_cannot_override_phase_lock():
 
     assert args.enable_display is expected["enable_display"]
     assert args.show_opencv_display is expected["show_opencv_display"]
+    assert args.show_all_visualization_pages is expected["show_all_visualization_pages"]
     assert args.show_formal_reward_window is expected["show_formal_reward_window"]
     assert args.carla_render_offscreen is (not expected["show_carla_ue4_window"])
     for key, value in expected.items():
