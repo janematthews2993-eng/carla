@@ -116,4 +116,7 @@ def test_vehicle_actor_snapshot_contains_kinematics_and_position():
     assert snapshot["velocity"]["y"] == pytest.approx(4.0)
     assert snapshot["speed_mps"] == pytest.approx(5.0)
     assert snapshot["control"]["throttle"] == pytest.approx(0.7)
+    assert snapshot["motion"]["turn_state"] == "left"
+    assert snapshot["motion"]["speed_state"] == "accelerating"
+    assert snapshot["motion"]["is_accelerating"] is True
     assert snapshot["bounding_box"]["extent"]["z"] == pytest.approx(3.0)

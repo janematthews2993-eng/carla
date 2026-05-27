@@ -24,8 +24,8 @@ USER_RUN_NAME = "active"
 # ------------------------------------------------------------------------------
 # 正式 RL 步数与阶段开关
 # ------------------------------------------------------------------------------
-# 正式 RL 总环境步数：只控制 train_ego_rl.py 的 actor/critic 正式训练长度。
-USER_NUM_STEPS = 300000
+# 正式 RL 总环境步数：本次验证固定跑到 10000 个环境步。
+USER_NUM_STEPS = 10000
 
 # 正式 RL 每回合 reset 前是否用 envmodel 同分布 route-guided PID 做短暂预热。
 # True 更稳定；False 更纯粹，但冷启动更容易停死或偏航。
@@ -40,15 +40,14 @@ USER_FORMAL_BC_WARMUP_UPDATES = 0
 # 正式 RL 不做额外 critic 预热，避免偏离正式 RL 流程。
 USER_FORMAL_CRITIC_WARMUP_UPDATES = 0
 
-# 正式 RL 冷启动只做 actor 输出整形，不启用 PID、route-guided 或环境 anti-stall。
-# 前 500 个环境步限制大转向并给正向起步加速度，避免未收敛 actor 起步满舵/反向。
-USER_FORMAL_ACTION_WARMUP_STEPS = 500
-USER_FORMAL_INITIAL_STEER_LIMIT = 0.20
+# 正式 RL 不做 actor 输出整形；动作完全来自 SAC actor。
+USER_FORMAL_ACTION_WARMUP_STEPS = 0
+USER_FORMAL_INITIAL_STEER_LIMIT = 1.00
 USER_FORMAL_STEER_LIMIT = 1.00
 USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.0
 USER_FORMAL_STEER_THROTTLE_CAP = 1.0
-USER_FORMAL_MIN_START_ACCEL = 0.40
-USER_FORMAL_MIN_START_ACCEL_STEPS = 500
+USER_FORMAL_MIN_START_ACCEL = 0.0
+USER_FORMAL_MIN_START_ACCEL_STEPS = 0
 USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.0
 USER_FORMAL_BC_LOSS_WEIGHT = 1.0
 USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = False
@@ -469,6 +468,10 @@ def _validate_formal_rl_static_locks():
             continue
         if formal_bc_updates < 0:
             errors.append(f"{label}.formal_bc_warmup_updates={formal_bc_updates}")
+        elif formal_bc_updates != 0:
+            errors.append(
+                f"{label}.formal_bc_warmup_updates_must_be_0={formal_bc_updates}"
+            )
         try:
             formal_critic_updates = int(config.get("formal_critic_warmup_updates", 0))
         except (TypeError, ValueError):
@@ -496,6 +499,10 @@ def _validate_formal_rl_static_locks():
             continue
         if action_warmup_steps < 0:
             errors.append(f"{label}.formal_action_warmup_steps={action_warmup_steps}")
+        elif action_warmup_steps != 0:
+            errors.append(
+                f"{label}.formal_action_warmup_steps_must_be_0={action_warmup_steps}"
+            )
         try:
             min_start_steps = int(config.get("formal_min_start_accel_steps", 0))
         except (TypeError, ValueError):
@@ -506,6 +513,10 @@ def _validate_formal_rl_static_locks():
             continue
         if min_start_steps < 0:
             errors.append(f"{label}.formal_min_start_accel_steps={min_start_steps}")
+        elif min_start_steps != 0:
+            errors.append(
+                f"{label}.formal_min_start_accel_steps_must_be_0={min_start_steps}"
+            )
         try:
             min_start_accel = float(config.get("formal_min_start_accel", 0.0))
         except (TypeError, ValueError):
@@ -516,6 +527,10 @@ def _validate_formal_rl_static_locks():
             continue
         if not 0.0 <= min_start_accel <= 1.0:
             errors.append(f"{label}.formal_min_start_accel={min_start_accel}")
+        elif min_start_accel != 0.0:
+            errors.append(
+                f"{label}.formal_min_start_accel_must_be_0={min_start_accel}"
+            )
         try:
             action_prior_weight = float(config.get("formal_action_prior_weight", 0.0))
         except (TypeError, ValueError):
@@ -526,6 +541,12 @@ def _validate_formal_rl_static_locks():
             continue
         if not 0.0 <= action_prior_weight <= 1.0:
             errors.append(f"{label}.formal_action_prior_weight={action_prior_weight}")
+        elif action_prior_weight != 0.0:
+            errors.append(
+                f"{label}.formal_action_prior_weight_must_be_0={action_prior_weight}"
+            )
+        if bool(config.get("formal_online_replay_action_prior", False)):
+            errors.append(f"{label}.formal_online_replay_action_prior=True")
     if not bool(USER_ALGORITHM_CONFIG.get("freeze_latent_during_formal_rl", False)):
         errors.append("algo.freeze_latent_during_formal_rl=False")
     if _normalize_env_model_dir(USER_ENV_MODEL_DIR) != _normalize_env_model_dir(
@@ -861,8 +882,7 @@ def _validate_formal_runtime_envmodel_binding():
     )
     if abs(route_deviation_terminal_distance - 6.0) > 1e-6:
         errors.append(
-            "route_deviation_terminal_distance="
-            f"{route_deviation_terminal_distance}"
+            f"route_deviation_terminal_distance={route_deviation_terminal_distance}"
         )
     if int(USER_ENVIRONMENT_PARAMS.get("route_deviation_grace_steps", -1)) != 0:
         errors.append(
@@ -940,10 +960,6 @@ def _print_formal_rl_startup_banner(metadata):
     print(
         "FORMAL_STEER_SAFETY_CLAMP="
         f"{USER_ENVIRONMENT_PARAMS.get('steer_safety_clamp', False)}"
-    )
-    print(
-        "FORMAL_SOLID_LINE_TOUCH_TERMINAL=True "
-        "ROUTE_DEVIATION_REQUIRED_FOR_SOLID_LINE_TOUCH=False"
     )
     print(
         "FORMAL_RL_CONTROL="

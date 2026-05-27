@@ -874,6 +874,60 @@ class CarlaEnv(gym.Env):
         }
 
     @classmethod
+    def _vehicle_motion_dict(cls, velocity, acceleration, angular_velocity, control):
+        vx = cls._safe_float(getattr(velocity, "x", 0.0))
+        vy = cls._safe_float(getattr(velocity, "y", 0.0))
+        vz = cls._safe_float(getattr(velocity, "z", 0.0))
+        ax = cls._safe_float(getattr(acceleration, "x", 0.0))
+        ay = cls._safe_float(getattr(acceleration, "y", 0.0))
+        speed_mps = math.sqrt(vx * vx + vy * vy + vz * vz)
+        if speed_mps > 0.05:
+            longitudinal_accel = (vx * ax + vy * ay) / max(speed_mps, 1e-6)
+        else:
+            longitudinal_accel = math.sqrt(ax * ax + ay * ay)
+        yaw_rate = cls._safe_float(getattr(angular_velocity, "z", 0.0))
+        steer = 0.0
+        throttle = 0.0
+        brake = 0.0
+        if control is not None:
+            steer = cls._safe_float(getattr(control, "steer", 0.0))
+            throttle = cls._safe_float(getattr(control, "throttle", 0.0))
+            brake = cls._safe_float(getattr(control, "brake", 0.0))
+
+        if abs(steer) > 0.03:
+            turn_state = "right" if steer > 0.0 else "left"
+        elif abs(yaw_rate) > 3.0:
+            turn_state = "right" if yaw_rate > 0.0 else "left"
+        else:
+            turn_state = "straight"
+
+        stopped = speed_mps < 0.10
+        if brake > 0.05:
+            speed_state = "braking"
+        elif stopped:
+            speed_state = "stopped"
+        elif longitudinal_accel > 0.15 or (throttle > 0.05 and brake <= 0.01):
+            speed_state = "accelerating"
+        elif longitudinal_accel < -0.15:
+            speed_state = "decelerating"
+        else:
+            speed_state = "steady"
+
+        return {
+            "turn_state": turn_state,
+            "speed_state": speed_state,
+            "is_turning_left": turn_state == "left",
+            "is_turning_right": turn_state == "right",
+            "is_straight": turn_state == "straight",
+            "is_accelerating": speed_state == "accelerating",
+            "is_decelerating": speed_state == "decelerating",
+            "is_braking": speed_state == "braking",
+            "is_stopped": stopped,
+            "longitudinal_accel_mps2": float(longitudinal_accel),
+            "yaw_rate_deg_s": float(yaw_rate),
+        }
+
+    @classmethod
     def _vehicle_actor_snapshot(cls, actor, role="npc"):
         transform = actor.get_transform()
         velocity = actor.get_velocity()
@@ -898,6 +952,12 @@ class CarlaEnv(gym.Env):
                 + cls._safe_float(getattr(velocity, "z", 0.0)) ** 2
             ),
             "control": cls._control_dict(control),
+            "motion": cls._vehicle_motion_dict(
+                velocity,
+                acceleration,
+                angular_velocity,
+                control,
+            ),
             "bounding_box": cls._bounding_box_dict(getattr(actor, "bounding_box", None)),
         }
 
@@ -3817,7 +3877,11 @@ class CarlaEnv(gym.Env):
                 force_drive = True
                 self.min_moving_forced = True
                 self.anti_stall_active = True
-        if formal_mode and not self.adaptive_control_enabled:
+        if (
+            formal_mode
+            and not self.adaptive_control_enabled
+            and not self.formal_rl_disable_anti_stall
+        ):
             target_control, force_drive = self._apply_formal_actor_only_hard_envelope(
                 target_control,
                 speed,
@@ -5213,6 +5277,15 @@ class CarlaEnv(gym.Env):
         formal_static_control_reason = ""
         formal_mode = not bool(getattr(self, "collection_mode", False))
         start_yaw_alignment = dict(getattr(self, "_last_start_yaw_alignment", {}) or {})
+        ego_motion = {}
+        if self.ego is not None:
+            try:
+                ego_motion = self._vehicle_actor_snapshot(self.ego, role="ego").get(
+                    "motion",
+                    {},
+                )
+            except Exception:
+                ego_motion = {}
         if (
             formal_mode
             and control_throttle <= 1e-5
@@ -5274,6 +5347,19 @@ class CarlaEnv(gym.Env):
                 self.formal_actor_only_envelope_reason
             ),
             "formal_static_control_reason": formal_static_control_reason,
+            "ego_turn_state": str(ego_motion.get("turn_state", "")),
+            "ego_speed_state": str(ego_motion.get("speed_state", "")),
+            "ego_is_turning_left": bool(ego_motion.get("is_turning_left", False)),
+            "ego_is_turning_right": bool(ego_motion.get("is_turning_right", False)),
+            "ego_is_straight": bool(ego_motion.get("is_straight", False)),
+            "ego_is_accelerating": bool(ego_motion.get("is_accelerating", False)),
+            "ego_is_decelerating": bool(ego_motion.get("is_decelerating", False)),
+            "ego_is_braking": bool(ego_motion.get("is_braking", False)),
+            "ego_is_stopped": bool(ego_motion.get("is_stopped", False)),
+            "ego_longitudinal_accel_mps2": float(
+                ego_motion.get("longitudinal_accel_mps2", 0.0)
+            ),
+            "ego_yaw_rate_deg_s": float(ego_motion.get("yaw_rate_deg_s", 0.0)),
             "formal_start_yaw_alignment_enabled": bool(
                 start_yaw_alignment.get("enabled", False)
             ),

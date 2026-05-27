@@ -535,7 +535,7 @@ def test_formal_negative_accel_coasts_without_collection_brake():
     assert env.anti_stall_active is False
 
 
-def test_formal_actor_only_front_vehicle_emergency_brakes():
+def test_formal_actor_only_front_vehicle_does_not_override_actor_when_disabled():
     env = _base_control_env(collection_mode=False, speed=2.0)
     env._formal_emergency_obstacle = lambda speed: (
         True,
@@ -544,10 +544,10 @@ def test_formal_actor_only_front_vehicle_emergency_brakes():
 
     control = env._action_to_control(np.array([3.0, 0.0], dtype=np.float32))
 
-    assert control.throttle == 0.0
-    assert control.brake > 0.0
-    assert env.formal_actor_only_envelope_active is True
-    assert env.formal_actor_only_envelope_reason == "front_obstacle_emergency"
+    assert control.throttle == pytest.approx(1.0)
+    assert control.brake == 0.0
+    assert env.formal_actor_only_envelope_active is False
+    assert env.formal_actor_only_envelope_reason == ""
 
 
 def test_formal_actor_only_high_steer_does_not_limit_throttle():
@@ -570,8 +570,8 @@ def test_formal_actor_only_route_error_does_not_apply_hard_envelope():
 
     assert control.throttle == pytest.approx(0.30)
     assert control.brake == 0.0
-    assert env.formal_actor_only_envelope_active is True
-    assert env.formal_actor_only_envelope_reason == "low_speed_throttle_floor"
+    assert env.formal_actor_only_envelope_active is False
+    assert env.formal_actor_only_envelope_reason == ""
 
 
 def test_collection_pid_noise_brake_is_capped():
