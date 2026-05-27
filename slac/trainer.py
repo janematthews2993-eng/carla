@@ -102,6 +102,7 @@ class TrainerSettings:
     training_contract: object = None
     training_context: object = None
     console_progress_only: bool = False
+    formal_initial_random_exploration_steps: int = 0
     formal_offline_warmup_updates: int = 0
     formal_bc_warmup_updates: int = 0
     formal_critic_warmup_updates: int = 0
@@ -160,6 +161,10 @@ class Trainer:
         self.env_model_source_dir = settings.env_model_source_dir
         self.training_phase = settings.training_phase
         self.console_progress_only = settings.console_progress_only
+        self.formal_initial_random_exploration_steps = max(
+            0,
+            int(settings.formal_initial_random_exploration_steps),
+        )
         self.formal_offline_warmup_updates = max(
             0,
             int(settings.formal_offline_warmup_updates),
@@ -252,6 +257,7 @@ class Trainer:
             "terminal_reason",
             "route_guided_used",
             "actor_used",
+            "formal_initial_random_exploration_active",
             "lateral_distance",
             "yaw_error",
             "speed_mps",
@@ -366,8 +372,18 @@ class Trainer:
                 raise RuntimeError("formal_rl 入口禁止环境模型预训练。")
             if self.collect_with_policy:
                 raise RuntimeError("formal_rl 入口禁止环境采集策略。")
+            formal_random_steps = int(
+                getattr(self, "formal_initial_random_exploration_steps", 0)
+            )
+            if formal_random_steps < 0:
+                raise RuntimeError("formal_rl 初始随机探索步数不能为负。")
+            num_steps = int(getattr(self, "num_steps", formal_random_steps))
+            if formal_random_steps > num_steps:
+                raise RuntimeError("formal_rl 初始随机探索步数不能超过总训练步数。")
             if self.formal_offline_warmup_updates != 0:
                 raise RuntimeError("formal_rl 入口禁止 offline warmup。")
+            if self.formal_bc_warmup_updates != 0:
+                raise RuntimeError("formal_rl 入口禁止 BC warmup。")
             if self.formal_critic_warmup_updates != 0:
                 raise RuntimeError("formal_rl 入口禁止 critic warmup。")
             if not self.freeze_latent_during_formal_rl:
@@ -2819,6 +2835,17 @@ class Trainer:
             if hasattr(self.algo, "set_formal_env_step"):
                 self.algo.set_formal_env_step((step - 1) * self.action_repeat)
             step_env = step * self.action_repeat
+            formal_random_active = (
+                (step - 1) * self.action_repeat
+                < self.formal_initial_random_exploration_steps
+            )
+            set_formal_random = getattr(
+                self.algo,
+                "set_formal_random_exploration_active",
+                None,
+            )
+            if set_formal_random is not None:
+                set_formal_random(formal_random_active)
             try:
                 t = self.algo.step(self.env, self.ob, t, False, self.writer)
             except Exception as exc:
@@ -2846,6 +2873,9 @@ class Trainer:
                     t,
                 )
                 raise
+            finally:
+                if set_formal_random is not None:
+                    set_formal_random(False)
             self.algo.update_lag(t, self.writer)
             if not self.freeze_latent_during_formal_rl:
                 self.algo.update_latent(self.writer)

@@ -893,6 +893,17 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError("train_ego_rl.py forbids envmodel pretraining.")
         if bool(config.get("collect_with_policy", False)):
             raise ValueError("train_ego_rl.py forbids envmodel data collection policy.")
+        formal_random_steps = int(
+            config.get("formal_initial_random_exploration_steps", 0)
+        )
+        if formal_random_steps < 0:
+            raise ValueError(
+                "train_ego_rl.py formal_initial_random_exploration_steps must be >= 0."
+            )
+        if formal_random_steps > int(config["num_steps"]):
+            raise ValueError(
+                "train_ego_rl.py formal_initial_random_exploration_steps must be <= num_steps."
+            )
         if int(config.get("formal_offline_warmup_updates", 0)) < 0:
             raise ValueError(
                 "train_ego_rl.py formal_offline_warmup_updates must be >= 0."
@@ -1190,6 +1201,9 @@ def _run_scenario(args, scenario, device):
             training_contract=training_contract,
             training_context=training_context,
             console_progress_only=bool(getattr(args, "console_progress_only", False)),
+            formal_initial_random_exploration_steps=int(
+                config.get("formal_initial_random_exploration_steps", 0)
+            ),
             formal_offline_warmup_updates=int(
                 config.get("formal_offline_warmup_updates", 0)
             ),

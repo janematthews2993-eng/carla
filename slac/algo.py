@@ -761,6 +761,7 @@ class SafetyCriticSlacAlgorithm:
         self.last_info = {}
         self.last_episode_summary = None
         self.last_collection_curriculum_info = {}
+        self.formal_random_exploration_active = False
         
         self.loss_averages = defaultdict(lambda : 0)
 
@@ -1856,6 +1857,25 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
                 return action
             raise RuntimeError("Route-guided collection failed to produce an action.")
         return self._sample_smooth_random_action(env)
+
+    def set_formal_random_exploration_active(self, enabled):
+        self.formal_random_exploration_active = bool(enabled)
+
+    def _sample_formal_random_action(self, env):
+        action = self._sample_smooth_random_action(env)
+        self.last_unshaped_policy_action = action.astype(np.float32, copy=True)
+        self.last_raw_policy_action = action.astype(np.float32, copy=True)
+        self.last_policy_steer_limited = False
+        self.last_policy_throttle_limited = False
+        self.last_policy_steer_for_throttle = (
+            abs(float(action[1])) if len(action) >= 2 else 0.0
+        )
+        self.last_policy_turn_throttle_cap = 1.0
+        self.last_policy_start_accel_cap = None
+        self.last_policy_start_accel_floor = 0.0
+        self.last_policy_start_accel_floor_raw = 0.0
+        self.last_policy_start_accel_floor_applied = False
+        return action
     
     def preprocess(self, ob):
        
@@ -1951,9 +1971,14 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         
         t += 1
 
+        formal_random = bool(getattr(self, "formal_random_exploration_active", False))
         if is_random:
             action = self._sample_collection_action(env)
             self.last_raw_policy_action = None
+        elif formal_random:
+            if hasattr(env, "set_collection_mode"):
+                env.set_collection_mode(False)
+            action = self._sample_formal_random_action(env)
         else:
             if hasattr(env, "set_collection_mode"):
                 env.set_collection_mode(False)
@@ -1964,6 +1989,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             info.update(self.last_collection_curriculum_info)
         if not is_random:
             self._assert_formal_collection_guards_disabled(info)
+        info["formal_initial_random_exploration_active"] = bool(formal_random)
         replay_action = self._executed_action_from_info(info, action)
         self._attach_action_info(info, action, replay_action)
         self.last_info = dict(info)

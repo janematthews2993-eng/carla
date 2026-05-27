@@ -51,6 +51,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["initial_collection_steps"] == 0
     assert config["initial_learning_steps"] == 0
     assert config["collect_with_policy"] is False
+    assert config["formal_initial_random_exploration_steps"] == 5000
     assert (
         config["formal_offline_warmup_updates"]
         == train_ego_rl.USER_FORMAL_OFFLINE_WARMUP_UPDATES
@@ -137,6 +138,20 @@ def test_formal_rl_static_lock_rejects_negative_action_warmup(monkeypatch):
     monkeypatch.setattr(train_ego_rl, "USER_ALGORITHM_CONFIG", algo_config)
 
     with pytest.raises(RuntimeError, match="formal_action_warmup_steps=-1"):
+        train_ego_rl._validate_formal_rl_static_locks()
+
+
+def test_formal_rl_static_lock_rejects_negative_initial_random_steps(monkeypatch):
+    runtime_config = dict(
+        train_ego_rl.USER_RUNTIME_CONFIG,
+        formal_initial_random_exploration_steps=-1,
+    )
+    monkeypatch.setattr(train_ego_rl, "USER_RUNTIME_CONFIG", runtime_config)
+
+    with pytest.raises(
+        RuntimeError,
+        match="formal_initial_random_exploration_steps",
+    ):
         train_ego_rl._validate_formal_rl_static_locks()
 
 
@@ -287,7 +302,7 @@ def test_formal_rl_trainer_rejects_replay_warmup_boundary():
         Trainer._validate_training_phase_boundaries(trainer)
 
 
-def test_formal_rl_trainer_allows_envmodel_bc_init_boundary():
+def test_formal_rl_trainer_rejects_envmodel_bc_init_boundary():
     trainer = object.__new__(Trainer)
     trainer.training_phase = "formal_rl"
     trainer.initial_collection_steps = 0
@@ -298,7 +313,8 @@ def test_formal_rl_trainer_allows_envmodel_bc_init_boundary():
     trainer.formal_critic_warmup_updates = 0
     trainer.freeze_latent_during_formal_rl = True
 
-    Trainer._validate_training_phase_boundaries(trainer)
+    with pytest.raises(RuntimeError, match="BC warmup"):
+        Trainer._validate_training_phase_boundaries(trainer)
 
 
 def test_vscode_default_launch_is_formal_only():

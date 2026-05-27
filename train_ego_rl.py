@@ -31,6 +31,10 @@ USER_NUM_STEPS = 10000
 # True 更稳定；False 更纯粹，但冷启动更容易停死或偏航。
 USER_FORMAL_ENVMODEL_RESET_WARMUP = False
 
+# 正式 RL 初始随机探索步数：对应论文/参考实现的随机策略交互采样，
+# 只用于在线探索，不做 BC、不做动作先验、不改变 envmodel 合约路线。
+USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 5000
+
 # 正式 RL 禁止先用小 replay 做离线 SAC；该路径会把随机 actor 推向满舵。
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
 
@@ -179,6 +183,9 @@ USER_RUNTIME_CONFIG = {
     "run_name": USER_RUN_NAME,
     "num_steps": USER_NUM_STEPS,
     "formal_envmodel_reset_warmup": USER_FORMAL_ENVMODEL_RESET_WARMUP,
+    "formal_initial_random_exploration_steps": (
+        USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS
+    ),
     "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
     "formal_bc_warmup_updates": USER_FORMAL_BC_WARMUP_UPDATES,
     "formal_critic_warmup_updates": USER_FORMAL_CRITIC_WARMUP_UPDATES,
@@ -425,6 +432,22 @@ def _validate_formal_rl_static_locks():
         errors.append(f"cli.num_steps={USER_CLI_DEFAULTS.get('num_steps')}")
     if int(USER_RUNTIME_CONFIG.get("num_steps", -1)) != USER_NUM_STEPS:
         errors.append(f"runtime.num_steps={USER_RUNTIME_CONFIG.get('num_steps')}")
+    try:
+        formal_random_steps = int(
+            USER_RUNTIME_CONFIG.get("formal_initial_random_exploration_steps", 0)
+        )
+    except (TypeError, ValueError):
+        formal_random_steps = -1
+    if formal_random_steps < 0:
+        errors.append(
+            "runtime.formal_initial_random_exploration_steps="
+            f"{USER_RUNTIME_CONFIG.get('formal_initial_random_exploration_steps')!r}"
+        )
+    elif formal_random_steps > USER_NUM_STEPS:
+        errors.append(
+            "runtime.formal_initial_random_exploration_steps_exceeds_num_steps="
+            f"{formal_random_steps}>{USER_NUM_STEPS}"
+        )
     if int(USER_ALGORITHM_CONFIG.get("initial_collection_steps", -1)) != 0:
         errors.append(
             "algo.initial_collection_steps="
@@ -932,6 +955,10 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"ENV_MODEL_SOURCE={metadata.get('source_log_dir')}")
     print(f"NUM_STEPS={USER_NUM_STEPS}")
     print(f"FORMAL_RESET_WARMUP={USER_FORMAL_ENVMODEL_RESET_WARMUP}")
+    print(
+        "FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS="
+        f"{USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS}"
+    )
     runtime_override = USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY
     print(
         "ENVMODEL_CONTRACT_NPC_VEHICLES="
@@ -1009,6 +1036,8 @@ def _run_formal_rl_preflight(argv=None):
         f"initial_learning_steps={USER_CLI_DEFAULTS['initial_learning_steps']} "
         f"num_steps={USER_NUM_STEPS} "
         f"formal_envmodel_reset_warmup={USER_FORMAL_ENVMODEL_RESET_WARMUP} "
+        "formal_initial_random_exploration_steps="
+        f"{USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS} "
         f"formal_offline_warmup_updates={USER_FORMAL_OFFLINE_WARMUP_UPDATES} "
         f"formal_bc_warmup_updates={USER_FORMAL_BC_WARMUP_UPDATES} "
         f"formal_critic_warmup_updates={USER_FORMAL_CRITIC_WARMUP_UPDATES} "

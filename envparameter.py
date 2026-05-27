@@ -1727,6 +1727,9 @@ def make_algorithm_config(phase, runtime_config):
                 "collection_curriculum_plan": make_collection_curriculum_plan(0),
                 "initial_learning_steps": 0,
                 "collect_with_policy": False,
+                "formal_initial_random_exploration_steps": _runtime_optional(
+                    runtime_config, "formal_initial_random_exploration_steps", 0
+                ),
                 "formal_offline_warmup_updates": _runtime_value(
                     runtime_config, "formal_offline_warmup_updates"
                 ),
