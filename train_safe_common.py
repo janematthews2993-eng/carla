@@ -962,8 +962,10 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_online_replay_action_prior must be False."
             )
-        if not bool(config.get("freeze_latent_during_formal_rl", False)):
-            raise ValueError("train_ego_rl.py must freeze latent/envmodel parameters.")
+        if bool(config.get("freeze_latent_during_formal_rl", False)):
+            raise ValueError(
+                "train_ego_rl.py must continue updating latent/envmodel during formal SAC."
+            )
 
 
 def _training_run_name(args):

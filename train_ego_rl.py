@@ -69,8 +69,8 @@ USER_FORMAL_RUNTIME_MINIMUM_SPAWNED_NPC_VEHICLES = (
 )
 USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY = {}
 
-# 正式 RL 是否冻结 latent/envmodel；用户要求不重新训练 envmodel，默认 True。
-USER_FREEZE_LATENT_DURING_FORMAL_RL = True
+# 正式 RL 进入 SAC 后继续联合更新 latent/envmodel，与参考项目训练过程一致。
+USER_FREEZE_LATENT_DURING_FORMAL_RL = False
 
 # ------------------------------------------------------------------------------
 # 评估、日志与保存
@@ -570,8 +570,6 @@ def _validate_formal_rl_static_locks():
             )
         if bool(config.get("formal_online_replay_action_prior", False)):
             errors.append(f"{label}.formal_online_replay_action_prior=True")
-    if not bool(USER_ALGORITHM_CONFIG.get("freeze_latent_during_formal_rl", False)):
-        errors.append("algo.freeze_latent_during_formal_rl=False")
     if _normalize_env_model_dir(USER_ENV_MODEL_DIR) != _normalize_env_model_dir(
         envcfg.USER_ENV_MODEL_DIR
     ):
@@ -1046,6 +1044,7 @@ def _run_formal_rl_preflight(argv=None):
         f"formal_min_start_accel={USER_FORMAL_MIN_START_ACCEL} "
         f"formal_min_start_accel_steps={USER_FORMAL_MIN_START_ACCEL_STEPS} "
         f"formal_action_prior_weight={USER_FORMAL_ACTION_PRIOR_WEIGHT} "
+        f"freeze_latent_during_formal_rl={USER_FREEZE_LATENT_DURING_FORMAL_RL} "
         "envmodel_contract_npc_vehicles="
         f"{USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY.get('contract_number_of_vehicles')} "
         "runtime_npc_vehicles="

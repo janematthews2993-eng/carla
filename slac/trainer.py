@@ -386,8 +386,6 @@ class Trainer:
                 raise RuntimeError("formal_rl 入口禁止 BC warmup。")
             if self.formal_critic_warmup_updates != 0:
                 raise RuntimeError("formal_rl 入口禁止 critic warmup。")
-            if not self.freeze_latent_during_formal_rl:
-                raise RuntimeError("formal_rl 入口必须冻结 latent/envmodel。")
 
     def _require_display_for_requested_windows(self):
         if os.name == "nt":
