@@ -5060,8 +5060,19 @@ class CarlaEnv(gym.Env):
         r_update = 0.0
         if self.update_target:
             r_update = self.reward_waypoint_update
-        # 中文说明：安全、速度和越界不再写进 reward，全部由 cost critic 约束。
-        return float(r_update + self.reward_step)
+        try:
+            velocity = self.ego.get_velocity()
+            ego_x, ego_y = get_pos(self.ego)
+            _, route_direction = get_lane_dis(self.local_waypoints, ego_x, ego_y)
+            longitudinal_speed = float(
+                np.dot(np.array([velocity.x, velocity.y]), route_direction)
+            )
+        except Exception:
+            longitudinal_speed = 0.0
+        target_speed = max(1e-6, float(self.target_speed_mps))
+        speed_fraction = float(np.clip(longitudinal_speed / target_speed, 0.0, 1.0))
+        r_speed = abs(float(self.reward_step)) * 2.0 * speed_fraction
+        return float(r_update + self.reward_step + r_speed)
 
     def reward_cost_contract(self):
         return {
@@ -5070,6 +5081,7 @@ class CarlaEnv(gym.Env):
             "reward": {
                 "waypoint_update": self.reward_waypoint_update,
                 "step": self.reward_step,
+                "speed_tracking": "2 * abs(step) * clip(longitudinal_speed / target_speed, 0, 1)",
                 "aggregation": "sum_over_action_repeat",
             },
             "cost": {

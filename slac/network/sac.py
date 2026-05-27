@@ -1,3 +1,5 @@
+import math
+
 import torch
 from torch import nn
 
@@ -5,9 +7,14 @@ from slac.network.initializer import initialize_weight
 from slac.utils import build_mlp, reparameterize
 
 
-def _initialize_policy_log_std(net, action_dim, log_std_bias=-2.0):
+def _initialize_policy_output(net, action_dim, accel_bias=0.48, log_std_bias=-2.0):
     last = net._modules["last_linear"]
     with torch.no_grad():
+        last.weight[:action_dim, :].zero_()
+        last.bias[:action_dim].zero_()
+        if action_dim > 0:
+            accel_bias = max(-0.95, min(0.95, float(accel_bias)))
+            last.bias[0].fill_(math.atanh(accel_bias))
         last.weight[action_dim:, :].zero_()
         last.bias[action_dim:].fill_(float(log_std_bias))
 
@@ -27,7 +34,7 @@ class LatentGaussianPolicy(nn.Module):#torch.jit.ScriptModule
             hidden_units=hidden_units,
             hidden_activation=nn.LeakyReLU(inplace=True, negative_slope=0.2),
         ).apply(initialize_weight)
-        _initialize_policy_log_std(self.net, action_shape[0])
+        _initialize_policy_output(self.net, action_shape[0])
 
     #@torch.jit.script_method
     def forward(self, feature_action):
@@ -57,7 +64,7 @@ class GaussianPolicy(nn.Module):
             hidden_units=(512,)+hidden_units,
             hidden_activation=nn.LeakyReLU(inplace=True, negative_slope=0.2),
         ).apply(initialize_weight)
-        _initialize_policy_log_std(self.net, action_shape[0])
+        _initialize_policy_output(self.net, action_shape[0])
 
     #@torch.jit.script_method
     def forward(self, feature_action):
