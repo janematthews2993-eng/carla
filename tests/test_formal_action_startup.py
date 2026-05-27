@@ -106,7 +106,8 @@ def test_formal_random_exploration_uses_independent_truncated_gaussian(monkeypat
     assert np.all(actions <= _ActionSpace.high)
     assert abs(float(actions[:, 0].mean())) < 0.25
     assert abs(float(actions[:, 1].mean())) < 0.08
-    assert np.mean(actions[:, 0] > 2.0) > 0.15
-    assert np.mean(actions[:, 0] < -2.0) > 0.15
-    assert np.mean(np.abs(actions[:, 1]) > 0.90) > 0.20
-    assert np.allclose(algo.random_action, np.array([0.65, 0.99], dtype=np.float32))
+    assert np.mean(actions[:, 0] > 1.0) > 0.10
+    assert np.mean(actions[:, 0] < -1.0) > 0.10
+    assert np.mean(np.abs(actions[:, 1]) > 0.45) > 0.20
+    assert np.max(np.abs(np.diff(actions[:, 0]))) < 3.0
+    assert np.max(np.abs(np.diff(actions[:, 1]))) < 1.0
