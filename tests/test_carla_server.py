@@ -1,0 +1,70 @@
+# ruff: noqa: E402
+import os
+import sys
+
+ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if ROOT_DIR not in sys.path:
+    sys.path.insert(0, ROOT_DIR)
+
+import carla_server
+
+
+def test_visible_carla_launch_does_not_reuse_existing_process(monkeypatch, tmp_path):
+    carla_root = tmp_path / "CARLA_0.9.16"
+    carla_root.mkdir()
+    (carla_root / "CarlaUE4.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+    (carla_root / "VERSION").write_text("0.9.16", encoding="utf-8")
+    calls = []
+
+    monkeypatch.setattr(
+        carla_server,
+        "_recover_existing_carla_server",
+        lambda *args, **kwargs: calls.append("recover"),
+    )
+    monkeypatch.setattr(
+        carla_server,
+        "_kill_carla_root_processes",
+        lambda *args, **kwargs: calls.append("kill_root"),
+    )
+    monkeypatch.setattr(
+        carla_server,
+        "_port_is_open",
+        lambda host, port: int(port) == 2000,
+    )
+    monkeypatch.setattr(
+        carla_server,
+        "_kill_port_owners",
+        lambda *ports: calls.append(("kill_ports", ports)),
+    )
+    monkeypatch.setattr(
+        carla_server,
+        "_wait_ports_closed",
+        lambda *args, **kwargs: calls.append("wait_ports"),
+    )
+    monkeypatch.setattr(
+        carla_server,
+        "_build_carla_launch_envs",
+        lambda root: ({}, {}, {}, {}),
+    )
+    monkeypatch.setattr(
+        carla_server,
+        "_build_carla_launch_attempts",
+        lambda render_offscreen, quality_level: [("Low", render_offscreen, "visible")],
+    )
+    monkeypatch.setattr(
+        carla_server,
+        "_launch_carla_server_with_retries",
+        lambda **kwargs: calls.append(("launch", kwargs["attempts"])) or object(),
+    )
+
+    proc = carla_server.start_carla_server(
+        carla_root=carla_root,
+        port=2000,
+        render_offscreen=False,
+    )
+
+    assert proc is not None
+    assert "recover" not in calls
+    assert "kill_root" in calls
+    assert ("kill_ports", (2000, 2001, 2002)) in calls
+    assert ("launch", [("Low", False, "visible")]) in calls

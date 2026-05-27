@@ -395,13 +395,13 @@ def start_carla_server(
     carla_root, launcher = _check_carla_root(carla_root)
     stream_port = port + 1
     secondary_port = port + 2
-    if render_offscreen:
-        _kill_carla_root_processes(carla_root)
-        if any(_port_is_open(host, used_port) for used_port in (port, stream_port, secondary_port)):
-            _kill_port_owners(port, stream_port, secondary_port)
-            _wait_ports_closed(host, (port, stream_port, secondary_port))
-    elif _recover_existing_carla_server(host, port, stream_port, secondary_port, town, timeout):
-        return None
+    _kill_carla_root_processes(carla_root)
+    if any(
+        _port_is_open(host, used_port)
+        for used_port in (port, stream_port, secondary_port)
+    ):
+        _kill_port_owners(port, stream_port, secondary_port)
+        _wait_ports_closed(host, (port, stream_port, secondary_port))
     if _port_is_open(host, stream_port):
         raise RuntimeError(f"CARLA streaming port is already in use: {host}:{stream_port}")
 

@@ -331,6 +331,38 @@ def test_window_cli_overrides_are_rejected():
             envcfg.reject_carla_environment_cli_overrides([option], "train_ego_rl.py")
 
 
+def test_envmodel_visualization_cli_cannot_override_phase_lock():
+    import train_env_model
+    import train_safe_common
+
+    parser = train_safe_common.build_parser(
+        default_overrides=train_env_model.USER_CLI_DEFAULTS
+    )
+    args = parser.parse_args(
+        [
+            "--enable-display",
+            "--show-opencv-display",
+            "--show-formal-reward-window",
+            "--no-carla-render-offscreen",
+        ]
+    )
+    args.training_phase = train_env_model.ENV_MODEL_TRAINING_PHASE
+    args.environment_params_overrides = envcfg.clone_config_value(
+        train_env_model.USER_ENVIRONMENT_PARAMS
+    )
+
+    train_safe_common._apply_visualization_defaults(args)
+    env_params = train_safe_common._make_env_params(args, "roundabout")
+    expected = envcfg.phase_visualization_params("env_model")
+
+    assert args.enable_display is expected["enable_display"]
+    assert args.show_opencv_display is expected["show_opencv_display"]
+    assert args.show_formal_reward_window is expected["show_formal_reward_window"]
+    assert args.carla_render_offscreen is (not expected["show_carla_ue4_window"])
+    for key, value in expected.items():
+        assert env_params[key] is value
+
+
 def test_train_env_model_rejects_envmodel_step_cli_overrides():
     import train_env_model
 

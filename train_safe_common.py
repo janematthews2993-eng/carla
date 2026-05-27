@@ -134,33 +134,29 @@ def _configure_training_performance(args):
 
 
 def _apply_visualization_defaults(args):
-    locked_params = getattr(args, "environment_params_overrides", None) or params
-    show_all_visualization_pages = bool(
-        locked_params.get("show_all_visualization_pages", False)
-    )
-    show_carla_ue4_window = bool(
-        locked_params.get("show_carla_ue4_window", show_all_visualization_pages)
-    )
-    show_pygame_window = bool(
-        locked_params.get(
-            "show_pygame_window",
-            locked_params.get("enable_display", False),
-        )
-    )
-    show_opencv_display = bool(
-        locked_params.get("show_opencv_display", False)
-    )
+    phase = getattr(args, "training_phase", "")
+    if phase in ("env_model", "formal_rl"):
+        locked_params = envcfg.phase_visualization_params(phase)
+    else:
+        locked_params = getattr(args, "environment_params_overrides", None) or params
+    show_carla_ue4_window = bool(locked_params.get("show_carla_ue4_window", False))
+    show_pygame_window = bool(locked_params.get("show_pygame_window", False))
+    show_opencv_display = bool(locked_params.get("show_opencv_display", False))
     show_formal_reward_window = bool(
         locked_params.get("show_formal_reward_window", False)
     )
+    show_all_visualization_pages = bool(
+        locked_params.get(
+            "show_all_visualization_pages",
+            show_carla_ue4_window and show_pygame_window and show_opencv_display,
+        )
+    )
     args.show_all_visualization_pages = show_all_visualization_pages
     args.carla_no_rendering_mode = envcfg.USER_CARLA_NO_RENDERING_MODE
-    args.enable_display = show_pygame_window or show_all_visualization_pages
-    args.show_opencv_display = show_opencv_display or show_all_visualization_pages
+    args.enable_display = show_pygame_window
+    args.show_opencv_display = show_opencv_display
     args.show_formal_reward_window = show_formal_reward_window
-    args.carla_render_offscreen = not (
-        show_carla_ue4_window or show_all_visualization_pages
-    )
+    args.carla_render_offscreen = not show_carla_ue4_window
 
 
 def _scenario_names(args):
@@ -312,6 +308,13 @@ def _make_env_params(args, scenario):
             ],
         }
     )
+    if getattr(args, "training_phase", "") in ("env_model", "formal_rl"):
+        envcfg.apply_phase_visualization_params(env_params, args.training_phase)
+        envcfg.validate_phase_visualization_params(
+            env_params,
+            args.training_phase,
+            f"{args.training_phase}.runtime_environment",
+        )
     env_params["env_mode"] = "evaluate" if args.play else "train"
     return env_params
 

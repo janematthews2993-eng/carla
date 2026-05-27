@@ -85,6 +85,28 @@ def test_formal_rl_static_lock_accepts_neutral_actor_controls():
     train_ego_rl._validate_formal_rl_static_locks()
 
 
+def test_formal_rl_visualization_cli_cannot_override_phase_lock():
+    args = _formal_args(
+        [
+            "--no-enable-display",
+            "--show-opencv-display",
+            "--no-show-formal-reward-window",
+            "--no-carla-render-offscreen",
+        ]
+    )
+
+    train_safe_common._apply_visualization_defaults(args)
+    env_params = train_safe_common._make_env_params(args, "roundabout")
+    expected = envcfg.phase_visualization_params("formal_rl")
+
+    assert args.enable_display is expected["enable_display"]
+    assert args.show_opencv_display is expected["show_opencv_display"]
+    assert args.show_formal_reward_window is expected["show_formal_reward_window"]
+    assert args.carla_render_offscreen is (not expected["show_carla_ue4_window"])
+    for key, value in expected.items():
+        assert env_params[key] is value
+
+
 def test_formal_rl_static_lock_allows_action_warmup(monkeypatch):
     runtime_config = dict(
         train_ego_rl.USER_RUNTIME_CONFIG,
