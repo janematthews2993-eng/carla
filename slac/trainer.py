@@ -2874,10 +2874,11 @@ class Trainer:
             finally:
                 if set_formal_random is not None:
                     set_formal_random(False)
-            self.algo.update_lag(t, self.writer)
-            if not self.freeze_latent_during_formal_rl:
-                self.algo.update_latent(self.writer)
-            self.algo.update_sac(self.writer)
+            if not formal_random_active:
+                self.algo.update_lag(t, self.writer)
+                if not self.freeze_latent_during_formal_rl:
+                    self.algo.update_latent(self.writer)
+                self.algo.update_sac(self.writer)
 
             train_step = step
             self._remember_progress(
@@ -2916,13 +2917,13 @@ class Trainer:
             if step_env % self.eval_interval == 0:
                 self.evaluate(step_env)
                 self.algo.save_model(self.model_dir)
-            if step_env % 1000 == 0:
+            if (not formal_random_active) and step_env % 1000 == 0:
                 scheds = list(self.algo.scheds)
                 if self.freeze_latent_during_formal_rl and scheds:
                     scheds = scheds[:-1]
                 for sched in scheds:
                     sched.step()
-            if step_env % self.algo.record_interval == 0:
+            if (not formal_random_active) and step_env % self.algo.record_interval == 0:
                 self._record_train_scalars(step_env)
             if self._checkpoint_due(step_env, train_total):
                 self._save_checkpoint(

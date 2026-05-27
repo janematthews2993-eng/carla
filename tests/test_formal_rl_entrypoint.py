@@ -317,6 +317,82 @@ def test_formal_rl_trainer_rejects_envmodel_bc_init_boundary():
         Trainer._validate_training_phase_boundaries(trainer)
 
 
+def test_formal_rl_random_exploration_collects_before_learning():
+    class DummyAlgo:
+        def __init__(self):
+            self.formal_random_exploration_active = False
+            self.record_interval = 10**9
+            self.scheds = []
+            self.learning_steps_sac = 0
+            self.learning_steps_latent = 0
+            self.random_flags = []
+            self.lag_updates = 0
+            self.latent_updates = 0
+            self.sac_updates = 0
+            self.last_info = {}
+            self.last_episode_summary = None
+
+        def set_formal_env_step(self, step):
+            self.formal_env_step = step
+
+        def set_formal_random_exploration_active(self, enabled):
+            self.formal_random_exploration_active = bool(enabled)
+
+        def step(self, env, ob, t, is_test, writer):
+            self.random_flags.append(self.formal_random_exploration_active)
+            return t + 1
+
+        def update_lag(self, t, writer):
+            self.lag_updates += 1
+
+        def update_latent(self, writer):
+            self.latent_updates += 1
+            self.learning_steps_latent += 1
+
+        def update_sac(self, writer):
+            self.sac_updates += 1
+            self.learning_steps_sac += 1
+
+    trainer = object.__new__(Trainer)
+    trainer.training_phase = "formal_rl"
+    trainer.console_progress_only = True
+    trainer.freeze_latent_during_formal_rl = False
+    trainer.action_repeat = 4
+    trainer.formal_initial_random_exploration_steps = 8
+    trainer.algo = DummyAlgo()
+    trainer.env = object()
+    trainer.ob = object()
+    trainer.writer = object()
+    trainer.eval_interval = 10**9
+    trainer._set_collection_mode = lambda enabled: None
+    trainer._remember_progress = lambda *args: None
+    trainer._set_formal_curriculum_step = lambda total_steps: None
+    trainer._record_train_step_info = lambda step_env: None
+    trainer._runtime_training_step = lambda phase, payload=None: None
+    trainer._print_formal_console_progress = lambda *args, **kwargs: None
+    trainer.evaluate = lambda step_env: None
+    trainer._record_train_scalars = lambda step_env: None
+    trainer._checkpoint_due = lambda step_env, train_total: False
+    trainer._save_checkpoint = lambda *args: None
+
+    train_step, episode_t = Trainer._run_formal_rl_phase(
+        trainer,
+        collection_step=0,
+        latent_pretrain_step=0,
+        train_step=0,
+        final_train_step=3,
+        t=0,
+    )
+
+    assert train_step == 3
+    assert episode_t == 3
+    assert trainer.algo.random_flags == [True, True, False]
+    assert trainer.algo.lag_updates == 1
+    assert trainer.algo.latent_updates == 1
+    assert trainer.algo.sac_updates == 1
+    assert trainer.algo.learning_steps_sac == 1
+
+
 def test_vscode_default_launch_is_formal_only():
     with open(os.path.join(ROOT_DIR, ".vscode", "launch.json"), encoding="utf-8") as f:
         launch = json.load(f)
