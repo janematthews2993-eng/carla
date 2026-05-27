@@ -626,6 +626,7 @@ def _bind_formal_start_action_warmup_to_envmodel(metadata):
 def _apply_formal_rl_runtime_environment_overrides():
     global USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY
 
+    shared_terminal = envcfg.shared_boundary_terminal_contract()
     contract_npc_vehicles = max(
         0,
         int(USER_ENVIRONMENT_PARAMS.get("number_of_vehicles", 0)),
@@ -648,13 +649,11 @@ def _apply_formal_rl_runtime_environment_overrides():
         envcfg.USER_FORMAL_STEER_SAFETY_CLAMP
     )
     USER_ENVIRONMENT_PARAMS["adaptive_control_enabled"] = False
-    USER_ENVIRONMENT_PARAMS["formal_terminate_on_offroad"] = False
-    USER_ENVIRONMENT_PARAMS["formal_terminate_on_route_deviation"] = False
-    USER_ENVIRONMENT_PARAMS["formal_terminate_on_solid_or_offroad"] = True
-    USER_ENVIRONMENT_PARAMS["terminate_on_route_deviation"] = True
-    USER_ENVIRONMENT_PARAMS["route_deviation_terminal_distance"] = 6.0
-    USER_ENVIRONMENT_PARAMS["route_deviation_grace_steps"] = 0
-    USER_ENVIRONMENT_PARAMS["solid_or_offroad_terminal_grace_steps"] = 0
+    USER_ENVIRONMENT_PARAMS["formal_terminate_on_offroad"] = (
+        envcfg.USER_FORMAL_TERMINATE_ON_OFFROAD
+    )
+    for key, value in shared_terminal.items():
+        USER_ENVIRONMENT_PARAMS[key] = envcfg.clone_config_value(value)
     USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY = {
         "contract_number_of_vehicles": contract_npc_vehicles,
         "contract_minimum_spawned_npc_vehicles": contract_minimum_spawned,
@@ -675,8 +674,14 @@ def _apply_formal_rl_runtime_environment_overrides():
         ),
         "runtime_steer_safety_clamp": envcfg.USER_FORMAL_STEER_SAFETY_CLAMP,
         "runtime_adaptive_control_enabled": False,
-        "runtime_offroad_terminal": False,
-        "runtime_route_deviation_terminal": False,
+        "runtime_offroad_terminal": bool(
+            USER_ENVIRONMENT_PARAMS["formal_terminate_on_offroad"]
+            and USER_ENVIRONMENT_PARAMS["terminate_on_offroad"]
+        ),
+        "runtime_route_deviation_terminal": bool(
+            USER_ENVIRONMENT_PARAMS["formal_terminate_on_route_deviation"]
+            and USER_ENVIRONMENT_PARAMS["terminate_on_route_deviation"]
+        ),
         "runtime_solid_or_offroad_terminal": bool(
             USER_ENVIRONMENT_PARAMS["formal_terminate_on_solid_or_offroad"]
         ),
@@ -685,9 +690,15 @@ def _apply_formal_rl_runtime_environment_overrides():
         ),
         "runtime_route_deviation_required_for_solid_line_touch": False,
         "runtime_route_deviation_detector": True,
-        "runtime_route_deviation_terminal_distance_m": 6.0,
-        "runtime_route_deviation_grace_steps": 0,
-        "runtime_solid_or_offroad_terminal_grace_steps": 0,
+        "runtime_route_deviation_terminal_distance_m": float(
+            USER_ENVIRONMENT_PARAMS["route_deviation_terminal_distance"]
+        ),
+        "runtime_route_deviation_grace_steps": int(
+            USER_ENVIRONMENT_PARAMS["route_deviation_grace_steps"]
+        ),
+        "runtime_solid_or_offroad_terminal_grace_steps": int(
+            USER_ENVIRONMENT_PARAMS["solid_or_offroad_terminal_grace_steps"]
+        ),
     }
 
 
@@ -747,6 +758,12 @@ def _validate_formal_runtime_envmodel_binding():
         )
     if bool(USER_ENVIRONMENT_PARAMS.get("adaptive_control_enabled", True)):
         errors.append("adaptive_control_enabled=True")
+    try:
+        envcfg.validate_shared_boundary_terminal_contract(
+            USER_ENVIRONMENT_PARAMS, "formal_rl.runtime_environment"
+        )
+    except RuntimeError as exc:
+        errors.append(str(exc))
     min_start_accel = float(USER_ALGORITHM_CONFIG.get("formal_min_start_accel", 0.0))
     if int(USER_ALGORITHM_CONFIG.get("formal_min_start_accel_steps", 0)) > 0 and not (
         USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN
@@ -775,12 +792,6 @@ def _validate_formal_runtime_envmodel_binding():
         errors.append(f"formal_steer_throttle_cap={steer_throttle_cap}")
     if bool(USER_ENVIRONMENT_PARAMS.get("formal_terminate_on_offroad", True)):
         errors.append("formal_terminate_on_offroad=True")
-    if bool(USER_ENVIRONMENT_PARAMS.get("formal_terminate_on_route_deviation", True)):
-        errors.append("formal_terminate_on_route_deviation=True")
-    if not bool(
-        USER_ENVIRONMENT_PARAMS.get("formal_terminate_on_solid_or_offroad", False)
-    ):
-        errors.append("formal_terminate_on_solid_or_offroad=False")
     if not bool(USER_ENVIRONMENT_PARAMS.get("terminate_on_route_deviation", False)):
         errors.append("terminate_on_route_deviation=False")
     route_deviation_terminal_distance = float(
