@@ -1255,6 +1255,64 @@ def _visualization_params(runtime_config=None):
     }
 
 
+def _normalized_visualization_params(window_params):
+    show_carla_ue4_window = bool(window_params["show_carla_ue4_window"])
+    show_pygame_window = bool(window_params["show_pygame_window"])
+    show_opencv_display = bool(window_params["show_opencv_display"])
+    show_formal_reward_window = bool(window_params["show_formal_reward_window"])
+    show_all_visualization_pages = (
+        show_carla_ue4_window and show_pygame_window and show_opencv_display
+    )
+    return {
+        "show_carla_ue4_window": show_carla_ue4_window,
+        "show_pygame_window": show_pygame_window,
+        "show_opencv_display": show_opencv_display,
+        "show_formal_reward_window": show_formal_reward_window,
+        "show_all_visualization_pages": show_all_visualization_pages,
+        "enable_display": show_pygame_window,
+    }
+
+
+def phase_visualization_params(phase):
+    """窗口开关只由 envparameter.py 中对应阶段 USER_* 参数决定。"""
+    if phase == "env_model":
+        return _normalized_visualization_params(
+            {
+                "show_carla_ue4_window": USER_ENV_MODEL_SHOW_CARLA_UE4_WINDOW,
+                "show_pygame_window": USER_ENV_MODEL_SHOW_PYGAME_WINDOW,
+                "show_opencv_display": USER_ENV_MODEL_SHOW_OPENCV_DISPLAY,
+                "show_formal_reward_window": USER_ENV_MODEL_SHOW_FORMAL_REWARD_WINDOW,
+            }
+        )
+    if phase == "formal_rl":
+        return _normalized_visualization_params(
+            {
+                "show_carla_ue4_window": USER_FORMAL_RL_SHOW_CARLA_UE4_WINDOW,
+                "show_pygame_window": USER_FORMAL_RL_SHOW_PYGAME_WINDOW,
+                "show_opencv_display": USER_FORMAL_RL_SHOW_OPENCV_DISPLAY,
+                "show_formal_reward_window": USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW,
+            }
+        )
+    raise ValueError(f"未知训练阶段：{phase}")
+
+
+def apply_phase_visualization_params(env_params, phase):
+    env_params.update(phase_visualization_params(phase))
+    return env_params
+
+
+def validate_phase_visualization_params(env_params, phase, label):
+    mismatches = []
+    expected = phase_visualization_params(phase)
+    for key, value in expected.items():
+        _compare_key(mismatches, f"{label}.{key}", env_params.get(key), value)
+    if mismatches:
+        raise RuntimeError(
+            "窗口显示配置必须只由 envparameter.py 的阶段 USER_* 参数决定；"
+            + "; ".join(mismatches)
+        )
+
+
 def _base_environment_params(runtime_config=None):
     environment_params = get_base_environment_params()
     visualization_params = _visualization_params(runtime_config)
@@ -1605,6 +1663,10 @@ def make_environment_params(phase, runtime_config=None):
     environment_params = _base_environment_params(runtime_config)
     if phase not in ("env_model", "formal_rl"):
         raise ValueError(f"未知训练阶段：{phase}")
+    apply_phase_visualization_params(environment_params, phase)
+    validate_phase_visualization_params(
+        environment_params, phase, f"{phase}.environment_params"
+    )
     return environment_params
 
 
@@ -1984,6 +2046,10 @@ def apply_environment_model_training_context(env_params, context):
         )
     for key, value in expected_signature.items():
         env_params[key] = clone_config_value(value)
+    apply_phase_visualization_params(env_params, "formal_rl")
+    validate_phase_visualization_params(
+        env_params, "formal_rl", "formal_rl.environment_params"
+    )
 
 
 def _same_value(left, right):

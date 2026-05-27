@@ -289,6 +289,48 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     assert params["show_pygame_window"] is envcfg.USER_ENV_MODEL_SHOW_PYGAME_WINDOW
 
 
+def test_entrypoint_window_params_are_locked_by_phase():
+    import train_ego_rl
+    import train_env_model
+
+    envmodel_expected = envcfg.phase_visualization_params("env_model")
+    formal_expected = envcfg.phase_visualization_params("formal_rl")
+
+    for key, expected in envmodel_expected.items():
+        assert train_env_model.USER_ENVIRONMENT_PARAMS[key] is expected
+    for key in (
+        "enable_display",
+        "show_opencv_display",
+        "show_all_visualization_pages",
+        "show_formal_reward_window",
+    ):
+        assert train_env_model.USER_CLI_DEFAULTS[key] is envmodel_expected[key]
+    assert train_env_model.USER_CLI_DEFAULTS["carla_render_offscreen"] is True
+
+    for key, expected in formal_expected.items():
+        assert train_ego_rl.USER_ENVIRONMENT_PARAMS[key] is expected
+    for key in (
+        "enable_display",
+        "show_opencv_display",
+        "show_all_visualization_pages",
+        "show_formal_reward_window",
+    ):
+        assert train_ego_rl.USER_CLI_DEFAULTS[key] is formal_expected[key]
+    assert train_ego_rl.USER_CLI_DEFAULTS["carla_render_offscreen"] is True
+
+
+def test_window_cli_overrides_are_rejected():
+    for option in (
+        "--show-all-visualization-pages",
+        "--enable-display",
+        "--show-opencv-display",
+        "--show-formal-reward-window",
+        "--no-carla-render-offscreen",
+    ):
+        with pytest.raises(RuntimeError, match="CARLA 环境参数只能在 envparameter.py"):
+            envcfg.reject_carla_environment_cli_overrides([option], "train_ego_rl.py")
+
+
 def test_train_env_model_rejects_envmodel_step_cli_overrides():
     import train_env_model
 
