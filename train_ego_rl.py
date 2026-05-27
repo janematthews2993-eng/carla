@@ -25,7 +25,7 @@ USER_RUN_NAME = "active"
 # 正式 RL 步数与阶段开关
 # ------------------------------------------------------------------------------
 # 正式 RL 总环境步数：只控制 train_ego_rl.py 的 actor/critic 正式训练长度。
-USER_NUM_STEPS = 5000
+USER_NUM_STEPS = 1000
 
 # 正式 RL 每回合 reset 前是否用 envmodel 同分布 route-guided PID 做短暂预热。
 # True 更稳定；False 更纯粹，但冷启动更容易停死或偏航。
@@ -719,14 +719,34 @@ def _validate_gpu0_preflight():
 
 def _validate_formal_runtime_envmodel_binding():
     errors = []
-    if int(USER_ENVIRONMENT_PARAMS.get("number_of_vehicles", -1)) != 25:
+    expected_npc_vehicles = int(
+        USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY.get(
+            "contract_number_of_vehicles",
+            USER_FORMAL_RUNTIME_NPC_VEHICLES,
+        )
+    )
+    expected_minimum_spawned = int(
+        USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY.get(
+            "contract_minimum_spawned_npc_vehicles",
+            USER_FORMAL_RUNTIME_MINIMUM_SPAWNED_NPC_VEHICLES,
+        )
+    )
+    if (
+        int(USER_ENVIRONMENT_PARAMS.get("number_of_vehicles", -1))
+        != expected_npc_vehicles
+    ):
         errors.append(
             f"number_of_vehicles={USER_ENVIRONMENT_PARAMS.get('number_of_vehicles')}"
+            f" expected={expected_npc_vehicles}"
         )
-    if int(USER_ENVIRONMENT_PARAMS.get("minimum_spawned_npc_vehicles", -1)) != 25:
+    if (
+        int(USER_ENVIRONMENT_PARAMS.get("minimum_spawned_npc_vehicles", -1))
+        != expected_minimum_spawned
+    ):
         errors.append(
             "minimum_spawned_npc_vehicles="
             f"{USER_ENVIRONMENT_PARAMS.get('minimum_spawned_npc_vehicles')}"
+            f" expected={expected_minimum_spawned}"
         )
     target_speed = float(USER_ENVIRONMENT_PARAMS.get("target_speed_mps", 0.0))
     if abs(target_speed - 5.555555555555555) > 1e-6:
