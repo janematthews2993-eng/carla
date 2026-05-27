@@ -30,3 +30,19 @@ def test_sequence_policy_initial_log_std_avoids_saturated_startup_actions():
     assert torch.allclose(torch.tanh(mean).mean(dim=0), expected_mean, atol=1e-6)
     assert torch.allclose(log_std, torch.full_like(log_std, -2.0))
     assert torch.mean((action.abs() > 0.95).float()).item() < 0.05
+
+
+def test_latent_policy_sample_clamps_high_log_std_for_formal_actor_control():
+    torch.manual_seed(0)
+    policy = LatentGaussianPolicy((2,), 32, 256, (256, 256))
+    last = policy.net._modules["last_linear"]
+    with torch.no_grad():
+        last.weight.zero_()
+        last.bias.zero_()
+        last.bias[2:].fill_(2.0)
+
+    z = torch.randn(4096, 288)
+    action, _ = policy.sample(z)
+
+    assert torch.mean((action.abs() > 0.95).float()).item() < 0.01
+    assert action.std().item() < 0.30

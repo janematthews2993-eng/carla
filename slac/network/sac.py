@@ -6,6 +6,9 @@ from torch import nn
 from slac.network.initializer import initialize_weight
 from slac.utils import build_mlp, reparameterize
 
+POLICY_LOG_STD_MIN = -20.0
+POLICY_LOG_STD_MAX = -1.5
+
 
 def _initialize_policy_output(net, action_dim, accel_bias=0.48, log_std_bias=-2.0):
     last = net._modules["last_linear"]
@@ -44,7 +47,9 @@ class LatentGaussianPolicy(nn.Module):#torch.jit.ScriptModule
     #@torch.jit.script_method
     def sample(self, feature_action):
         mean, log_std = torch.chunk(self.net(feature_action), 2, dim=-1)
-        action, log_pi = reparameterize(mean, log_std.clamp(-20, 2))
+        action, log_pi = reparameterize(
+            mean, log_std.clamp(POLICY_LOG_STD_MIN, POLICY_LOG_STD_MAX)
+        )
         return action, log_pi
 
 
@@ -74,7 +79,9 @@ class GaussianPolicy(nn.Module):
     #@torch.jit.script_method
     def sample(self, feature_action):
         mean, log_std = torch.chunk(self.net(feature_action), 2, dim=-1)
-        action, log_pi = reparameterize(mean, log_std.clamp(-20, 2))
+        action, log_pi = reparameterize(
+            mean, log_std.clamp(POLICY_LOG_STD_MIN, POLICY_LOG_STD_MAX)
+        )
         return action, log_pi
 
 class TwinnedQNetwork(nn.Module):
