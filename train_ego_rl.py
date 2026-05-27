@@ -249,6 +249,20 @@ USER_CLI_DEFAULTS = envcfg.make_cli_defaults(
 
 FORMAL_RL_PREFLIGHT_FLAG = "--formal-rl-preflight"
 FORMAL_RL_ALLOWED_START_MODES = frozenset({"restart_formal_rl", "resume_latest"})
+FORMAL_RL_FORBIDDEN_COLLECTION_ENTRY_VALUES = frozenset(
+    {"env_model", "restart_from_collection", "train_env_model.py"}
+)
+FORMAL_RL_COLLECTION_ENTRY_CLI_OPTIONS = frozenset(
+    {
+        "--training-phase",
+        "--training_phase",
+        "--entrypoint-training-phase",
+        "--entrypoint_training_phase",
+        "--entrypoint-script",
+        "--entrypoint_script",
+        "--force-envmodel-retrain",
+    }
+)
 FORMAL_RL_LOCKED_STEP_CLI_OPTIONS = frozenset(
     {
         "--initial_collection_steps",
@@ -351,7 +365,39 @@ def _reject_wrong_training_start_mode_cli_override(argv):
             )
 
 
+def _reject_formal_rl_collection_entry_cli_overrides(argv):
+    cli_args = _argv_list(argv)
+    index = 0
+    while index < len(cli_args):
+        arg = cli_args[index]
+        option, separator, inline_value = arg.partition("=")
+        value = inline_value if separator else None
+        if option in FORMAL_RL_COLLECTION_ENTRY_CLI_OPTIONS:
+            if option == "--force-envmodel-retrain":
+                raise RuntimeError(
+                    "train_ego_rl.py 禁止环境模型采集入口：--force-envmodel-retrain"
+                )
+            if value is None and index + 1 < len(cli_args):
+                next_arg = cli_args[index + 1]
+                if not next_arg.startswith("--"):
+                    value = next_arg
+                    index += 1
+            if value in (FORMAL_RL_TRAINING_PHASE, FORMAL_RL_ENTRYPOINT_SCRIPT):
+                index += 1
+                continue
+            raise RuntimeError(
+                "train_ego_rl.py 只允许正式 RL 入口，禁止环境采集入口："
+                f"{option}={value!r}"
+            )
+        if arg in FORMAL_RL_FORBIDDEN_COLLECTION_ENTRY_VALUES:
+            raise RuntimeError(
+                f"train_ego_rl.py 禁止环境采集入口参数：{arg}"
+            )
+        index += 1
+
+
 def _reject_formal_rl_dangerous_cli_overrides(argv):
+    _reject_formal_rl_collection_entry_cli_overrides(argv)
     _reject_formal_rl_collection_cli_overrides(argv)
     _reject_wrong_training_start_mode_cli_override(argv)
     _reject_wrong_env_model_dir_cli_override(argv)

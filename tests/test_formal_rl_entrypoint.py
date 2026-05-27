@@ -222,6 +222,27 @@ def test_train_ego_rl_rejects_collection_start_mode():
         _formal_args(["--training-start-mode", "restart_from_collection"])
 
 
+def test_train_ego_rl_rejects_env_model_phase_override():
+    with pytest.raises(RuntimeError, match="禁止环境采集入口"):
+        train_ego_rl._reject_formal_rl_dangerous_cli_overrides(
+            ["--training-phase", "env_model"]
+        )
+
+
+def test_train_ego_rl_rejects_env_model_entrypoint_override():
+    with pytest.raises(RuntimeError, match="禁止环境采集入口"):
+        train_ego_rl._reject_formal_rl_dangerous_cli_overrides(
+            ["--entrypoint-script=train_env_model.py"]
+        )
+
+
+def test_train_ego_rl_rejects_force_envmodel_retrain_flag():
+    with pytest.raises(RuntimeError, match="force-envmodel-retrain"):
+        train_ego_rl._reject_formal_rl_dangerous_cli_overrides(
+            ["--force-envmodel-retrain"]
+        )
+
+
 def test_expected_formal_env_rejects_train_env_model(monkeypatch):
     parser = train_safe_common.build_parser(
         default_overrides=train_env_model.USER_CLI_DEFAULTS
