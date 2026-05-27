@@ -31,6 +31,7 @@ CRITIC_MODEL_FILE = "critic.pth"
 SAFETY_CRITIC_MODEL_FILE = "safety_critic.pth"
 MODEL_DIR_MISSING = "There are no model dir."
 TORCH_LOAD_SUPPORTS_WEIGHTS_ONLY = "weights_only" in inspect.signature(torch.load).parameters
+FORMAL_ACTOR_LR_MULTIPLIER = 0.1
 
 
 def _episode_horizon_from_config(action_repeat, episode_horizon):
@@ -67,6 +68,10 @@ def _softplus_inverse_scalar(value):
     if value > 20.0:
         return value
     return math.log(math.expm1(value))
+
+
+def _formal_actor_lr(lr_sac):
+    return max(1e-8, float(lr_sac) * FORMAL_ACTOR_LR_MULTIPLIER)
 
 
 class SlacAlgorithm:
@@ -684,7 +689,9 @@ class SafetyCriticSlacAlgorithm:
             self.lagrange = torch.nn.functional.softplus(self.raw_lag)
 
         # Optimizers.
-        self.optim_actor = Adam(self.actor.parameters(), lr=lr_sac, weight_decay=0.0)
+        self.optim_actor = Adam(
+            self.actor.parameters(), lr=_formal_actor_lr(lr_sac), weight_decay=0.0
+        )
         self.optim_critic = Adam(self.critic.parameters(), lr=lr_sac, weight_decay=0.0)
         self.optim_safety_critic = Adam(self.safety_critic.parameters(), lr=lr_sac, weight_decay=0.0)
         self.optim_alpha = Adam([self.log_alpha], lr=lr_sac, weight_decay=0.0)
@@ -1359,7 +1366,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         with torch.no_grad():
             self.lagrange = torch.nn.functional.softplus(self.raw_lag)
         # Optimizers.
-        self.optim_actor = Adam(self.actor.parameters(), lr=lr_sac, weight_decay=0.0)
+        self.optim_actor = Adam(
+            self.actor.parameters(), lr=_formal_actor_lr(lr_sac), weight_decay=0.0
+        )
         self.optim_critic = Adam(self.critic.parameters(), lr=lr_sac, weight_decay=0.0)
         self.optim_safety_critic = Adam(self.safety_critic.parameters(), lr=lr_sac, weight_decay=0.0)
         self.optim_alpha = Adam([self.log_alpha], lr=lr_sac, weight_decay=0.0)

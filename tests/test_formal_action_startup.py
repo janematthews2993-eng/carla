@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 import torch
 
-from slac.algo import LatentPolicySafetyCriticSlac
+from slac.algo import LatentPolicySafetyCriticSlac, _formal_actor_lr
 
 
 class _ActionSpace:
@@ -12,6 +12,10 @@ class _ActionSpace:
 
 class _Env:
     action_space = _ActionSpace()
+
+
+def test_formal_actor_lr_is_conservative_during_critic_bootstrap():
+    assert _formal_actor_lr(1e-4) == pytest.approx(1e-5)
 
 
 def _formal_algo(
