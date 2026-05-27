@@ -790,8 +790,8 @@ def _validate_formal_runtime_envmodel_binding():
     )
     if abs(steer_throttle_cap - 1.0) > 1e-6:
         errors.append(f"formal_steer_throttle_cap={steer_throttle_cap}")
-    if bool(USER_ENVIRONMENT_PARAMS.get("formal_terminate_on_offroad", True)):
-        errors.append("formal_terminate_on_offroad=True")
+    if not bool(USER_ENVIRONMENT_PARAMS.get("formal_terminate_on_offroad", False)):
+        errors.append("formal_terminate_on_offroad=False")
     if not bool(USER_ENVIRONMENT_PARAMS.get("terminate_on_route_deviation", False)):
         errors.append("terminate_on_route_deviation=False")
     route_deviation_terminal_distance = float(

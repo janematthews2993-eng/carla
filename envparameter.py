@@ -465,8 +465,8 @@ USER_SCENARIO_OVERRIDES = {
 # 终止条件参数
 # ------------------------------------------------------------------------------
 # 终止规则：envmodel 采集和正式 RL 共用同一份边界终止契约。
-# 车轮碰实线/边界只记 cost/日志，不终止；偏离全局规划路线超过 6m 仍终止。
-USER_FORMAL_TERMINATE_ON_OFFROAD = False
+# 车轮碰实线/边界只记 cost/日志，不终止；离开可驾驶道路和偏离全局规划路线超过 6m 均终止。
+USER_FORMAL_TERMINATE_ON_OFFROAD = True
 USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = False
 USER_FORMAL_TERMINATE_ON_ROUTE_DEVIATION = False
 
@@ -2192,7 +2192,7 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "adaptive_control_enabled": False,
         "formal_curriculum_enabled": False,
         "formal_npc_curriculum_enabled": False,
-        "formal_terminate_on_offroad": False,
+        "formal_terminate_on_offroad": True,
         "formal_terminate_on_solid_or_offroad": True,
         "formal_terminate_on_route_deviation": False,
         "terminate_on_route_deviation": True,
