@@ -229,7 +229,7 @@ def _validate_runtime_entrypoint_guard(args):
         errors.append("play=True")
     if args.scenario != "roundabout":
         errors.append(f"scenario={args.scenario}")
-    if args.training_start_mode != "restart_formal_rl":
+    if args.training_start_mode not in ("restart_formal_rl", "resume_latest"):
         errors.append(f"training_start_mode={args.training_start_mode}")
     if int(args.initial_collection_steps) != 0:
         errors.append(f"initial_collection_steps={args.initial_collection_steps}")
@@ -1346,8 +1346,11 @@ def build_parser(default_overrides=None):
         "restart_formal_rl starts formal RL from envmodel"
     )
     if entrypoint_phase == "formal_rl":
-        training_start_mode_choices = ["restart_formal_rl"]
-        training_start_mode_help = "restart_formal_rl starts formal RL from envmodel"
+        training_start_mode_choices = ["resume_latest", "restart_formal_rl"]
+        training_start_mode_help = (
+            "resume_latest resumes a formal RL checkpoint; "
+            "restart_formal_rl starts formal RL from envmodel"
+        )
     elif entrypoint_phase == "env_model":
         training_start_mode_choices = ["restart_from_collection"]
         training_start_mode_help = "restart_from_collection starts envmodel collection"
