@@ -135,6 +135,14 @@ class CarlaWrapper(gym.Wrapper):
         if hasattr(self.env, "set_formal_curriculum_step"):
             self.env.set_formal_curriculum_step(total_steps)
 
+    def _vehicle_snapshots(self):
+        provider = getattr(self.env, "_vehicle_snapshots", None)
+        if provider is None and hasattr(self.env, "unwrapped"):
+            provider = getattr(self.env.unwrapped, "_vehicle_snapshots", None)
+        if provider is None:
+            return []
+        return provider()
+
     def reward_cost_contract(self):
         contract_provider = getattr(self.env, "reward_cost_contract", None)
         if contract_provider is None:

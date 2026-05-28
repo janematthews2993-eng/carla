@@ -20,6 +20,7 @@ from runtime_logging import (
     json_safe,
     runtime_logging_context,
 )
+from slac.env import CarlaWrapper
 
 
 def _read_ndjson(path):
@@ -150,3 +151,14 @@ def test_vehicle_actor_snapshot_contains_kinematics_and_position():
     assert snapshot["motion"]["speed_state"] == "accelerating"
     assert snapshot["motion"]["is_accelerating"] is True
     assert snapshot["bounding_box"]["extent"]["z"] == pytest.approx(3.0)
+
+
+def test_carla_wrapper_exposes_vehicle_snapshots_from_wrapped_env():
+    class InnerEnv:
+        def _vehicle_snapshots(self):
+            return [{"id": 1, "role": "ego"}]
+
+    wrapper = object.__new__(CarlaWrapper)
+    wrapper.env = InnerEnv()
+
+    assert wrapper._vehicle_snapshots() == [{"id": 1, "role": "ego"}]
