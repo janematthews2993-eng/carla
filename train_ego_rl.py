@@ -162,6 +162,10 @@ USER_TRAIN_STEPS_PER_ITER = 100
 # 每轮训练对应的环境步跨度：控制环境交互和训练更新的节奏关系。
 USER_ENV_STEPS_PER_TRAIN_STEP = 100
 
+# actor 更新间隔：critic/safety critic 每次更新，actor 每 N 次 SAC 更新一次，避免正式 RL
+# 冷启动后 actor 在少量失败样本上外推到满舵或满刹边界。
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 50
+
 # ------------------------------------------------------------------------------
 # 启动模式
 # ------------------------------------------------------------------------------
@@ -227,6 +231,7 @@ USER_RUNTIME_CONFIG = {
     "tau": USER_TAU,
     "train_steps_per_iter": USER_TRAIN_STEPS_PER_ITER,
     "env_steps_per_train_step": USER_ENV_STEPS_PER_TRAIN_STEP,
+    "formal_actor_update_interval": USER_FORMAL_ACTOR_UPDATE_INTERVAL,
     "rl_training_start_button": USER_RL_TRAINING_START_BUTTON,
     "rl_training_start_button_options": USER_RL_TRAINING_START_BUTTON_OPTIONS,
     "console_progress_only": USER_CONSOLE_PROGRESS_ONLY,
@@ -570,6 +575,18 @@ def _validate_formal_rl_static_locks():
             )
         if bool(config.get("formal_online_replay_action_prior", False)):
             errors.append(f"{label}.formal_online_replay_action_prior=True")
+        try:
+            actor_update_interval = int(config.get("formal_actor_update_interval", 1))
+        except (TypeError, ValueError):
+            errors.append(
+                f"{label}.formal_actor_update_interval="
+                f"{config.get('formal_actor_update_interval')!r}"
+            )
+            continue
+        if actor_update_interval < 1:
+            errors.append(
+                f"{label}.formal_actor_update_interval={actor_update_interval}"
+            )
     if _normalize_env_model_dir(USER_ENV_MODEL_DIR) != _normalize_env_model_dir(
         envcfg.USER_ENV_MODEL_DIR
     ):
@@ -1010,6 +1027,7 @@ def _print_formal_rl_startup_banner(metadata):
     )
     print(f"FORMAL_ACTION_PRIOR_WEIGHT={USER_FORMAL_ACTION_PRIOR_WEIGHT}")
     print(f"FORMAL_ONLINE_REPLAY_ACTION_PRIOR={USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR}")
+    print(f"FORMAL_ACTOR_UPDATE_INTERVAL={USER_FORMAL_ACTOR_UPDATE_INTERVAL}")
     print(f"FREEZE_LATENT_DURING_FORMAL_RL={USER_FREEZE_LATENT_DURING_FORMAL_RL}")
     print(f"REWARD_COST_WINDOW={envcfg.USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW}")
     print("=" * 72)
@@ -1044,6 +1062,7 @@ def _run_formal_rl_preflight(argv=None):
         f"formal_min_start_accel={USER_FORMAL_MIN_START_ACCEL} "
         f"formal_min_start_accel_steps={USER_FORMAL_MIN_START_ACCEL_STEPS} "
         f"formal_action_prior_weight={USER_FORMAL_ACTION_PRIOR_WEIGHT} "
+        f"formal_actor_update_interval={USER_FORMAL_ACTOR_UPDATE_INTERVAL} "
         f"freeze_latent_during_formal_rl={USER_FREEZE_LATENT_DURING_FORMAL_RL} "
         "envmodel_contract_npc_vehicles="
         f"{USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY.get('contract_number_of_vehicles')} "

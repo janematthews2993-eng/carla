@@ -1767,6 +1767,9 @@ def make_algorithm_config(phase, runtime_config):
                 "formal_online_replay_action_prior": _runtime_optional(
                     runtime_config, "formal_online_replay_action_prior", False
                 ),
+                "formal_actor_update_interval": _runtime_optional(
+                    runtime_config, "formal_actor_update_interval", 1
+                ),
                 "freeze_latent_during_formal_rl": (
                     _runtime_value(runtime_config, "freeze_latent_during_formal_rl")
                 ),

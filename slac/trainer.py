@@ -362,6 +362,8 @@ class Trainer:
             "formal_updates_this_step",
             "formal_train_steps_per_iter",
             "formal_update_interval_env_steps",
+            "formal_actor_update_interval",
+            "formal_actor_updated_this_step",
             "learning_steps_sac",
             "learning_steps_latent",
             "actor_lr",
@@ -545,6 +547,12 @@ class Trainer:
         info["formal_updates_this_step"] = int(updates_this_step)
         info["formal_train_steps_per_iter"] = int(self.train_steps_per_iter)
         info["formal_update_interval_env_steps"] = int(self.env_steps_per_train_step)
+        info["formal_actor_update_interval"] = int(
+            getattr(self.algo, "formal_actor_update_interval", 1)
+        )
+        info["formal_actor_updated_this_step"] = bool(
+            getattr(self.algo, "last_actor_update_applied", False)
+        )
         info["learning_steps_sac"] = int(getattr(self.algo, "learning_steps_sac", 0))
         info["learning_steps_latent"] = int(getattr(self.algo, "learning_steps_latent", 0))
         lr_fields = {
@@ -2427,6 +2435,12 @@ class Trainer:
             "train/formal_train_steps_per_iter": info.get("formal_train_steps_per_iter"),
             "train/formal_update_interval_env_steps": info.get(
                 "formal_update_interval_env_steps"
+            ),
+            "train/formal_actor_update_interval": info.get(
+                "formal_actor_update_interval"
+            ),
+            "train/formal_actor_updated_this_step": float(
+                info.get("formal_actor_updated_this_step", False)
             ),
             "train/learning_steps_sac": info.get("learning_steps_sac"),
             "train/learning_steps_latent": info.get("learning_steps_latent"),

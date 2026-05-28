@@ -18,6 +18,16 @@ def test_formal_actor_lr_matches_configured_sac_lr():
     assert _formal_actor_lr(1e-4) == pytest.approx(1e-4)
 
 
+def test_formal_actor_update_interval_delays_actor_updates():
+    algo = _formal_algo(actor_update_interval=50)
+
+    algo.learning_steps_sac = 5049
+    assert algo._should_update_actor() is False
+
+    algo.learning_steps_sac = 5050
+    assert algo._should_update_actor() is True
+
+
 def _formal_algo(
     *,
     formal_env_step=0,
@@ -29,6 +39,7 @@ def _formal_algo(
     min_start_accel=0.0,
     min_start_accel_steps=0,
     action_prior_weight=0.0,
+    actor_update_interval=1,
 ):
     algo = object.__new__(LatentPolicySafetyCriticSlac)
     algo.formal_env_step = formal_env_step
@@ -40,6 +51,8 @@ def _formal_algo(
     algo.formal_min_start_accel = min_start_accel
     algo.formal_min_start_accel_steps = min_start_accel_steps
     algo.formal_action_prior_weight = action_prior_weight
+    algo.formal_actor_update_interval = actor_update_interval
+    algo.learning_steps_sac = 0
     algo.action_scale = torch.ones(2)
     algo.action_bias = torch.zeros(2)
     algo.action_shape = (2,)

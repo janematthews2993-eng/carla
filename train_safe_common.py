@@ -962,6 +962,10 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_online_replay_action_prior must be False."
             )
+        if int(config.get("formal_actor_update_interval", 1)) < 1:
+            raise ValueError(
+                "train_ego_rl.py formal_actor_update_interval must be >= 1."
+            )
         if bool(config.get("freeze_latent_during_formal_rl", False)):
             raise ValueError(
                 "train_ego_rl.py must continue updating latent/envmodel during formal SAC."
@@ -1170,6 +1174,9 @@ def _run_scenario(args, scenario, device):
         formal_bc_loss_weight=float(config.get("formal_bc_loss_weight", 1.0)),
         formal_online_replay_action_prior=bool(
             config.get("formal_online_replay_action_prior", False)
+        ),
+        formal_actor_update_interval=int(
+            config.get("formal_actor_update_interval", 1)
         ),
     )
 
