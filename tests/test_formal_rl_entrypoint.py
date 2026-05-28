@@ -371,6 +371,7 @@ def test_formal_rl_random_exploration_collects_before_learning():
     trainer._remember_progress = lambda *args: None
     trainer._set_formal_curriculum_step = lambda total_steps: None
     trainer._record_train_step_info = lambda step_env: None
+    trainer._runtime_event = lambda *args, **kwargs: None
     trainer._runtime_training_step = lambda phase, payload=None: None
     trainer._print_formal_console_progress = lambda *args, **kwargs: None
     trainer.evaluate = lambda step_env: None
@@ -390,10 +391,10 @@ def test_formal_rl_random_exploration_collects_before_learning():
     assert train_step == 3
     assert episode_t == 3
     assert trainer.algo.random_flags == [True, True, False]
-    assert trainer.algo.lag_updates == 1
-    assert trainer.algo.latent_updates == 1
-    assert trainer.algo.sac_updates == 1
-    assert trainer.algo.learning_steps_sac == 1
+    assert trainer.algo.lag_updates == 2
+    assert trainer.algo.latent_updates == 3
+    assert trainer.algo.sac_updates == 3
+    assert trainer.algo.learning_steps_sac == 3
 
 
 def test_formal_rl_update_schedule_uses_configured_frequency():

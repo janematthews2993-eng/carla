@@ -531,6 +531,16 @@ def test_formal_no_progress_stuck_adds_terminal_cost(monkeypatch):
     assert cost["cost"] == pytest.approx(100.0)
 
 
+def test_formal_no_progress_stuck_does_not_change_reward():
+    env = object.__new__(CarlaEnv)
+    env.update_target = False
+    env.reward_waypoint_update = 1.0
+    env.reward_step = -0.1
+    env.terminal_reason = "actor_brake_no_progress_stuck"
+
+    assert env._get_reward() == pytest.approx(-0.1)
+
+
 def test_collection_low_speed_no_progress_latches_route_recovery():
     env = _base_recovery_env(speed=0.0, progress=0.0, deviation=0.0, yaw=0.0)
 

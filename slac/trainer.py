@@ -467,6 +467,29 @@ class Trainer:
         )
         return max(0, int(crossed_intervals)) * train_steps_per_iter
 
+    def _formal_random_replay_boundary_update_count(self, previous_step_env, formal_random_active):
+        if formal_random_active:
+            return 0
+        random_steps = max(0, int(self.formal_initial_random_exploration_steps))
+        if random_steps <= 0 or int(previous_step_env) != random_steps:
+            return 0
+        if int(getattr(self.algo, "learning_steps_sac", 0) or 0) > 0:
+            return 0
+        interval = max(1, int(self.env_steps_per_train_step))
+        train_steps_per_iter = max(1, int(self.train_steps_per_iter))
+        crossed_intervals = int(random_steps) // interval
+        return max(0, int(crossed_intervals)) * train_steps_per_iter
+
+    def _run_formal_training_updates(self, t, updates):
+        updates = max(0, int(updates))
+        if updates <= 0:
+            return
+        self.algo.update_lag(t, self.writer)
+        for _ in range(updates):
+            if not self.freeze_latent_during_formal_rl:
+                self.algo.update_latent(self.writer)
+            self.algo.update_sac(self.writer)
+
     def _optimizer_lr(self, optimizer_name):
         optimizer = getattr(self.algo, optimizer_name, None)
         try:
@@ -2972,6 +2995,31 @@ class Trainer:
                 step_env,
                 formal_random_active,
             )
+            boundary_updates = self._formal_random_replay_boundary_update_count(
+                previous_step_env,
+                formal_random_active,
+            )
+            if boundary_updates > 0:
+                print(
+                    "# Formal random replay boundary update: "
+                    f"updates={boundary_updates} "
+                    f"formal_env_step={previous_step_env}"
+                )
+                self._runtime_event(
+                    "formal_random_replay_boundary_update",
+                    {
+                        "formal_rl_env_step": int(previous_step_env),
+                        "updates": int(boundary_updates),
+                        "formal_random_exploration_steps": int(
+                            self.formal_initial_random_exploration_steps
+                        ),
+                        "train_steps_per_iter": int(self.train_steps_per_iter),
+                        "env_steps_per_train_step": int(
+                            self.env_steps_per_train_step
+                        ),
+                    },
+                )
+                self._run_formal_training_updates(t, boundary_updates)
             set_formal_random = getattr(
                 self.algo,
                 "set_formal_random_exploration_active",
@@ -3014,12 +3062,7 @@ class Trainer:
             finally:
                 if set_formal_random is not None:
                     set_formal_random(False)
-            if updates_this_step > 0:
-                self.algo.update_lag(t, self.writer)
-                for _ in range(updates_this_step):
-                    if not self.freeze_latent_during_formal_rl:
-                        self.algo.update_latent(self.writer)
-                    self.algo.update_sac(self.writer)
+            self._run_formal_training_updates(t, updates_this_step)
 
             train_step = step
             info = self._annotate_formal_learning_info(
