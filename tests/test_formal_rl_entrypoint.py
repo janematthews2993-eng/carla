@@ -4,6 +4,7 @@ import os
 import sys
 
 import pytest
+import torch
 
 ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
@@ -406,6 +407,31 @@ def test_formal_rl_update_schedule_uses_configured_frequency():
     assert trainer._formal_train_update_count(8, 12, False) == 0
     assert trainer._formal_train_update_count(12, 16, False) == 3
     assert trainer._formal_train_update_count(16, 24, True) == 0
+
+
+def test_formal_resume_enforces_configured_actor_lr_from_legacy_checkpoint():
+    param = torch.nn.Parameter(torch.zeros(()))
+    optimizer = torch.optim.Adam([param], lr=1e-6)
+    scheduler = torch.optim.lr_scheduler.MultiStepLR(
+        optimizer,
+        milestones=[400],
+        gamma=0.5,
+    )
+
+    class DummyAlgo:
+        lr_sac = 1e-4
+        optim_actor = optimizer
+        sched_actor = scheduler
+
+    trainer = object.__new__(Trainer)
+    trainer.training_phase = "formal_rl"
+    trainer.algo = DummyAlgo()
+    trainer._runtime_event = lambda *args, **kwargs: None
+
+    trainer._enforce_formal_optimizer_learning_rates()
+
+    assert optimizer.param_groups[0]["lr"] == pytest.approx(1e-4)
+    assert scheduler.base_lrs == pytest.approx([1e-4])
 
 
 def test_vscode_default_launch_is_formal_only():

@@ -471,6 +471,44 @@ class Trainer:
         except (AttributeError, IndexError, KeyError, TypeError, ValueError):
             return None
 
+    def _set_optimizer_lr(self, optimizer_name, lr):
+        optimizer = getattr(self.algo, optimizer_name, None)
+        if optimizer is None:
+            return False
+        for group in optimizer.param_groups:
+            group["lr"] = float(lr)
+        return True
+
+    def _set_scheduler_lr(self, scheduler_name, lr):
+        scheduler = getattr(self.algo, scheduler_name, None)
+        if scheduler is None:
+            return
+        try:
+            scheduler.base_lrs = [float(lr) for _ in scheduler.base_lrs]
+            scheduler._last_lr = [float(lr) for _ in scheduler._last_lr]
+        except (AttributeError, TypeError, ValueError):
+            return
+
+    def _enforce_formal_optimizer_learning_rates(self):
+        if self.training_phase != "formal_rl":
+            return
+        lr_sac = getattr(self.algo, "lr_sac", None)
+        if lr_sac is None:
+            return
+        actor_lr = max(1e-8, float(lr_sac))
+        previous_actor_lr = self._optimizer_lr("optim_actor")
+        changed = self._set_optimizer_lr("optim_actor", actor_lr)
+        self._set_scheduler_lr("sched_actor", actor_lr)
+        if changed and previous_actor_lr != actor_lr:
+            self._runtime_event(
+                "formal_actor_lr_enforced",
+                {
+                    "previous_actor_lr": previous_actor_lr,
+                    "actor_lr": actor_lr,
+                    "lr_sac": float(lr_sac),
+                },
+            )
+
     def _annotate_formal_learning_info(self, info, updates_this_step):
         if not isinstance(info, dict):
             return {}
@@ -1118,6 +1156,7 @@ class Trainer:
         self._restore_trainable_scalars(state)
         self._restore_optimizers(state)
         self._restore_schedulers(state)
+        self._enforce_formal_optimizer_learning_rates()
         self._restore_buffer(state)
         self._restore_training_counters(state)
         self._reset_latent_state()

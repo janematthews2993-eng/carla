@@ -137,6 +137,8 @@ class SlacAlgorithm:
         self.action_repeat = action_repeat
         self.device = device
         self.gamma = gamma
+        self.lr_sac = float(lr_sac)
+        self.lr_latent = float(lr_latent)
         self.batch_size_sac = batch_size_sac
         self.batch_size_latent = batch_size_latent
         self.num_sequences = num_sequences
@@ -388,6 +390,8 @@ class LatentPolicySlac:
         self.action_repeat = action_repeat
         self.device = device
         self.gamma = gamma
+        self.lr_sac = float(lr_sac)
+        self.lr_latent = float(lr_latent)
         self.batch_size_sac = batch_size_sac
         self.batch_size_latent = batch_size_latent
         self.num_sequences = num_sequences
@@ -713,6 +717,8 @@ class SafetyCriticSlacAlgorithm:
         self.device = device
         self.gamma = gamma
         self.gamma_c = gamma_c
+        self.lr_sac = float(lr_sac)
+        self.lr_latent = float(lr_latent)
         self.batch_size_sac = batch_size_sac
         self.batch_size_latent = batch_size_latent
         self.num_sequences = num_sequences
@@ -1390,6 +1396,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.device = device
         self.gamma = gamma
         self.gamma_c = gamma_c
+        self.lr_sac = float(lr_sac)
+        self.lr_latent = float(lr_latent)
         self.batch_size_sac = batch_size_sac
         self.batch_size_latent = batch_size_latent
         self.num_sequences = num_sequences
