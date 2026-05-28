@@ -110,7 +110,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_actor_update_interval"]
         == train_ego_rl.USER_FORMAL_ACTOR_UPDATE_INTERVAL
     )
-    assert config["formal_actor_update_interval"] == 80
+    assert config["formal_actor_update_interval"] == 160
     assert config["freeze_latent_during_formal_rl"] is False
     assert config["batch_size_sac"] == 256
     assert config["lr_sac"] == pytest.approx(5e-5)
@@ -162,7 +162,7 @@ def test_train_ego_rl_button_two_resumes_latest_unfinished_checkpoint(tmp_path):
     for run_name, step, mtime in (
         ("active-formal-old", 40, 1000),
         ("active-formal-new", 60, 2000),
-        ("other-formal-new", 80, 3000),
+        ("other-formal-new", 160, 3000),
     ):
         run_dir = tmp_path / "roundabout" / run_name
         checkpoint_path = run_dir / "checkpoints" / "latest.pt"
