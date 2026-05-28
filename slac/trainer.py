@@ -3127,6 +3127,14 @@ class Trainer:
                 train_step,
                 t,
             )
+            if hasattr(self, "progress_path"):
+                self._write_progress(
+                    "formal_rl_training",
+                    collection_step,
+                    latent_pretrain_step,
+                    train_step,
+                    t,
+                )
             self._record_train_step_info(step_env)
             self._runtime_training_step(
                 "formal_rl_training",

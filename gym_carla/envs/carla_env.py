@@ -5092,8 +5092,26 @@ class CarlaEnv(gym.Env):
         r_update = 0.0
         if self.update_target:
             r_update = self.reward_waypoint_update
-        # 中文说明：安全、速度和越界不再写进 reward，全部由 cost critic 约束。
-        return float(r_update + self.reward_step)
+        reward = float(r_update + self.reward_step)
+        if bool(getattr(self, "collection_mode", False)):
+            return reward
+        if str(getattr(self, "terminal_reason", "")):
+            return reward
+        if not hasattr(self, "_last_route_progress_delta"):
+            return reward
+
+        progress_delta = max(0.0, float(getattr(self, "_last_route_progress_delta", 0.0)))
+        route_deviation = abs(float(getattr(self, "_last_route_deviation", 0.0)))
+        lane_width = max(1.0, float(getattr(getattr(self, "target_waypoint", None), "lane_width", 3.5)))
+        try:
+            yaw_error = abs(float(self._get_state()[1]))
+        except Exception:
+            yaw_error = 0.0
+
+        progress_reward = min(1.5, 2.0 * progress_delta)
+        lane_center_reward = 0.25 * max(0.0, 1.0 - route_deviation / lane_width)
+        yaw_alignment_reward = 0.20 * max(0.0, 1.0 - yaw_error / 0.8)
+        return float(reward + progress_reward + lane_center_reward + yaw_alignment_reward)
 
     def reward_cost_contract(self):
         return {
@@ -5665,6 +5683,35 @@ class CarlaEnv(gym.Env):
             or self._last_solid_or_offroad_active
         ):
             cost["cost_out"] = self.cost_out_value
+
+        if not bool(getattr(self, "collection_mode", False)):
+            route_deviation = abs(float(getattr(self, "_last_route_deviation", abs(lat_dis))))
+            lane_width = max(1.0, float(getattr(self.target_waypoint, "lane_width", 3.5)))
+            yaw_error = 0.0
+            try:
+                yaw_error = abs(float(self._get_state()[1]))
+            except Exception:
+                pass
+            if route_deviation > 0.45:
+                cost["cost_route_tracking"] = min(8.0, 2.0 * route_deviation * route_deviation)
+            else:
+                cost["cost_route_tracking"] = 0.0
+            if abs(lat_dis) > 0.5 * lane_width:
+                cost["cost_lane_margin"] = min(6.0, 2.0 * abs(lat_dis))
+            else:
+                cost["cost_lane_margin"] = 0.0
+            if yaw_error > 0.25:
+                cost["cost_yaw_error"] = min(6.0, 4.0 * yaw_error)
+            else:
+                cost["cost_yaw_error"] = 0.0
+            if (
+                bool(getattr(self, "_last_wheel_offroad_active", False))
+                or bool(getattr(self, "_last_solid_boundary_active", False))
+                or bool(getattr(self, "_last_solid_line_touch_active", False))
+            ):
+                cost["cost_boundary_warning"] = 20.0
+            else:
+                cost["cost_boundary_warning"] = 0.0
         
         # cost for velocity
         v = self.ego.get_velocity()
