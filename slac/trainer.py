@@ -277,6 +277,7 @@ class Trainer:
             "control_steer",
             "cost",
             "cost_stuck",
+            "cost_terminal_out",
             "cost_steer",
             "steer_safety_clamped",
             "anti_stall_forced",
@@ -480,15 +481,18 @@ class Trainer:
         crossed_intervals = int(random_steps) // interval
         return max(0, int(crossed_intervals)) * train_steps_per_iter
 
-    def _run_formal_training_updates(self, t, updates):
+    def _run_formal_training_updates(self, t, updates, update_actor=True):
         updates = max(0, int(updates))
         if updates <= 0:
             return
         self.algo.update_lag(t, self.writer)
+        update_sac = self.algo.update_sac
+        if not update_actor:
+            update_sac = getattr(self.algo, "update_critics_only", update_sac)
         for _ in range(updates):
             if not self.freeze_latent_during_formal_rl:
                 self.algo.update_latent(self.writer)
-            self.algo.update_sac(self.writer)
+            update_sac(self.writer)
 
     def _optimizer_lr(self, optimizer_name):
         optimizer = getattr(self.algo, optimizer_name, None)
@@ -884,6 +888,14 @@ class Trainer:
             "or use a new --run-name."
         )
 
+    def _formal_contract_semantically_compatible(self, saved_contract):
+        return (
+            self.training_phase == "formal_rl"
+            and isinstance(saved_contract, dict)
+            and self._semantic_contract_view(saved_contract)
+            == self._semantic_contract_view(self.training_contract)
+        )
+
     def _validate_existing_training_contract_file(self):
         if not os.path.exists(self.training_contract_path):
             return
@@ -896,7 +908,14 @@ class Trainer:
                 "or use a new --run-name."
             )
         if saved_hash != self.training_contract_hash:
-            raise RuntimeError(self._contract_mismatch_message(self.training_contract_path, saved_hash))
+            if self._formal_contract_semantically_compatible(saved_contract):
+                print(
+                    "Formal RL contract full hash changed but semantic resume view "
+                    f"matches; source={self.training_contract_path} "
+                    f"saved_hash={saved_hash} current_hash={self.training_contract_hash}"
+                )
+            else:
+                raise RuntimeError(self._contract_mismatch_message(self.training_contract_path, saved_hash))
 
     def _current_formal_env_model_snapshot(self):
         if self.training_phase != "formal_rl":
@@ -1026,7 +1045,15 @@ class Trainer:
                 "--training-start-mode restart_from_collection or use a new --run-name."
             )
         if checkpoint_hash != self.training_contract_hash:
-            raise RuntimeError(self._contract_mismatch_message(path, checkpoint_hash))
+            checkpoint_contract = payload.get("training_contract")
+            if self._formal_contract_semantically_compatible(checkpoint_contract):
+                print(
+                    "Formal RL checkpoint contract full hash changed but semantic "
+                    f"resume view matches; checkpoint={path} "
+                    f"saved_hash={checkpoint_hash} current_hash={self.training_contract_hash}"
+                )
+            else:
+                raise RuntimeError(self._contract_mismatch_message(path, checkpoint_hash))
         checkpoint_phase = str(payload.get("phase", ""))
         if self.training_phase == "formal_rl" and (
             "formal" in checkpoint_phase or "rl" in checkpoint_phase
@@ -3019,7 +3046,11 @@ class Trainer:
                         ),
                     },
                 )
-                self._run_formal_training_updates(t, boundary_updates)
+                self._run_formal_training_updates(
+                    t,
+                    boundary_updates,
+                    update_actor=False,
+                )
             set_formal_random = getattr(
                 self.algo,
                 "set_formal_random_exploration_active",

@@ -5135,6 +5135,13 @@ class CarlaEnv(gym.Env):
                         "actor_brake_no_progress_stuck_or_idle_no_action_stuck"
                     ),
                 },
+                "terminal_out": {
+                    "value": self.cost_collision_value,
+                    "trigger": (
+                        "formal_terminal_reason_in_off_drivable_road_"
+                        "route_deviation_solid_or_offroad"
+                    ),
+                },
                 "total": "sum_cost_keys_starting_with_cost_",
             },
             "terminal": {
@@ -5688,6 +5695,20 @@ class CarlaEnv(gym.Env):
             in ("actor_brake_no_progress_stuck", "idle_no_action_stuck")
         ):
             cost["cost_stuck"] = self.cost_collision_value
+
+        cost["cost_terminal_out"] = 0.0
+        if (
+            not self.collection_mode
+            and self.terminal_reason
+            in (
+                "off_drivable_road",
+                "route_deviation",
+                "solid_line_touch",
+                "solid_or_offroad_route_deviation",
+                "solid_or_offroad_wheel",
+            )
+        ):
+            cost["cost_terminal_out"] = self.cost_collision_value
 
         cost['cost'] = sum(v for k, v in cost.items() if k.startswith('cost_'))
 

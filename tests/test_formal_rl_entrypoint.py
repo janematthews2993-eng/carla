@@ -330,6 +330,7 @@ def test_formal_rl_random_exploration_collects_before_learning():
             self.lag_updates = 0
             self.latent_updates = 0
             self.sac_updates = 0
+            self.critic_only_updates = 0
             self.last_info = {}
             self.last_episode_summary = None
 
@@ -352,6 +353,10 @@ def test_formal_rl_random_exploration_collects_before_learning():
 
         def update_sac(self, writer):
             self.sac_updates += 1
+            self.learning_steps_sac += 1
+
+        def update_critics_only(self, writer):
+            self.critic_only_updates += 1
             self.learning_steps_sac += 1
 
     trainer = object.__new__(Trainer)
@@ -393,7 +398,8 @@ def test_formal_rl_random_exploration_collects_before_learning():
     assert trainer.algo.random_flags == [True, True, False]
     assert trainer.algo.lag_updates == 2
     assert trainer.algo.latent_updates == 3
-    assert trainer.algo.sac_updates == 3
+    assert trainer.algo.critic_only_updates == 2
+    assert trainer.algo.sac_updates == 1
     assert trainer.algo.learning_steps_sac == 3
 
 
