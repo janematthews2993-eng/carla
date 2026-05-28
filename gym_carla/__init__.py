@@ -1,4 +1,4 @@
-from gym.envs.registration import register
+from gym_compat import register
 
 register(
     id='carla-bev',

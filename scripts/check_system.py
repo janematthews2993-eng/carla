@@ -50,7 +50,7 @@ def main():
 
     imports = {
         "carla": "carla",
-        "gym": "gym",
+        "gym_backend": "gym_compat",
         "cv2": "cv2",
         "networkx": "networkx",
         "numpy": "numpy",

@@ -16,6 +16,9 @@ EXPECTED_CARLA_VERSION = "0.9.16"
 NVIDIA_VULKAN_ICD = Path("/usr/share/vulkan/icd.d/nvidia_icd.json")
 CARLA_READY_POLL_SECONDS = 0.5
 RUNTIME_LOG_DIR_ENV = "SAFE_E2E_RUNTIME_LOG_DIR"
+REUSE_RUNNING_CARLA_ENV = "SAFE_E2E_REUSE_RUNNING_CARLA"
+CARLA_CLEANUP_TIMEOUT_ENV = "SAFE_E2E_CARLA_CLEANUP_TIMEOUT"
+DEFAULT_CARLA_CLEANUP_TIMEOUT = 2.0
 
 
 @dataclass(frozen=True)
@@ -40,6 +43,23 @@ def _port_is_open(host, port):
             return True
     except OSError:
         return False
+
+
+def _env_bool(name, default):
+    value = os.environ.get(name)
+    if value is None:
+        return bool(default)
+    return value.strip().lower() not in ("0", "false", "no", "off")
+
+
+def _env_float(name, default):
+    value = os.environ.get(name)
+    if value is None:
+        return float(default)
+    try:
+        return float(value)
+    except ValueError:
+        return float(default)
 
 
 def _kill_port_owners(*ports):
@@ -74,7 +94,7 @@ def _carla_root_process_ids(carla_root):
     return process_ids
 
 
-def _kill_carla_root_processes(carla_root, timeout=10):
+def _kill_carla_root_processes(carla_root, timeout=DEFAULT_CARLA_CLEANUP_TIMEOUT):
     process_ids = _carla_root_process_ids(carla_root)
     for pid in process_ids:
         try:
@@ -85,7 +105,7 @@ def _kill_carla_root_processes(carla_root, timeout=10):
     while time.monotonic() < deadline:
         if not _carla_root_process_ids(carla_root):
             return
-        time.sleep(0.5)
+        time.sleep(min(0.2, max(0.0, deadline - time.monotonic())))
     for pid in _carla_root_process_ids(carla_root):
         try:
             os.kill(pid, signal.SIGKILL)
@@ -391,11 +411,29 @@ def start_carla_server(
     no_sound=True,
     res_x=1024,
     res_y=576,
+    reuse_running=None,
+    cleanup_timeout=None,
 ):
     carla_root, launcher = _check_carla_root(carla_root)
     stream_port = port + 1
     secondary_port = port + 2
-    _kill_carla_root_processes(carla_root)
+    if reuse_running is None:
+        reuse_running = _env_bool(REUSE_RUNNING_CARLA_ENV, True)
+    if cleanup_timeout is None:
+        cleanup_timeout = _env_float(
+            CARLA_CLEANUP_TIMEOUT_ENV,
+            DEFAULT_CARLA_CLEANUP_TIMEOUT,
+        )
+    if reuse_running and _recover_existing_carla_server(
+        host,
+        port,
+        stream_port,
+        secondary_port,
+        town,
+        timeout,
+    ):
+        return None
+    _kill_carla_root_processes(carla_root, timeout=max(0.0, float(cleanup_timeout)))
     if any(
         _port_is_open(host, used_port)
         for used_port in (port, stream_port, secondary_port)
@@ -474,6 +512,8 @@ def managed_carla_server(
     no_sound=True,
     res_x=1024,
     res_y=576,
+    reuse_running=None,
+    cleanup_timeout=None,
 ):
     proc = None
     if auto_start:
@@ -488,6 +528,8 @@ def managed_carla_server(
             no_sound=no_sound,
             res_x=res_x,
             res_y=res_y,
+            reuse_running=reuse_running,
+            cleanup_timeout=cleanup_timeout,
         )
     try:
         yield

@@ -21,8 +21,8 @@ import time
 
 np.bool8 = np.bool_  # type: ignore[attr-defined]
 
-import gym
 import carla
+from gym_compat import gym, spaces
 
 class _MissingCarlaTimeoutException(Exception):
     pass
@@ -48,7 +48,6 @@ def _is_carla_timeout_exception(exc):
     )
 
 
-from gym import spaces
 from gym_carla.envs.misc import (
     carla_control2vec,
     carla_transform2vec,

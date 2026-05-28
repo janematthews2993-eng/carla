@@ -5,12 +5,11 @@ import numpy as np
 
 np.bool8 = np.bool_  # type: ignore[attr-defined]
 
-import gym
-from gym.spaces.box import Box
+from gym_compat import gym, spaces
 import gym_carla  # noqa: F401  # registers the custom CARLA gym environments.
 import cv2
 
-gym.logger.set_level(40)
+Box = spaces.Box
 
 class CarlaWrapper(gym.Wrapper):
     REPLAY_ACTION_LAST = "normalized_executed_action"

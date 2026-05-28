@@ -1,7 +1,7 @@
 --extra-index-url https://download.pytorch.org/whl/cu130
 
 carla==0.9.16
-gym==0.26.2
+gymnasium==0.29.1
 imageio==2.37.3
 imageio-ffmpeg==0.6.0
 matplotlib==3.10.9
