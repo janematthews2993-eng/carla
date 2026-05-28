@@ -192,9 +192,13 @@ class CarlaEnv(gym.Env):
         self.enable_display = params['enable_display']
         self.start = params['start']
         self.destination = params['destination']
-        self.formal_align_start_yaw_to_road = bool(
-            params.get('formal_align_start_yaw_to_road', False)
+        self.align_start_yaw_to_road = bool(
+            params.get(
+                'align_start_yaw_to_road',
+                params.get('formal_align_start_yaw_to_road', False),
+            )
         )
+        self.formal_align_start_yaw_to_road = self.align_start_yaw_to_road
         self.formal_envmodel_reset_warmup = bool(
             params.get('formal_envmodel_reset_warmup', False)
         )
@@ -574,7 +578,7 @@ class CarlaEnv(gym.Env):
         self._motion_counters_refreshed_step = -1
         self._last_collection_curriculum_diagnostics = {}
         self._last_start_yaw_alignment = {
-            "enabled": bool(self.formal_align_start_yaw_to_road),
+            "enabled": self._start_yaw_alignment_enabled(),
             "applied": False,
             "source": "",
             "contract_yaw_deg": 0.0,
@@ -2070,13 +2074,23 @@ class CarlaEnv(gym.Env):
             return self._normalize_degrees(float(lane_yaw) + 180.0)
         return float(lane_yaw)
 
+    def _start_yaw_alignment_enabled(self):
+        return bool(
+            getattr(
+                self,
+                'align_start_yaw_to_road',
+                getattr(self, 'formal_align_start_yaw_to_road', False),
+            )
+        )
+
     def _start_transform_for_reset(self):
         transform = vec2carla_transform(self.start)
         contract_yaw = float(transform.rotation.yaw)
         contract_x = float(transform.location.x)
         contract_y = float(transform.location.y)
+        align_start_yaw_to_road = self._start_yaw_alignment_enabled()
         self._last_start_yaw_alignment = {
-            "enabled": bool(self.formal_align_start_yaw_to_road),
+            "enabled": align_start_yaw_to_road,
             "applied": False,
             "source": "",
             "contract_yaw_deg": contract_yaw,
@@ -2090,11 +2104,7 @@ class CarlaEnv(gym.Env):
             "runtime_y": contract_y,
             "projection_distance_m": 0.0,
         }
-        if (
-            not self.formal_align_start_yaw_to_road
-            or bool(getattr(self, "collection_mode", False))
-            or self.map is None
-        ):
+        if not align_start_yaw_to_road or self.map is None:
             return transform
         try:
             waypoint = self.map.get_waypoint(

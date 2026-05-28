@@ -461,6 +461,29 @@ def test_formal_start_transform_projects_to_driving_waypoint_and_route_direction
     )
 
 
+def test_start_transform_alignment_runs_in_collection_mode():
+    env = object.__new__(CarlaEnv)
+    env.start = [42.0, -5.0, 0.275, 0.0, 0.0, 135.0]
+    env.align_start_yaw_to_road = True
+    env.formal_align_start_yaw_to_road = True
+    env.collection_mode = True
+    waypoint_transform = carla.Transform(
+        carla.Location(x=40.0, y=-4.0, z=0.0),
+        carla.Rotation(pitch=1.0, yaw=1.0, roll=2.0),
+    )
+    env.map = SimpleNamespace(
+        get_waypoint=lambda *args, **kwargs: SimpleNamespace(
+            transform=waypoint_transform
+        )
+    )
+    env._start_route_direction_yaw = lambda _location: -179.0
+
+    transform = CarlaEnv._start_transform_for_reset(env)
+
+    assert transform.rotation.yaw == pytest.approx(-179.0)
+    assert env._last_start_yaw_alignment["applied"] is True
+
+
 def test_collection_stalled_terminal_is_collection_only():
     env = _base_terminal_env(collection_mode=True)
     env.collection_low_speed_no_progress_active = True

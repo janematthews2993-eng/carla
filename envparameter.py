@@ -60,6 +60,7 @@ USER_EGO_START = [
     0.0,
     USER_EGO_START_YAW_DEG,
 ]
+USER_ALIGN_START_YAW_TO_ROAD = True  # 每次 reset 用道路切线覆盖 ego 初始朝向。
 
 # ------------------------------------------------------------------------------
 # 窗口显示参数：CARLA/pygame/OpenCV/正式 RL 曲线窗口只允许在本文件修改。
@@ -766,6 +767,8 @@ params = {
     "distances_from_start": USER_DISTANCES_FROM_START_M,  # 起点前方参考距离，单位米。
     "start": list(USER_EGO_START),  # 默认 ego 起点：固定为顶部唯一配置。
     "destination": list(USER_EGO_DESTINATION),  # 默认 ego 终点：固定为顶部唯一配置。
+    "align_start_yaw_to_road": USER_ALIGN_START_YAW_TO_ROAD,
+    "formal_align_start_yaw_to_road": USER_ALIGN_START_YAW_TO_ROAD,
     "enable_display": DEFAULT_ENABLE_DISPLAY,  # 默认显示开关。
 }
 
@@ -988,6 +991,8 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "spectator",
     "start",
     "destination",
+    "align_start_yaw_to_road",
+    "formal_align_start_yaw_to_road",
     "max_time_episode",
     "max_past_step",
     "distances_from_start",
@@ -1693,6 +1698,8 @@ def _base_environment_params(runtime_config=None):
             "max_time_episode": USER_MAX_EPISODE_STEPS,
             "start": list(USER_EGO_START),
             "destination": list(USER_EGO_DESTINATION),
+            "align_start_yaw_to_road": USER_ALIGN_START_YAW_TO_ROAD,
+            "formal_align_start_yaw_to_road": USER_ALIGN_START_YAW_TO_ROAD,
             "reward_waypoint_update": USER_REWARD_WAYPOINT_UPDATE,
             "reward_step": USER_REWARD_STEP,
             "reward_route_progress_weight": USER_REWARD_ROUTE_PROGRESS_WEIGHT,

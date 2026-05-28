@@ -757,6 +757,7 @@ def _apply_formal_rl_runtime_environment_overrides():
     USER_ENVIRONMENT_PARAMS["number_of_vehicles"] = contract_npc_vehicles
     USER_ENVIRONMENT_PARAMS["minimum_spawned_npc_vehicles"] = contract_minimum_spawned
     USER_ENVIRONMENT_PARAMS["spectator"] = False
+    USER_ENVIRONMENT_PARAMS["align_start_yaw_to_road"] = True
     USER_ENVIRONMENT_PARAMS["formal_align_start_yaw_to_road"] = True
     USER_ENVIRONMENT_PARAMS["formal_envmodel_reset_warmup"] = bool(
         USER_FORMAL_ENVMODEL_RESET_WARMUP
@@ -888,6 +889,8 @@ def _validate_formal_runtime_envmodel_binding():
         errors.append(f"start_yaw={start[5] if len(start) >= 6 else None}")
     if not bool(USER_ENVIRONMENT_PARAMS.get("formal_align_start_yaw_to_road", False)):
         errors.append("formal_align_start_yaw_to_road=False")
+    if not bool(USER_ENVIRONMENT_PARAMS.get("align_start_yaw_to_road", False)):
+        errors.append("align_start_yaw_to_road=False")
     if bool(USER_ENVIRONMENT_PARAMS.get("formal_envmodel_reset_warmup", False)) != bool(
         USER_FORMAL_ENVMODEL_RESET_WARMUP
     ):
