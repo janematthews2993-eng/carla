@@ -912,24 +912,27 @@ class SafetyCriticSlacAlgorithm:
         except (TypeError, ValueError):
             speed_mps = 0.0
         deviation_pressure = float(
-            np.clip((max(lateral_distance, route_deviation) - 1.0) / 1.0, 0.0, 1.0)
+            np.clip((max(lateral_distance, route_deviation) - 0.45) / 1.35, 0.0, 1.0)
         )
-        yaw_pressure = float(np.clip((yaw_error - 0.35) / 0.45, 0.0, 1.0))
+        yaw_pressure = float(np.clip((yaw_error - 0.22) / 0.48, 0.0, 1.0))
         route_error_pressure = max(deviation_pressure, yaw_pressure)
         if route_error_pressure > 0.0:
-            route_throttle_cap = 0.62 - 0.32 * route_error_pressure
-            if speed_mps > 3.0:
+            route_throttle_cap = 0.50 - 0.36 * route_error_pressure
+            if speed_mps > 2.0:
                 route_throttle_cap = min(
                     route_throttle_cap,
-                    0.45 - 0.15 * route_error_pressure,
+                    0.34 - 0.22 * route_error_pressure,
                 )
-            adaptive_throttle_cap = min(adaptive_throttle_cap, route_throttle_cap)
-            route_steer_cap = 0.78 - 0.22 * route_error_pressure
+            adaptive_throttle_cap = min(
+                adaptive_throttle_cap,
+                max(0.08, route_throttle_cap),
+            )
+            route_steer_cap = 0.82 - 0.26 * route_error_pressure
             if speed_mps > 3.0:
-                route_steer_cap = min(route_steer_cap, 0.65)
+                route_steer_cap = min(route_steer_cap, 0.60)
             adaptive_steer_limit = min(
                 adaptive_steer_limit,
-                max(0.35, route_steer_cap),
+                max(0.42, route_steer_cap),
             )
         adaptive_throttle_cap = float(
             np.clip(adaptive_throttle_cap, -1.0, float(base_throttle_cap))

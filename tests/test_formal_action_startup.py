@@ -154,9 +154,34 @@ def test_formal_adaptive_action_envelope_tightens_on_route_error():
         np.array([0.9, 0.7], dtype=np.float32)
     )
 
-    assert info["adaptive_route_error_pressure"] == pytest.approx(0.80)
-    assert shaped[0] == pytest.approx(0.33)
-    assert shaped[1] == pytest.approx(0.604)
+    assert info["adaptive_route_error_pressure"] == pytest.approx(1.0)
+    assert shaped[0] == pytest.approx(0.12)
+    assert shaped[1] == pytest.approx(0.56)
+
+
+def test_formal_adaptive_action_envelope_reacts_before_lane_exit():
+    algo = _formal_algo(
+        initial_steer_limit=1.0,
+        steer_limit=1.0,
+        throttle_cap=1.0,
+        adaptive_action_envelope=True,
+    )
+    algo.last_info = {
+        "adaptive_steer_limit": 0.90,
+        "adaptive_throttle_cap": 0.80,
+        "lateral_distance": 0.72,
+        "route_deviation_distance": 0.68,
+        "yaw_error": 0.24,
+        "speed_mps": 2.5,
+    }
+
+    shaped, info = algo._apply_formal_action_safety_np(
+        np.array([0.9, 0.7], dtype=np.float32)
+    )
+
+    assert info["adaptive_route_error_pressure"] == pytest.approx(0.20)
+    assert shaped[0] == pytest.approx(0.296)
+    assert shaped[1] == pytest.approx(0.7)
 
 
 def test_formal_random_exploration_uses_forward_compatible_truncated_gaussian(monkeypatch):
