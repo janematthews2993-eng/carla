@@ -52,7 +52,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["initial_collection_steps"] == 0
     assert config["initial_learning_steps"] == 0
     assert config["collect_with_policy"] is False
-    assert config["formal_initial_random_exploration_steps"] == 5000
+    assert config["formal_initial_random_exploration_steps"] == 1000
     assert (
         config["formal_offline_warmup_updates"]
         == train_ego_rl.USER_FORMAL_OFFLINE_WARMUP_UPDATES
@@ -81,8 +81,11 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["freeze_latent_during_formal_rl"] is True
     assert config["batch_size_sac"] == 256
     assert config["start_alpha"] == pytest.approx(2e-3)
-    assert config["start_lagrange"] == pytest.approx(0.2)
+    assert config["start_lagrange"] == pytest.approx(0.4)
     assert config["lr_lagrange"] == pytest.approx(1e-3)
+    assert config["budget"] == pytest.approx(35.0)
+    assert config["train_steps_per_iter"] == 20
+    assert config["env_steps_per_train_step"] == 20
     assert args.console_progress_only is False
     assert os.path.realpath(args.env_model_dir) == os.path.realpath(
         os.path.join(ROOT_DIR, "envmodel")

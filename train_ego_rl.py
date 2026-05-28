@@ -33,7 +33,7 @@ USER_FORMAL_ENVMODEL_RESET_WARMUP = False
 
 # 正式 RL 初始随机探索步数：对应论文/参考实现的随机策略交互采样，
 # 只用于在线探索，不做 BC、不做动作先验、不改变 envmodel 合约路线。
-USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 5000
+USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 1000
 
 # 正式 RL 禁止先用小 replay 做离线 SAC；该路径会把随机 actor 推向满舵。
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
@@ -148,13 +148,13 @@ USER_LR_LATENT = 1e-4
 USER_START_ALPHA = 2e-3
 
 # 正式 RL 阶段安全拉格朗日乘子初值；让安全 critic 从启动期就有约束权重。
-USER_START_LAGRANGE = 0.2
+USER_START_LAGRANGE = 0.4
 
 # 正式 RL 安全拉格朗日乘子学习率；cost 持续超预算时必须快速抬高安全惩罚。
 USER_LR_LAGRANGE = 1e-3
 
 # episode 级 cost 预算：正式 RL 启动后必须等于 envmodel 契约。
-USER_BUDGET = 75.0
+USER_BUDGET = 35.0
 
 # 梯度裁剪阈值：防止正式 RL 网络更新时梯度过大。
 USER_GRAD_CLIP_NORM = 40.0
@@ -163,10 +163,10 @@ USER_GRAD_CLIP_NORM = 40.0
 USER_TAU = 5e-3
 
 # 每轮训练的梯度更新步数：控制每个训练循环内的网络更新次数。
-USER_TRAIN_STEPS_PER_ITER = 100
+USER_TRAIN_STEPS_PER_ITER = 20
 
 # 每轮训练对应的环境步跨度：控制环境交互和训练更新的节奏关系。
-USER_ENV_STEPS_PER_TRAIN_STEP = 100
+USER_ENV_STEPS_PER_TRAIN_STEP = 20
 
 # actor 更新间隔：critic/safety critic 每次更新，actor 每 N 次 SAC 更新一次，避免正式 RL
 # 冷启动后 actor 在少量失败样本上外推到满舵或满刹边界。

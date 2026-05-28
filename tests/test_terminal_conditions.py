@@ -527,8 +527,8 @@ def test_formal_no_progress_stuck_adds_terminal_cost(monkeypatch):
 
     cost = env._get_cost()
 
-    assert cost["cost_stuck"] == pytest.approx(100.0)
-    assert cost["cost"] == pytest.approx(100.0)
+    assert cost["cost_stuck"] == pytest.approx(15.0)
+    assert cost["cost"] == pytest.approx(15.0)
 
 
 def test_formal_no_progress_stuck_does_not_change_reward():
@@ -561,14 +561,14 @@ def test_formal_reward_uses_route_goal_and_alignment_components():
     reward = env._get_reward()
 
     assert reward > 0.5
-    assert env._last_reward_components["reward_route_progress"] == pytest.approx(0.5)
-    assert env._last_reward_components["reward_speed_alive"] == pytest.approx(0.05)
+    assert env._last_reward_components["reward_route_progress"] == pytest.approx(0.425)
+    assert env._last_reward_components["reward_speed_tracking"] == pytest.approx(0.1)
 
     env.isSuccess = True
     env.terminal_reason = "success"
 
-    assert env._get_reward() == pytest.approx(24.99)
-    assert env._last_reward_components["reward_goal_success"] == pytest.approx(25.0)
+    assert env._get_reward() == pytest.approx(19.99)
+    assert env._last_reward_components["reward_goal_success"] == pytest.approx(20.0)
 
 
 def test_formal_offroad_terminal_adds_safety_cost(monkeypatch):
@@ -601,11 +601,11 @@ def test_formal_offroad_terminal_adds_safety_cost(monkeypatch):
 
     cost = env._get_cost()
 
-    assert cost["cost_terminal_out"] == pytest.approx(100.0)
-    assert cost["cost"] == pytest.approx(100.0)
+    assert cost["cost_terminal_out"] == pytest.approx(35.0)
+    assert cost["cost"] == pytest.approx(35.0)
 
 
-def test_formal_cost_adds_near_collision_and_unsafe_control(monkeypatch):
+def test_formal_cost_adds_near_collision_and_action_smoothness(monkeypatch):
     env = object.__new__(CarlaEnv)
     env.collection_mode = False
     env.terminal_reason = ""
@@ -646,11 +646,11 @@ def test_formal_cost_adds_near_collision_and_unsafe_control(monkeypatch):
 
     cost = env._get_cost()
 
-    assert cost["cost_route_tracking"] == pytest.approx(1.0)
-    assert cost["cost_lane_margin"] == pytest.approx(2.0)
-    assert cost["cost_yaw_error"] == pytest.approx(0.6)
-    assert cost["cost_near_collision"] == pytest.approx(5.0)
-    assert cost["cost_unsafe_control"] == pytest.approx(0.25)
+    assert cost["cost_route_tracking"] == pytest.approx(0.363)
+    assert cost["cost_lane_margin"] == pytest.approx(0.25)
+    assert cost["cost_yaw_error"] == pytest.approx(0.1)
+    assert cost["cost_near_collision"] == pytest.approx(8.4)
+    assert cost["cost_action_smooth"] == pytest.approx(1.36)
     assert env._last_cost_components["cost"] == pytest.approx(cost["cost"])
 
 
@@ -717,19 +717,19 @@ def test_reward_cost_contract_exposes_formal_safety_terms():
 
     contract = env.reward_cost_contract()
 
-    assert contract["schema_version"] == 3
+    assert contract["schema_version"] == 4
     assert set(
         [
             "route_tracking",
             "lane_margin",
             "yaw_error",
             "near_collision",
-            "unsafe_control",
+            "action_smooth",
             "boundary_warning",
             "terminal_out",
         ]
     ).issubset(contract["cost"])
-    assert contract["reward"]["goal_success"] == pytest.approx(25.0)
+    assert contract["reward"]["goal_success"] == pytest.approx(20.0)
     assert "solid_or_offroad_wheel" in contract["terminal"]
 
 

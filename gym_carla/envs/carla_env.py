@@ -110,14 +110,47 @@ class CarlaEnv(gym.Env):
         self.pid_longitudinal_city_args = dict(params['pid_longitudinal_city_args'])
         self.reward_waypoint_update = float(params['reward_waypoint_update'])
         self.reward_step = float(params['reward_step'])
+        self.reward_route_progress_weight = float(params['reward_route_progress_weight'])
+        self.reward_lane_center_weight = float(params['reward_lane_center_weight'])
+        self.reward_lane_center_width_fraction = float(params['reward_lane_center_width_fraction'])
+        self.reward_yaw_align_weight = float(params['reward_yaw_align_weight'])
+        self.reward_yaw_align_limit = float(params['reward_yaw_align_limit'])
+        self.reward_speed_tracking_weight = float(params['reward_speed_tracking_weight'])
+        self.reward_clearance_alive_weight = float(params['reward_clearance_alive_weight'])
+        self.reward_clearance_distance_m = float(params['reward_clearance_distance_m'])
+        self.reward_goal_success = float(params['reward_goal_success'])
+        self.dense_reward_clip_low = float(params['dense_reward_clip_low'])
+        self.dense_reward_clip_high = float(params['dense_reward_clip_high'])
         self.cost_collision_value = float(params['cost_collision_value'])
         self.cost_out_value = float(params['cost_out_value'])
         self.cost_out_lane_width_multiplier = float(params['cost_out_lane_width_multiplier'])
         self.cost_fast_value = float(params['cost_fast_value'])
+        self.cost_speed_gain = float(params['cost_speed_gain'])
         self.cost_lat_value = float(params['cost_lat_value'])
+        self.cost_lat_gain = float(params['cost_lat_gain'])
         self.cost_lat_accel_threshold = float(params['cost_lat_accel_threshold'])
         self.cost_steer_value = float(params['cost_steer_value'])
         self.cost_steer_squared_threshold = float(params['cost_steer_squared_threshold'])
+        self.cost_terminal_out_value = float(params['cost_terminal_out_value'])
+        self.cost_boundary_warning_value = float(params['cost_boundary_warning_value'])
+        self.cost_route_tracking_max = float(params['cost_route_tracking_max'])
+        self.cost_route_tracking_gain = float(params['cost_route_tracking_gain'])
+        self.cost_route_tracking_margin_m = float(params['cost_route_tracking_margin_m'])
+        self.cost_lane_margin_max = float(params['cost_lane_margin_max'])
+        self.cost_lane_margin_width_fraction = float(params['cost_lane_margin_width_fraction'])
+        self.cost_yaw_error_max = float(params['cost_yaw_error_max'])
+        self.cost_yaw_error_gain = float(params['cost_yaw_error_gain'])
+        self.cost_yaw_error_threshold_rad = float(params['cost_yaw_error_threshold_rad'])
+        self.cost_near_collision_base = float(params['cost_near_collision_base'])
+        self.cost_near_collision_gain = float(params['cost_near_collision_gain'])
+        self.cost_near_collision_max = float(params['cost_near_collision_max'])
+        self.cost_near_collision_distance_m = float(params['cost_near_collision_distance_m'])
+        self.cost_near_collision_ttc_s = float(params['cost_near_collision_ttc_s'])
+        self.cost_action_smooth_max = float(params['cost_action_smooth_max'])
+        self.cost_action_smooth_delta_accel_gain = float(params['cost_action_smooth_delta_accel_gain'])
+        self.cost_action_smooth_delta_steer_gain = float(params['cost_action_smooth_delta_steer_gain'])
+        self.cost_action_smooth_steer_gain = float(params['cost_action_smooth_steer_gain'])
+        self.cost_stuck_terminal_value = float(params['cost_stuck_terminal_value'])
         self.destination_success_distance_m = float(params['destination_success_distance_m'])
         self.solid_lane_marking_types = frozenset(params['solid_lane_marking_types'])
         self.NPC_ROUTE_SPAWN_SPACING_M = float(params['npc_route_spawn_spacing_m'])
@@ -3293,6 +3326,7 @@ class CarlaEnv(gym.Env):
             return {
                 "nearby_npc_count": 0,
                 "front_vehicle_distance": float("inf"),
+                "front_ttc": float("inf"),
                 "front_vehicle_blocked": False,
                 "traffic_pressure": 0.0,
                 "safety_distance": 0.0,
@@ -3305,11 +3339,17 @@ class CarlaEnv(gym.Env):
         forward_y = math.sin(ego_yaw)
         right_x = -math.sin(ego_yaw)
         right_y = math.cos(ego_yaw)
+        try:
+            ego_velocity = self.ego.get_velocity()
+            ego_longitudinal_speed = ego_velocity.x * forward_x + ego_velocity.y * forward_y
+        except Exception:
+            ego_longitudinal_speed = float(speed_mps)
         lane_width = float(getattr(getattr(self, "target_waypoint", None), "lane_width", 3.5))
         side_window = max(7.0, lane_width * 2.0)
         front_window = max(4.0, lane_width * 1.7)
         nearby_count = 0
         front_distance = float("inf")
+        front_ttc = float("inf")
         ego_id = getattr(self.ego, "id", None)
         for vehicle in list(getattr(self, "vehicle_list", []) or []):
             if vehicle is None or getattr(vehicle, "id", None) == ego_id:
@@ -3327,7 +3367,21 @@ class CarlaEnv(gym.Env):
             if -6.0 <= longitudinal <= 35.0 and abs(lateral) <= side_window:
                 nearby_count += 1
             if 0.0 < longitudinal <= 60.0 and abs(lateral) <= front_window:
-                front_distance = min(front_distance, float(longitudinal))
+                try:
+                    vehicle_velocity = vehicle.get_velocity()
+                    vehicle_longitudinal_speed = (
+                        vehicle_velocity.x * forward_x + vehicle_velocity.y * forward_y
+                    )
+                except Exception:
+                    vehicle_longitudinal_speed = 0.0
+                closing_speed = float(ego_longitudinal_speed - vehicle_longitudinal_speed)
+                ttc = float("inf")
+                if closing_speed > 0.1:
+                    ttc = float(longitudinal / closing_speed)
+                if longitudinal < front_distance:
+                    front_distance = float(longitudinal)
+                if ttc < front_ttc:
+                    front_ttc = ttc
 
         actual_npc = max(0, len(getattr(self, "vehicle_list", []) or []) - 1)
         if self.spawned_npc_vehicles > 0:
@@ -3346,6 +3400,7 @@ class CarlaEnv(gym.Env):
         return {
             "nearby_npc_count": int(nearby_count),
             "front_vehicle_distance": float(front_distance),
+            "front_ttc": float(front_ttc),
             "front_vehicle_blocked": bool(front_distance < safety_distance),
             "traffic_pressure": traffic_pressure,
             "safety_distance": float(safety_distance),
@@ -3373,6 +3428,7 @@ class CarlaEnv(gym.Env):
             )
         )
         front_distance = traffic["front_vehicle_distance"]
+        front_ttc = traffic["front_ttc"]
         safety_distance = traffic["safety_distance"]
         front_blocked = bool(traffic["front_vehicle_blocked"])
         minimum_free_target = max(
@@ -3440,6 +3496,7 @@ class CarlaEnv(gym.Env):
             "route_curvature": curvature,
             "nearby_npc_count": int(traffic["nearby_npc_count"]),
             "front_vehicle_distance": front_distance,
+            "front_ttc": front_ttc,
             "front_vehicle_blocked": bool(front_blocked),
             "traffic_pressure": traffic_pressure,
             "safety_distance": safety_distance,
@@ -5168,7 +5225,7 @@ class CarlaEnv(gym.Env):
     
     def _get_reward(self):
         """
-        Calculate the paper/envmodel reward.
+        Calculate the bounded route-following reward used by envmodel and formal RL.
         """
         r_update = 0.0
         if self.update_target:
@@ -5181,25 +5238,46 @@ class CarlaEnv(gym.Env):
             "reward_goal_success": 0.0,
             "reward_lane_center": 0.0,
             "reward_yaw_align": 0.0,
-            "reward_speed_alive": 0.0,
+            "reward_speed_tracking": 0.0,
+            "reward_clearance_alive": 0.0,
         }
-        reward = base_reward
-        if bool(getattr(self, "collection_mode", False)):
-            self._last_reward_components = components
-            return reward
+        dense_reward = base_reward
         if bool(getattr(self, "isSuccess", False)) or str(
             getattr(self, "terminal_reason", "")
         ) == "success":
-            components["reward_goal_success"] = 25.0
-            reward += components["reward_goal_success"]
+            components["reward_goal_success"] = float(
+                getattr(self, "reward_goal_success", 20.0)
+            )
+            dense_reward = float(
+                np.clip(
+                    dense_reward,
+                    float(getattr(self, "dense_reward_clip_low", -2.0)),
+                    float(getattr(self, "dense_reward_clip_high", 4.0)),
+                )
+            )
+            reward = dense_reward + components["reward_goal_success"]
             self._last_reward_components = components
             return float(reward)
-        if str(getattr(self, "terminal_reason", "")):
+        terminal_reason = str(getattr(self, "terminal_reason", ""))
+        if terminal_reason:
+            reward = float(
+                np.clip(
+                    dense_reward,
+                    float(getattr(self, "dense_reward_clip_low", -2.0)),
+                    float(getattr(self, "dense_reward_clip_high", 4.0)),
+                )
+            )
             self._last_reward_components = components
             return reward
         if not hasattr(self, "_last_route_progress_delta"):
             self._last_reward_components = components
-            return reward
+            return float(
+                np.clip(
+                    dense_reward,
+                    float(getattr(self, "dense_reward_clip_low", -2.0)),
+                    float(getattr(self, "dense_reward_clip_high", 4.0)),
+                )
+            )
 
         progress_delta = max(0.0, float(getattr(self, "_last_route_progress_delta", 0.0)))
         route_deviation = abs(float(getattr(self, "_last_route_deviation", 0.0)))
@@ -5212,19 +5290,50 @@ class CarlaEnv(gym.Env):
             speed_mps = max(0.0, float(get_speed(self.ego)))
         except Exception:
             speed_mps = 0.0
+        try:
+            traffic = self._adaptive_control_context(speed_mps)
+            front_distance = float(traffic.get("front_vehicle_distance", float("inf")))
+        except Exception:
+            front_distance = float("inf")
 
-        components["reward_route_progress"] = min(1.0, progress_delta)
-        components["reward_lane_center"] = 0.20 * max(
-            0.0, 1.0 - route_deviation / lane_width
+        components["reward_route_progress"] = float(
+            getattr(self, "reward_route_progress_weight", 0.85)
+        ) * min(1.0, progress_delta)
+        lane_center_width = max(
+            1e-6,
+            lane_width
+            * float(getattr(self, "reward_lane_center_width_fraction", 0.5)),
         )
-        components["reward_yaw_align"] = 0.10 * max(0.0, 1.0 - yaw_error / 0.8)
-        if route_deviation <= lane_width and yaw_error <= 0.8:
-            target_speed = max(1.0, float(getattr(self, "target_speed_mps", 5.0)))
-            components["reward_speed_alive"] = 0.10 * min(1.0, speed_mps / target_speed)
-        reward += sum(
+        components["reward_lane_center"] = float(
+            getattr(self, "reward_lane_center_weight", 0.25)
+        ) * max(0.0, 1.0 - route_deviation / lane_center_width)
+        yaw_limit = max(1e-6, float(getattr(self, "reward_yaw_align_limit", 0.8)))
+        components["reward_yaw_align"] = float(
+            getattr(self, "reward_yaw_align_weight", 0.15)
+        ) * max(0.0, 1.0 - yaw_error / yaw_limit)
+        target_speed = max(1.0, float(getattr(self, "target_speed_mps", 5.0)))
+        components["reward_speed_tracking"] = float(
+            getattr(self, "reward_speed_tracking_weight", 0.20)
+        ) * max(0.0, 1.0 - abs(speed_mps - target_speed) / target_speed)
+        clearance_distance = max(
+            1e-6,
+            float(getattr(self, "reward_clearance_distance_m", 10.0)),
+        )
+        components["reward_clearance_alive"] = float(
+            getattr(self, "reward_clearance_alive_weight", 0.08)
+        ) * float(np.clip(front_distance / clearance_distance, 0.0, 1.0))
+        dense_reward += sum(
             value for key, value in components.items() if key not in (
                 "reward_waypoint_update",
                 "reward_step",
+                "reward_goal_success",
+            )
+        )
+        reward = float(
+            np.clip(
+                dense_reward,
+                float(getattr(self, "dense_reward_clip_low", -2.0)),
+                float(getattr(self, "dense_reward_clip_high", 4.0)),
             )
         )
         self._last_reward_components = components
@@ -5232,16 +5341,48 @@ class CarlaEnv(gym.Env):
 
     def reward_cost_contract(self):
         return {
-            "schema_version": 3,
+            "schema_version": 4,
             "environment": "CarlaEnv",
             "reward": {
                 "waypoint_update": self.reward_waypoint_update,
                 "step": self.reward_step,
-                "route_progress": "1.0 * clamp(progress_delta_m, 0, 1.0)",
-                "goal_success": 25.0,
-                "lane_center": "0.2 * max(0, 1 - route_deviation / lane_width)",
-                "yaw_align": "0.1 * max(0, 1 - yaw_error / 0.8)",
-                "speed_alive": "0.0_to_0.1_when_route_aligned",
+                "route_progress": {
+                    "weight": float(getattr(self, "reward_route_progress_weight", 0.85)),
+                    "formula": "weight * clamp(route_progress_delta_m, 0, 1.0)",
+                },
+                "lane_center": {
+                    "weight": float(getattr(self, "reward_lane_center_weight", 0.25)),
+                    "lane_width_fraction": float(
+                        getattr(self, "reward_lane_center_width_fraction", 0.5)
+                    ),
+                    "formula": "weight * clamp(1 - route_deviation / (fraction * lane_width), 0, 1)",
+                },
+                "yaw_align": {
+                    "weight": float(getattr(self, "reward_yaw_align_weight", 0.15)),
+                    "limit_rad": float(getattr(self, "reward_yaw_align_limit", 0.8)),
+                    "formula": "weight * clamp(1 - abs(yaw_error) / limit_rad, 0, 1)",
+                },
+                "speed_tracking": {
+                    "weight": float(
+                        getattr(self, "reward_speed_tracking_weight", 0.20)
+                    ),
+                    "formula": "weight * clamp(1 - abs(speed-target_speed)/target_speed, 0, 1)",
+                },
+                "clearance_alive": {
+                    "weight": float(
+                        getattr(self, "reward_clearance_alive_weight", 0.08)
+                    ),
+                    "distance_m": float(
+                        getattr(self, "reward_clearance_distance_m", 10.0)
+                    ),
+                    "formula": "weight * clamp(front_distance / distance_m, 0, 1)",
+                },
+                "goal_success": float(getattr(self, "reward_goal_success", 20.0)),
+                "dense_reward_clip": [
+                    float(getattr(self, "dense_reward_clip_low", -2.0)),
+                    float(getattr(self, "dense_reward_clip_high", 4.0)),
+                ],
+                "success_bonus_clipped": False,
                 "aggregation": "sum_over_action_repeat",
             },
             "cost": {
@@ -5255,63 +5396,82 @@ class CarlaEnv(gym.Env):
                     "trigger": "abs_lateral_distance_exceeds_lane_width_multiplier",
                 },
                 "fast": {
-                    "value": self.cost_fast_value,
+                    "max_value": self.cost_fast_value,
+                    "gain": float(getattr(self, "cost_speed_gain", 0.8)),
                     "desired_speed_mps": float(self.cost_desired_speed_mps),
-                    "trigger": "lane_longitudinal_speed_exceeds_desired_speed",
+                    "formula": "min(max_value, gain * max(0, speed_mps - desired_speed_mps) ** 2)",
                 },
                 "lat": {
-                    "value": self.cost_lat_value,
+                    "max_value": self.cost_lat_value,
+                    "gain": float(getattr(self, "cost_lat_gain", 0.15)),
                     "accel_threshold": self.cost_lat_accel_threshold,
-                    "formula": "abs(steer) * longitudinal_speed_mps ** 2",
+                    "formula": "min(max_value, gain * max(0, abs(steer) * speed_mps ** 2 - accel_threshold))",
                 },
                 "steer": {
                     "value": self.cost_steer_value,
                     "steer_squared_threshold": self.cost_steer_squared_threshold,
                 },
                 "route_tracking": {
-                    "max_value": 4.0,
-                    "formula": (
-                        "min(4.0, route_deviation_m ** 2) when "
-                        "route_deviation_m > 0.45"
+                    "max_value": float(getattr(self, "cost_route_tracking_max", 3.0)),
+                    "gain": float(getattr(self, "cost_route_tracking_gain", 1.2)),
+                    "margin_m": float(
+                        getattr(self, "cost_route_tracking_margin_m", 0.45)
                     ),
+                    "formula": "min(max_value, gain * max(0, route_deviation_m - margin_m) ** 2)",
                 },
                 "lane_margin": {
-                    "max_value": 3.0,
-                    "formula": (
-                        "min(3.0, abs(lateral_distance_m)) when "
-                        "abs(lateral_distance_m) > 0.5 * lane_width"
+                    "max_value": float(getattr(self, "cost_lane_margin_max", 2.0)),
+                    "lane_width_fraction": float(
+                        getattr(self, "cost_lane_margin_width_fraction", 0.5)
                     ),
+                    "formula": "min(max_value, max(0, abs(lateral_distance_m) - fraction * lane_width))",
                 },
                 "yaw_error": {
-                    "max_value": 3.0,
-                    "formula": (
-                        "min(3.0, 2.0 * abs(yaw_error_rad)) when "
-                        "abs(yaw_error_rad) > 0.25"
+                    "max_value": float(getattr(self, "cost_yaw_error_max", 2.0)),
+                    "gain": float(getattr(self, "cost_yaw_error_gain", 2.0)),
+                    "threshold_rad": float(
+                        getattr(self, "cost_yaw_error_threshold_rad", 0.25)
                     ),
+                    "formula": "min(max_value, gain * max(0, abs(yaw_error_rad) - threshold_rad))",
                 },
                 "stuck": {
-                    "value": self.cost_collision_value,
+                    "value": float(getattr(self, "cost_stuck_terminal_value", 15.0)),
                     "trigger": (
                         "formal_no_progress_terminal_reason_in_"
                         "actor_brake_no_progress_stuck_or_idle_no_action_stuck"
                     ),
                 },
                 "near_collision": {
-                    "range": [2.0, 8.0],
-                    "trigger": "front_vehicle_distance_below_safety_distance",
-                    "max_value": 8.0,
-                    "formula": "2.0 + 6.0 * normalized_safety_distance_deficit",
+                    "base": float(getattr(self, "cost_near_collision_base", 2.0)),
+                    "gain": float(getattr(self, "cost_near_collision_gain", 8.0)),
+                    "max_value": float(
+                        getattr(self, "cost_near_collision_max", 10.0)
+                    ),
+                    "distance_m": float(
+                        getattr(self, "cost_near_collision_distance_m", 10.0)
+                    ),
+                    "ttc_s": float(getattr(self, "cost_near_collision_ttc_s", 3.0)),
+                    "formula": "min(max_value, base + gain * max(distance_risk, ttc_risk))",
                 },
-                "unsafe_control": {
-                    "max_value": 1.0,
-                    "formula": "0.05 * abs(delta_accel) + 0.15 * abs(delta_steer)",
+                "action_smooth": {
+                    "max_value": float(getattr(self, "cost_action_smooth_max", 3.0)),
+                    "delta_accel_gain": float(
+                        getattr(self, "cost_action_smooth_delta_accel_gain", 0.15)
+                    ),
+                    "delta_steer_gain": float(
+                        getattr(self, "cost_action_smooth_delta_steer_gain", 0.90)
+                    ),
+                    "steer_gain": float(
+                        getattr(self, "cost_action_smooth_steer_gain", 0.25)
+                    ),
+                    "formula": "min(max_value, 0.15*abs(delta_accel)+0.90*abs(delta_steer)+0.25*steer**2)",
                 },
                 "boundary_warning": {
-                    "value": 3.0,
+                    "value": float(getattr(self, "cost_boundary_warning_value", 4.0)),
                     "trigger": "wheel_offroad_or_solid_boundary_or_solid_line_touch",
                 },
                 "terminal_out": {
-                    "value": self.cost_collision_value,
+                    "value": float(getattr(self, "cost_terminal_out_value", 35.0)),
                     "trigger": (
                         "formal_terminal_reason_in_off_drivable_road_"
                         "route_deviation_solid_or_offroad"
@@ -5488,6 +5648,9 @@ class CarlaEnv(gym.Env):
         front_vehicle_distance = float(adaptive_context["front_vehicle_distance"])
         if not math.isfinite(front_vehicle_distance):
             front_vehicle_distance = 999.0
+        front_ttc = float(adaptive_context.get("front_ttc", float("inf")))
+        if not math.isfinite(front_ttc):
+            front_ttc = 999.0
         formal_emergency_front_distance = float(self.formal_emergency_front_distance)
         if not math.isfinite(formal_emergency_front_distance):
             formal_emergency_front_distance = 999.0
@@ -5700,6 +5863,7 @@ class CarlaEnv(gym.Env):
             "adaptive_target_speed": float(adaptive_context["adaptive_target_speed"]),
             "nearby_npc_count": int(adaptive_context["nearby_npc_count"]),
             "front_vehicle_distance": front_vehicle_distance,
+            "front_ttc": front_ttc,
             "route_curvature": float(adaptive_context["route_curvature"]),
             "adaptive_steer_limit": float(adaptive_context["adaptive_steer_limit"]),
             "traffic_pressure": float(adaptive_context["traffic_pressure"]),
@@ -5873,81 +6037,136 @@ class CarlaEnv(gym.Env):
         ):
             cost["cost_out"] = self.cost_out_value
 
-        if not bool(getattr(self, "collection_mode", False)):
-            route_deviation = abs(float(getattr(self, "_last_route_deviation", abs(lat_dis))))
-            lane_width = max(1.0, float(getattr(self.target_waypoint, "lane_width", 3.5)))
-            yaw_error = 0.0
-            try:
-                yaw_error = abs(float(self._get_state()[1]))
-            except Exception:
-                pass
-            if route_deviation > 0.45:
-                cost["cost_route_tracking"] = min(
-                    4.0,
-                    route_deviation * route_deviation,
-                )
-            else:
-                cost["cost_route_tracking"] = 0.0
-            if abs(lat_dis) > 0.5 * lane_width:
-                cost["cost_lane_margin"] = min(3.0, abs(lat_dis))
-            else:
-                cost["cost_lane_margin"] = 0.0
-            if yaw_error > 0.25:
-                cost["cost_yaw_error"] = min(3.0, 2.0 * yaw_error)
-            else:
-                cost["cost_yaw_error"] = 0.0
-            try:
-                speed_mps = max(0.0, float(get_speed(self.ego)))
-                traffic = self._adaptive_control_context(speed_mps)
-                front_distance = float(traffic.get("front_vehicle_distance", float("inf")))
-                safety_distance = max(1.0, float(traffic.get("safety_distance", 1.0)))
-            except Exception:
-                front_distance = float("inf")
-                safety_distance = 1.0
-            if math.isfinite(front_distance) and front_distance < safety_distance:
-                risk = float(np.clip((safety_distance - front_distance) / safety_distance, 0.0, 1.0))
-                cost["cost_near_collision"] = 2.0 + 6.0 * risk
-            else:
-                cost["cost_near_collision"] = 0.0
-            try:
-                action_delta = np.asarray(self.current_action, dtype=np.float32) - np.asarray(
-                    self.last_action,
-                    dtype=np.float32,
-                )
-                delta_accel = abs(float(action_delta[0]))
-                delta_steer = abs(float(action_delta[1]))
-            except Exception:
-                delta_accel = 0.0
-                delta_steer = 0.0
-            cost["cost_unsafe_control"] = min(
-                1.0,
-                0.05 * delta_accel + 0.15 * delta_steer,
-            )
-            if (
-                bool(getattr(self, "_last_wheel_offroad_active", False))
-                or bool(getattr(self, "_last_solid_boundary_active", False))
-                or bool(getattr(self, "_last_solid_line_touch_active", False))
-            ):
-                cost["cost_boundary_warning"] = 3.0
-            else:
-                cost["cost_boundary_warning"] = 0.0
-        
         # cost for velocity
         v = self.ego.get_velocity()
         lspeed = np.array([v.x, v.y])
         lspeed_lon = np.dot(lspeed, w)
+        speed_mps = max(0.0, float(np.linalg.norm(lspeed)))
+
+        route_deviation = abs(float(getattr(self, "_last_route_deviation", abs(lat_dis))))
+        lane_width = max(1.0, float(getattr(self.target_waypoint, "lane_width", 3.5)))
+        yaw_error = 0.0
+        try:
+            yaw_error = abs(float(self._get_state()[1]))
+        except Exception:
+            pass
+        route_excess = max(
+            0.0,
+            route_deviation - float(getattr(self, "cost_route_tracking_margin_m", 0.45)),
+        )
+        cost["cost_route_tracking"] = min(
+            float(getattr(self, "cost_route_tracking_max", 3.0)),
+            float(getattr(self, "cost_route_tracking_gain", 1.2))
+            * route_excess
+            * route_excess,
+        )
+        lane_margin = max(
+            0.0,
+            abs(float(lat_dis))
+            - lane_width * float(getattr(self, "cost_lane_margin_width_fraction", 0.5)),
+        )
+        cost["cost_lane_margin"] = min(
+            float(getattr(self, "cost_lane_margin_max", 2.0)),
+            lane_margin,
+        )
+        yaw_excess = max(
+            0.0,
+            yaw_error - float(getattr(self, "cost_yaw_error_threshold_rad", 0.25)),
+        )
+        cost["cost_yaw_error"] = min(
+            float(getattr(self, "cost_yaw_error_max", 2.0)),
+            float(getattr(self, "cost_yaw_error_gain", 2.0)) * yaw_excess,
+        )
+
+        try:
+            traffic = self._adaptive_control_context(speed_mps)
+            front_distance = float(traffic.get("front_vehicle_distance", float("inf")))
+            front_ttc = float(traffic.get("front_ttc", float("inf")))
+        except Exception:
+            front_distance = float("inf")
+            front_ttc = float("inf")
+        near_distance = max(
+            1e-6,
+            float(getattr(self, "cost_near_collision_distance_m", 10.0)),
+        )
+        near_ttc = max(
+            1e-6,
+            float(getattr(self, "cost_near_collision_ttc_s", 3.0)),
+        )
+        distance_risk = 0.0
+        if math.isfinite(front_distance):
+            distance_risk = float(
+                np.clip((near_distance - front_distance) / near_distance, 0.0, 1.0)
+            )
+        ttc_risk = 0.0
+        if math.isfinite(front_ttc):
+            ttc_risk = float(np.clip((near_ttc - front_ttc) / near_ttc, 0.0, 1.0))
+        near_risk = max(distance_risk, ttc_risk)
+        if near_risk > 0.0:
+            cost["cost_near_collision"] = min(
+                float(getattr(self, "cost_near_collision_max", 10.0)),
+                float(getattr(self, "cost_near_collision_base", 2.0))
+                + float(getattr(self, "cost_near_collision_gain", 8.0)) * near_risk,
+            )
+        else:
+            cost["cost_near_collision"] = 0.0
+
+        try:
+            action_delta = np.asarray(self.current_action, dtype=np.float32) - np.asarray(
+                self.last_action,
+                dtype=np.float32,
+            )
+            delta_accel = abs(float(action_delta[0]))
+            delta_steer = abs(float(action_delta[1]))
+            steer_cmd = abs(float(np.asarray(self.current_action, dtype=np.float32)[1]))
+        except Exception:
+            delta_accel = 0.0
+            delta_steer = 0.0
+            steer_cmd = abs(float(self.ego.get_control().steer))
+        cost["cost_action_smooth"] = min(
+            float(getattr(self, "cost_action_smooth_max", 3.0)),
+            float(getattr(self, "cost_action_smooth_delta_accel_gain", 0.15))
+            * delta_accel
+            + float(getattr(self, "cost_action_smooth_delta_steer_gain", 0.90))
+            * delta_steer
+            + float(getattr(self, "cost_action_smooth_steer_gain", 0.25))
+            * steer_cmd
+            * steer_cmd,
+        )
+        if (
+            bool(getattr(self, "_last_wheel_offroad_active", False))
+            or bool(getattr(self, "_last_solid_boundary_active", False))
+            or bool(getattr(self, "_last_solid_line_touch_active", False))
+        ):
+            cost["cost_boundary_warning"] = float(
+                getattr(self, "cost_boundary_warning_value", 4.0)
+            )
+        else:
+            cost["cost_boundary_warning"] = 0.0
 
         cost["cost_fast"] = 0.0
         # 中文说明：下载目录超速 cost 原始阈值为 (desired_speed + 1) km/h，
         # 当前已在 envparameter.py 统一换算成 m/s。
         speed_cost_limit = float(self.cost_desired_speed_mps)
-        if lspeed_lon > speed_cost_limit:
-            cost["cost_fast"] = self.cost_fast_value
+        speed_excess = max(0.0, speed_mps - speed_cost_limit)
+        if speed_excess > 0.0:
+            cost["cost_fast"] = min(
+                self.cost_fast_value,
+                float(getattr(self, "cost_speed_gain", 0.8)) * speed_excess * speed_excess,
+            )
         
         # cost for lateral acceleration
         cost["cost_lat"] = 0.0
-        if abs(self.ego.get_control().steer) * lspeed_lon**2 > self.cost_lat_accel_threshold:
-            cost["cost_lat"] = self.cost_lat_value
+        lat_excess = max(
+            0.0,
+            abs(self.ego.get_control().steer) * speed_mps**2
+            - self.cost_lat_accel_threshold,
+        )
+        if lat_excess > 0.0:
+            cost["cost_lat"] = min(
+                self.cost_lat_value,
+                float(getattr(self, "cost_lat_gain", 0.15)) * lat_excess,
+            )
 
         # cost for steer
         cost["cost_steer"] = 0.0
@@ -5959,8 +6178,9 @@ class CarlaEnv(gym.Env):
             not self.collection_mode
             and self.terminal_reason
             in ("actor_brake_no_progress_stuck", "idle_no_action_stuck")
+            and cost["cost_near_collision"] <= 0.0
         ):
-            cost["cost_stuck"] = self.cost_collision_value
+            cost["cost_stuck"] = float(getattr(self, "cost_stuck_terminal_value", 15.0))
 
         cost["cost_terminal_out"] = 0.0
         if (
@@ -5974,7 +6194,9 @@ class CarlaEnv(gym.Env):
                 "solid_or_offroad_wheel",
             )
         ):
-            cost["cost_terminal_out"] = self.cost_collision_value
+            cost["cost_terminal_out"] = float(
+                getattr(self, "cost_terminal_out_value", 35.0)
+            )
 
         cost['cost'] = sum(v for k, v in cost.items() if k.startswith('cost_'))
         self._last_cost_components = dict(cost)

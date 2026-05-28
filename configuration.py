@@ -21,9 +21,9 @@ def get_default_config():
         "lr_sac": 1e-4,
         "lr_latent": 1e-4,
         "start_alpha": 2e-3,
-        "start_lagrange": 0.2,
+        "start_lagrange": 0.4,
         "lr_lagrange": 1e-3,
-        "budget": 75,
+        "budget": 35,
         "num_steps": 300000,
         "initial_learning_steps": 10000,
         "initial_collection_steps": 5000,
@@ -33,8 +33,8 @@ def get_default_config():
         "num_eval_episodes": 10,
         "grad_clip_norm": 40.0,
         "tau": 5e-3,
-        "train_steps_per_iter": 100,
-        "env_steps_per_train_step": 100,
+        "train_steps_per_iter": 20,
+        "env_steps_per_train_step": 20,
     }
 
     return cfg

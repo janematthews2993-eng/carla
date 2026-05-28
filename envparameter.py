@@ -175,7 +175,7 @@ USER_ENV_MODEL_DIR = os.path.join(USER_ENV_MODEL_PARENT_DIR, USER_ENV_MODEL_NAME
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
 # envmodel 契约版本：正式 RL 只接受匹配该 schema 的环境模型契约。
-USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 3
+USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 4
 
 # 是否允许旧版 envmodel 契约：False 表示旧契约直接报错，避免静默不一致。
 USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
@@ -674,16 +674,49 @@ USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = 0.15
 # ------------------------------------------------------------------------------
 # reward / cost 契约参数
 # ------------------------------------------------------------------------------
-USER_REWARD_WAYPOINT_UPDATE = 1.0  # 到达新 waypoint 的奖励。
-USER_REWARD_STEP = -0.1  # 每步基础惩罚。
-USER_COST_COLLISION_VALUE = 25.0  # 碰撞/终止类 cost。
-USER_COST_OUT_VALUE = 0.5  # 越界 cost。
+USER_REWARD_WAYPOINT_UPDATE = 0.30  # 到达新 waypoint 的奖励。
+USER_REWARD_STEP = -0.02  # 每步基础惩罚。
+USER_REWARD_ROUTE_PROGRESS_WEIGHT = 0.85
+USER_REWARD_LANE_CENTER_WEIGHT = 0.25
+USER_REWARD_LANE_CENTER_WIDTH_FRACTION = 0.5
+USER_REWARD_YAW_ALIGN_WEIGHT = 0.15
+USER_REWARD_YAW_ALIGN_LIMIT = 0.8
+USER_REWARD_SPEED_TRACKING_WEIGHT = 0.20
+USER_REWARD_CLEARANCE_ALIVE_WEIGHT = 0.08
+USER_REWARD_CLEARANCE_DISTANCE_M = 10.0
+USER_REWARD_GOAL_SUCCESS = 20.0
+USER_DENSE_REWARD_CLIP_LOW = -2.0
+USER_DENSE_REWARD_CLIP_HIGH = 4.0
+USER_COST_COLLISION_VALUE = 40.0  # 碰撞/NPC 碰撞 cost。
+USER_COST_OUT_VALUE = 1.0  # 越界连续提示 cost。
 USER_COST_OUT_LANE_WIDTH_MULTIPLIER = 1.5  # 车道宽度越界倍率。
-USER_COST_FAST_VALUE = 2.0  # 超速 cost。
-USER_COST_LAT_VALUE = 0.2  # 横向加速度 cost。
+USER_COST_FAST_VALUE = 5.0  # 超速 cost 上限。
+USER_COST_SPEED_GAIN = 0.8
+USER_COST_LAT_VALUE = 1.5  # 横向加速度 cost 上限。
+USER_COST_LAT_GAIN = 0.15
 USER_COST_LAT_ACCEL_THRESHOLD = 4.0  # 横向加速度阈值。
-USER_COST_STEER_VALUE = 0.2  # 大转向 cost。
+USER_COST_STEER_VALUE = 0.0  # 大转向单独 cost，当前由 action_smooth 覆盖。
 USER_COST_STEER_SQUARED_THRESHOLD = 0.1  # 转向平方阈值。
+USER_COST_TERMINAL_OUT_VALUE = 35.0
+USER_COST_BOUNDARY_WARNING_VALUE = 4.0
+USER_COST_ROUTE_TRACKING_MAX = 3.0
+USER_COST_ROUTE_TRACKING_GAIN = 1.2
+USER_COST_ROUTE_TRACKING_MARGIN_M = 0.45
+USER_COST_LANE_MARGIN_MAX = 2.0
+USER_COST_LANE_MARGIN_WIDTH_FRACTION = 0.5
+USER_COST_YAW_ERROR_MAX = 2.0
+USER_COST_YAW_ERROR_GAIN = 2.0
+USER_COST_YAW_ERROR_THRESHOLD_RAD = 0.25
+USER_COST_NEAR_COLLISION_BASE = 2.0
+USER_COST_NEAR_COLLISION_GAIN = 8.0
+USER_COST_NEAR_COLLISION_MAX = 10.0
+USER_COST_NEAR_COLLISION_DISTANCE_M = 10.0
+USER_COST_NEAR_COLLISION_TTC_S = 3.0
+USER_COST_ACTION_SMOOTH_MAX = 3.0
+USER_COST_ACTION_SMOOTH_DELTA_ACCEL_GAIN = 0.15
+USER_COST_ACTION_SMOOTH_DELTA_STEER_GAIN = 0.90
+USER_COST_ACTION_SMOOTH_STEER_GAIN = 0.25
+USER_COST_STUCK_TERMINAL_VALUE = 15.0
 USER_DESTINATION_SUCCESS_DISTANCE_M = 5.0  # 到达终点判定距离，单位米。
 USER_SOLID_LANE_MARKING_TYPES = [
     "Solid",
@@ -1070,14 +1103,47 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "emergency_blocked_stuck_grace_steps",
     "reward_waypoint_update",
     "reward_step",
+    "reward_route_progress_weight",
+    "reward_lane_center_weight",
+    "reward_lane_center_width_fraction",
+    "reward_yaw_align_weight",
+    "reward_yaw_align_limit",
+    "reward_speed_tracking_weight",
+    "reward_clearance_alive_weight",
+    "reward_clearance_distance_m",
+    "reward_goal_success",
+    "dense_reward_clip_low",
+    "dense_reward_clip_high",
     "cost_collision_value",
     "cost_out_value",
     "cost_out_lane_width_multiplier",
     "cost_fast_value",
+    "cost_speed_gain",
     "cost_lat_value",
+    "cost_lat_gain",
     "cost_lat_accel_threshold",
     "cost_steer_value",
     "cost_steer_squared_threshold",
+    "cost_terminal_out_value",
+    "cost_boundary_warning_value",
+    "cost_route_tracking_max",
+    "cost_route_tracking_gain",
+    "cost_route_tracking_margin_m",
+    "cost_lane_margin_max",
+    "cost_lane_margin_width_fraction",
+    "cost_yaw_error_max",
+    "cost_yaw_error_gain",
+    "cost_yaw_error_threshold_rad",
+    "cost_near_collision_base",
+    "cost_near_collision_gain",
+    "cost_near_collision_max",
+    "cost_near_collision_distance_m",
+    "cost_near_collision_ttc_s",
+    "cost_action_smooth_max",
+    "cost_action_smooth_delta_accel_gain",
+    "cost_action_smooth_delta_steer_gain",
+    "cost_action_smooth_steer_gain",
+    "cost_stuck_terminal_value",
     "destination_success_distance_m",
     "solid_lane_marking_types",
 )
@@ -1617,14 +1683,53 @@ def _base_environment_params(runtime_config=None):
             "destination": list(USER_EGO_DESTINATION),
             "reward_waypoint_update": USER_REWARD_WAYPOINT_UPDATE,
             "reward_step": USER_REWARD_STEP,
+            "reward_route_progress_weight": USER_REWARD_ROUTE_PROGRESS_WEIGHT,
+            "reward_lane_center_weight": USER_REWARD_LANE_CENTER_WEIGHT,
+            "reward_lane_center_width_fraction": (
+                USER_REWARD_LANE_CENTER_WIDTH_FRACTION
+            ),
+            "reward_yaw_align_weight": USER_REWARD_YAW_ALIGN_WEIGHT,
+            "reward_yaw_align_limit": USER_REWARD_YAW_ALIGN_LIMIT,
+            "reward_speed_tracking_weight": USER_REWARD_SPEED_TRACKING_WEIGHT,
+            "reward_clearance_alive_weight": USER_REWARD_CLEARANCE_ALIVE_WEIGHT,
+            "reward_clearance_distance_m": USER_REWARD_CLEARANCE_DISTANCE_M,
+            "reward_goal_success": USER_REWARD_GOAL_SUCCESS,
+            "dense_reward_clip_low": USER_DENSE_REWARD_CLIP_LOW,
+            "dense_reward_clip_high": USER_DENSE_REWARD_CLIP_HIGH,
             "cost_collision_value": USER_COST_COLLISION_VALUE,
             "cost_out_value": USER_COST_OUT_VALUE,
             "cost_out_lane_width_multiplier": USER_COST_OUT_LANE_WIDTH_MULTIPLIER,
             "cost_fast_value": USER_COST_FAST_VALUE,
+            "cost_speed_gain": USER_COST_SPEED_GAIN,
             "cost_lat_value": USER_COST_LAT_VALUE,
+            "cost_lat_gain": USER_COST_LAT_GAIN,
             "cost_lat_accel_threshold": USER_COST_LAT_ACCEL_THRESHOLD,
             "cost_steer_value": USER_COST_STEER_VALUE,
             "cost_steer_squared_threshold": USER_COST_STEER_SQUARED_THRESHOLD,
+            "cost_terminal_out_value": USER_COST_TERMINAL_OUT_VALUE,
+            "cost_boundary_warning_value": USER_COST_BOUNDARY_WARNING_VALUE,
+            "cost_route_tracking_max": USER_COST_ROUTE_TRACKING_MAX,
+            "cost_route_tracking_gain": USER_COST_ROUTE_TRACKING_GAIN,
+            "cost_route_tracking_margin_m": USER_COST_ROUTE_TRACKING_MARGIN_M,
+            "cost_lane_margin_max": USER_COST_LANE_MARGIN_MAX,
+            "cost_lane_margin_width_fraction": USER_COST_LANE_MARGIN_WIDTH_FRACTION,
+            "cost_yaw_error_max": USER_COST_YAW_ERROR_MAX,
+            "cost_yaw_error_gain": USER_COST_YAW_ERROR_GAIN,
+            "cost_yaw_error_threshold_rad": USER_COST_YAW_ERROR_THRESHOLD_RAD,
+            "cost_near_collision_base": USER_COST_NEAR_COLLISION_BASE,
+            "cost_near_collision_gain": USER_COST_NEAR_COLLISION_GAIN,
+            "cost_near_collision_max": USER_COST_NEAR_COLLISION_MAX,
+            "cost_near_collision_distance_m": USER_COST_NEAR_COLLISION_DISTANCE_M,
+            "cost_near_collision_ttc_s": USER_COST_NEAR_COLLISION_TTC_S,
+            "cost_action_smooth_max": USER_COST_ACTION_SMOOTH_MAX,
+            "cost_action_smooth_delta_accel_gain": (
+                USER_COST_ACTION_SMOOTH_DELTA_ACCEL_GAIN
+            ),
+            "cost_action_smooth_delta_steer_gain": (
+                USER_COST_ACTION_SMOOTH_DELTA_STEER_GAIN
+            ),
+            "cost_action_smooth_steer_gain": USER_COST_ACTION_SMOOTH_STEER_GAIN,
+            "cost_stuck_terminal_value": USER_COST_STUCK_TERMINAL_VALUE,
             "destination_success_distance_m": USER_DESTINATION_SUCCESS_DISTANCE_M,
             "solid_lane_marking_types": list(USER_SOLID_LANE_MARKING_TYPES),
             "allow_legacy_env_model_contract": USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT,

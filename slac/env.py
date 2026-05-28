@@ -141,7 +141,7 @@ class CarlaWrapper(gym.Wrapper):
         if contract_provider is None:
             raise RuntimeError("Wrapped CARLA environment does not expose a reward/cost contract.")
         return {
-            "schema_version": 3,
+            "schema_version": 4,
             "wrapper": "CarlaWrapper",
             "action_repeat": int(self.action_repeat),
             "agent_action_space": {
