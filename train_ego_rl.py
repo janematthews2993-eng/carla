@@ -72,8 +72,8 @@ USER_FORMAL_RUNTIME_MINIMUM_SPAWNED_NPC_VEHICLES = (
 )
 USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY = {}
 
-# 正式 RL 进入 SAC 后继续联合更新 latent/envmodel，与参考项目训练过程一致。
-USER_FREEZE_LATENT_DURING_FORMAL_RL = False
+# 正式 RL 使用固定 envmodel latent，避免安全 reward/cost 调整时模型表征继续漂移。
+USER_FREEZE_LATENT_DURING_FORMAL_RL = True
 
 # ------------------------------------------------------------------------------
 # 评估、日志与保存
@@ -133,7 +133,7 @@ USER_HIDDEN_UNITS = (256, 256)
 USER_BATCH_SIZE_LATENT = 32
 
 # SAC batch size：正式 RL 更新 actor/critic/safety critic 使用。
-USER_BATCH_SIZE_SAC = 128
+USER_BATCH_SIZE_SAC = 256
 
 # ------------------------------------------------------------------------------
 # 优化器与安全约束
@@ -145,10 +145,13 @@ USER_LR_SAC = 1e-4
 USER_LR_LATENT = 1e-4
 
 # 初始熵系数：控制 SAC 探索熵项初值。
-USER_START_ALPHA = 4e-3
+USER_START_ALPHA = 2e-3
 
-# 正式 RL 阶段安全拉格朗日乘子初值；过大会把冷启动策略压成原地不动。
-USER_START_LAGRANGE = 0.02
+# 正式 RL 阶段安全拉格朗日乘子初值；让安全 critic 从启动期就有约束权重。
+USER_START_LAGRANGE = 0.2
+
+# 正式 RL 安全拉格朗日乘子学习率；cost 持续超预算时必须快速抬高安全惩罚。
+USER_LR_LAGRANGE = 1e-3
 
 # episode 级 cost 预算：正式 RL 启动后必须等于 envmodel 契约。
 USER_BUDGET = 75.0
@@ -167,7 +170,7 @@ USER_ENV_STEPS_PER_TRAIN_STEP = 100
 
 # actor 更新间隔：critic/safety critic 每次更新，actor 每 N 次 SAC 更新一次，避免正式 RL
 # 冷启动后 actor 在少量失败样本上外推到满舵或满刹边界。
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 500
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 2
 
 # ------------------------------------------------------------------------------
 # 启动模式
@@ -230,6 +233,7 @@ USER_RUNTIME_CONFIG = {
     "lr_latent": USER_LR_LATENT,
     "start_alpha": USER_START_ALPHA,
     "start_lagrange": USER_START_LAGRANGE,
+    "lr_lagrange": USER_LR_LAGRANGE,
     "budget": USER_BUDGET,
     "grad_clip_norm": USER_GRAD_CLIP_NORM,
     "tau": USER_TAU,

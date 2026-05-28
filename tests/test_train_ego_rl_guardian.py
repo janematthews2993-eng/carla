@@ -2,6 +2,8 @@ import json
 import os
 from pathlib import Path
 
+import pytest
+
 import scripts.train_ego_rl_guardian as guardian
 
 
@@ -57,7 +59,7 @@ def _make_archive_run(root: Path, name: str, env_step: int, stamp: int):
     return run_dir, checkpoint, replay
 
 
-def test_random_boundary_materialization_ignores_newer_progress(monkeypatch, tmp_path):
+def test_random_boundary_materialization_is_disabled(monkeypatch, tmp_path):
     output_root = tmp_path / "training_runs"
     _, too_new_checkpoint, _ = _make_archive_run(
         output_root,
@@ -88,28 +90,17 @@ def test_random_boundary_materialization_ignores_newer_progress(monkeypatch, tmp
         lambda path: payloads[Path(path)],
     )
 
-    run_name, start_mode = guardian._select_next_run(
-        output_root,
-        "active",
-        300000,
-        restart_from_random_boundary=True,
-        random_boundary_env_steps=5000,
-    )
-
-    target = output_root / "roundabout" / "active-from-random-5000"
-    assert run_name == "active-from-random-5000"
-    assert start_mode == "resume_latest"
-    assert (target / "checkpoints" / "latest.pt").read_text(
-        encoding="utf-8"
-    ) == "checkpoint-active-boundary-new"
-    boundary_start = json.loads(
-        (target / "boundary_start.json").read_text(encoding="utf-8")
-    )
-    assert boundary_start["source_checkpoint"] == str(newest_boundary_checkpoint)
-    assert boundary_start["source_formal_rl_env_step"] == 5000
+    with pytest.raises(RuntimeError, match="Random-boundary formal RL resume is disabled"):
+        guardian._select_next_run(
+            output_root,
+            "active",
+            300000,
+            restart_from_random_boundary=True,
+            random_boundary_env_steps=5000,
+        )
 
 
-def test_random_boundary_existing_target_resumes_without_rematerializing(
+def test_random_boundary_existing_target_is_disabled(
     monkeypatch,
     tmp_path,
 ):
@@ -124,16 +115,14 @@ def test_random_boundary_existing_target_resumes_without_rematerializing(
 
     monkeypatch.setattr(guardian, "_find_random_boundary_checkpoint", fail_if_called)
 
-    run_name, start_mode = guardian._select_next_run(
-        output_root,
-        "active",
-        300000,
-        restart_from_random_boundary=True,
-        random_boundary_env_steps=5000,
-    )
-
-    assert run_name == "active-from-random-5000"
-    assert start_mode == "resume_latest"
+    with pytest.raises(RuntimeError, match="Random-boundary formal RL resume is disabled"):
+        guardian._select_next_run(
+            output_root,
+            "active",
+            300000,
+            restart_from_random_boundary=True,
+            random_boundary_env_steps=5000,
+        )
     assert (target / "checkpoints" / "latest.pt").read_text(
         encoding="utf-8"
     ) == "existing"

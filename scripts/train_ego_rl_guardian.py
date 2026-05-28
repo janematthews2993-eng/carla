@@ -278,12 +278,11 @@ def _select_next_run(
     random_boundary_env_steps: int,
 ) -> tuple[str, str]:
     if restart_from_random_boundary:
-        run_name = _materialize_random_boundary_run(
-            output_root,
-            run_prefix,
-            random_boundary_env_steps,
+        raise RuntimeError(
+            "Random-boundary formal RL resume is disabled because it can reuse "
+            "old replay/checkpoints under a new reward-cost contract. Retrain "
+            "envmodel, then start formal RL with --training-start-mode restart_formal_rl."
         )
-        return run_name, "resume_latest"
 
     run_name = _latest_unfinished_run(output_root, run_prefix, target_steps)
     return run_name or run_prefix, "resume_latest" if run_name else "restart_formal_rl"
@@ -421,7 +420,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--restart-from-random-boundary",
         action="store_true",
-        help="Create/resume <run-name>-from-random-N from the verified N-step random boundary.",
+        help=argparse.SUPPRESS,
     )
     parser.add_argument("--random-boundary-env-steps", type=int, default=5000)
     args = parser.parse_args(argv)
@@ -431,9 +430,9 @@ def main(argv: list[str] | None = None) -> int:
 
     env = _base_env()
     if args.restart_from_random_boundary:
-        env["SAFE_E2E_ALLOW_BOUNDARY_CONTRACT_MIGRATION"] = "1"
-        env["SAFE_E2E_RANDOM_BOUNDARY_ENV_STEPS"] = str(
-            int(args.random_boundary_env_steps)
+        raise RuntimeError(
+            "--restart-from-random-boundary is disabled; restart formal RL only "
+            "from a freshly retrained envmodel."
         )
     guardian_log_dir = args.output_root / "guardian_logs"
     attempt = 0

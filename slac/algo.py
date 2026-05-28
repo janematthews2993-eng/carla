@@ -94,6 +94,7 @@ class SlacAlgorithm:
         num_sequences=8,
         lr_sac=3e-4,
         lr_latent=1e-4,
+        lr_lagrange=1e-3,
         feature_dim=256,
         z1_dim=32,
         z2_dim=256,
@@ -348,6 +349,7 @@ class LatentPolicySlac:
         num_sequences=8,
         lr_sac=3e-4,
         lr_latent=1e-4,
+        lr_lagrange=1e-3,
         feature_dim=256,
         z1_dim=32,
         z2_dim=256,
@@ -616,6 +618,7 @@ class SafetyCriticSlacAlgorithm:
         num_sequences=8,
         lr_sac=3e-4,
         lr_latent=1e-4,
+        lr_lagrange=1e-3,
         feature_dim=256,
         z1_dim=32,
         z2_dim=256,
@@ -701,7 +704,13 @@ class SafetyCriticSlacAlgorithm:
         self.optim_critic = Adam(self.critic.parameters(), lr=lr_sac, weight_decay=0.0)
         self.optim_safety_critic = Adam(self.safety_critic.parameters(), lr=lr_sac, weight_decay=0.0)
         self.optim_alpha = Adam([self.log_alpha], lr=lr_sac, weight_decay=0.0)
-        self.optim_lagrange = SGD([self.raw_lag], lr=2e-4, momentum=0.0, weight_decay=0.0)
+        self.lr_lagrange = float(lr_lagrange)
+        self.optim_lagrange = SGD(
+            [self.raw_lag],
+            lr=self.lr_lagrange,
+            momentum=0.0,
+            weight_decay=0.0,
+        )
         self.optim_latent = Adam(self.latent.parameters(), lr=lr_latent, weight_decay=0.0)
 
         self.sched_actor = MultiStepLR(self.optim_actor, milestones=[400], gamma=0.5)
@@ -1297,6 +1306,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         num_sequences=8,
         lr_sac=3e-4,
         lr_latent=1e-4,
+        lr_lagrange=1e-3,
         feature_dim=256,
         z1_dim=32,
         z2_dim=256,
@@ -1381,7 +1391,13 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.optim_critic = Adam(self.critic.parameters(), lr=lr_sac, weight_decay=0.0)
         self.optim_safety_critic = Adam(self.safety_critic.parameters(), lr=lr_sac, weight_decay=0.0)
         self.optim_alpha = Adam([self.log_alpha], lr=lr_sac, weight_decay=0.0)
-        self.optim_lagrange = SGD([self.raw_lag], lr=2e-4, momentum=0.0, weight_decay=0.0)
+        self.lr_lagrange = float(lr_lagrange)
+        self.optim_lagrange = SGD(
+            [self.raw_lag],
+            lr=self.lr_lagrange,
+            momentum=0.0,
+            weight_decay=0.0,
+        )
         self.optim_latent = Adam(self.latent.parameters(), lr=lr_latent, weight_decay=0.0)
 
         self.sched_actor = MultiStepLR(self.optim_actor, milestones=[400], gamma=0.5)

@@ -509,6 +509,17 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "raw_max_time_episode": int(env_params["max_time_episode"]),
                 "seed": int(config["seed"]),
             },
+            "algorithm_learning": {
+                "batch_size_sac": int(config["batch_size_sac"]),
+                "lr_sac": float(config["lr_sac"]),
+                "lr_latent": float(config["lr_latent"]),
+                "start_alpha": float(config["start_alpha"]),
+                "start_lagrange": float(config["start_lagrange"]),
+                "lr_lagrange": float(config.get("lr_lagrange", 1e-3)),
+                "formal_actor_update_interval": int(
+                    config.get("formal_actor_update_interval", 1)
+                ),
+            },
             "external_training_conditions": {
                 "download_speed_match_mode": str(
                     env_params["download_speed_match_mode"]
@@ -972,9 +983,9 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_actor_update_interval must be >= 1."
             )
-        if bool(config.get("freeze_latent_during_formal_rl", False)):
+        if not bool(config.get("freeze_latent_during_formal_rl", False)):
             raise ValueError(
-                "train_ego_rl.py must continue updating latent/envmodel during formal SAC."
+                "train_ego_rl.py formal SAC must freeze latent/envmodel."
             )
 
 
@@ -1148,6 +1159,7 @@ def _run_scenario(args, scenario, device):
         buffer_size=config["buffer_size"],
         lr_sac=config["lr_sac"],
         lr_latent=config["lr_latent"],
+        lr_lagrange=config.get("lr_lagrange", 1e-3),
         feature_dim=config["feature_dim"],
         z1_dim=config["z1_dim"],
         z2_dim=config["z2_dim"],

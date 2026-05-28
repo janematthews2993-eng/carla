@@ -13,7 +13,7 @@ def _trainer_for_contract_migration():
     return trainer
 
 
-def test_boundary_checkpoint_contract_migration_allows_exact_random_boundary(
+def test_boundary_checkpoint_contract_migration_rejects_exact_random_boundary(
     monkeypatch,
 ):
     trainer = _trainer_for_contract_migration()
@@ -26,7 +26,8 @@ def test_boundary_checkpoint_contract_migration_allows_exact_random_boundary(
     monkeypatch.setenv("SAFE_E2E_ALLOW_BOUNDARY_CONTRACT_MIGRATION", "1")
     monkeypatch.setenv("SAFE_E2E_RANDOM_BOUNDARY_ENV_STEPS", "5000")
 
-    trainer._validate_checkpoint_contract(payload, "checkpoint.pt")
+    with pytest.raises(RuntimeError, match="Reward/cost contract mismatch"):
+        trainer._validate_checkpoint_contract(payload, "checkpoint.pt")
 
 
 def test_boundary_checkpoint_contract_migration_rejects_non_boundary(

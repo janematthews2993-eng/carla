@@ -374,6 +374,7 @@ class Trainer:
             "critic_lr",
             "safety_critic_lr",
             "alpha_lr",
+            "lagrange_lr",
             "latent_lr",
         )
         self._validate_training_phase_boundaries()
@@ -564,6 +565,7 @@ class Trainer:
             "critic_lr": "optim_critic",
             "safety_critic_lr": "optim_safety_critic",
             "alpha_lr": "optim_alpha",
+            "lagrange_lr": "optim_lagrange",
             "latent_lr": "optim_latent",
         }
         for field, optimizer_name in lr_fields.items():
@@ -815,10 +817,9 @@ class Trainer:
         wrapper = contract.get("environment", {})
         env_contract = wrapper.get("environment", {})
         action_space = wrapper.get("agent_action_space", {})
-        reward = env_contract.get("reward", {})
-        cost = env_contract.get("cost", {})
-        terminal = env_contract.get("terminal", {})
         return {
+            "wrapper_schema_version": wrapper.get("schema_version"),
+            "environment_schema_version": env_contract.get("schema_version"),
             "action_repeat": wrapper.get("action_repeat"),
             "agent_action_space": {
                 "low": action_space.get("low"),
@@ -827,16 +828,11 @@ class Trainer:
                 "raw_high": action_space.get("raw_high"),
                 "replay_action_source": action_space.get("replay_action_source"),
             },
-            "reward": reward,
-            "cost": {
-                "collision": cost.get("collision"),
-                "fast": cost.get("fast"),
-                "out": cost.get("out"),
-                "lat": cost.get("lat"),
-                "steer": cost.get("steer"),
-                "total": cost.get("total"),
-            },
-            "max_time_episode": terminal.get("max_time_episode"),
+            "reward_aggregation": wrapper.get("reward_aggregation"),
+            "cost_aggregation": wrapper.get("cost_aggregation"),
+            "reward": env_contract.get("reward", {}),
+            "cost": env_contract.get("cost", {}),
+            "terminal": env_contract.get("terminal", {}),
         }
 
     def _allow_legacy_env_model_contract(self):
@@ -902,7 +898,7 @@ class Trainer:
 
     def _formal_contract_semantically_compatible(self, saved_contract):
         return (
-            self.training_phase == "formal_rl"
+            getattr(self, "training_phase", None) == "formal_rl"
             and isinstance(saved_contract, dict)
             and self._semantic_contract_view(saved_contract)
             == self._semantic_contract_view(self.training_contract)
@@ -1061,20 +1057,10 @@ class Trainer:
         return int(payload.get("train_step", 0)) * action_repeat
 
     def _allow_boundary_contract_migration(self, payload):
-        if self.training_phase != "formal_rl":
-            return False
-        if os.environ.get("SAFE_E2E_ALLOW_BOUNDARY_CONTRACT_MIGRATION") != "1":
-            return False
-        try:
-            boundary_env_steps = int(
-                os.environ.get("SAFE_E2E_RANDOM_BOUNDARY_ENV_STEPS", "0")
-            )
-        except ValueError:
-            return False
-        return (
-            boundary_env_steps > 0
-            and self._checkpoint_env_step(payload) == boundary_env_steps
-        )
+        del payload
+        # A contract mismatch means replay, latent, critics and safety targets no
+        # longer describe the same MDP. Random-boundary migration is disabled.
+        return False
 
     def _validate_checkpoint_contract(self, payload, path):
         checkpoint_hash = self._checkpoint_contract_hash(payload)
@@ -2493,6 +2479,7 @@ class Trainer:
             "train/critic_lr": info.get("critic_lr"),
             "train/safety_critic_lr": info.get("safety_critic_lr"),
             "train/alpha_lr": info.get("alpha_lr"),
+            "train/lagrange_lr": info.get("lagrange_lr"),
             "train/latent_lr": info.get("latent_lr"),
         }
         steer_limit = float(info.get("formal_max_steer", 1.0) or 1.0)

@@ -560,15 +560,15 @@ def test_formal_reward_uses_route_goal_and_alignment_components():
 
     reward = env._get_reward()
 
-    assert reward > 1.0
-    assert env._last_reward_components["reward_route_progress"] == pytest.approx(1.5)
-    assert env._last_reward_components["reward_speed_alive"] == pytest.approx(0.1)
+    assert reward > 0.5
+    assert env._last_reward_components["reward_route_progress"] == pytest.approx(0.5)
+    assert env._last_reward_components["reward_speed_alive"] == pytest.approx(0.05)
 
     env.isSuccess = True
     env.terminal_reason = "success"
 
-    assert env._get_reward() == pytest.approx(99.99)
-    assert env._last_reward_components["reward_goal_success"] == pytest.approx(100.0)
+    assert env._get_reward() == pytest.approx(24.99)
+    assert env._last_reward_components["reward_goal_success"] == pytest.approx(25.0)
 
 
 def test_formal_offroad_terminal_adds_safety_cost(monkeypatch):
@@ -646,12 +646,91 @@ def test_formal_cost_adds_near_collision_and_unsafe_control(monkeypatch):
 
     cost = env._get_cost()
 
-    assert cost["cost_route_tracking"] == pytest.approx(3.0)
-    assert cost["cost_lane_margin"] == pytest.approx(5.0)
-    assert cost["cost_yaw_error"] == pytest.approx(1.5)
-    assert cost["cost_near_collision"] == pytest.approx(15.0)
-    assert cost["cost_unsafe_control"] == pytest.approx(0.9)
+    assert cost["cost_route_tracking"] == pytest.approx(1.0)
+    assert cost["cost_lane_margin"] == pytest.approx(2.0)
+    assert cost["cost_yaw_error"] == pytest.approx(0.6)
+    assert cost["cost_near_collision"] == pytest.approx(5.0)
+    assert cost["cost_unsafe_control"] == pytest.approx(0.25)
     assert env._last_cost_components["cost"] == pytest.approx(cost["cost"])
+
+
+def test_reward_cost_contract_exposes_formal_safety_terms():
+    env = object.__new__(CarlaEnv)
+    env.reward_waypoint_update = 1.0
+    env.reward_step = -0.01
+    env.cost_collision_value = 25.0
+    env.cost_out_value = 0.5
+    env.cost_out_lane_width_multiplier = 1.5
+    env.cost_fast_value = 2.0
+    env.cost_desired_speed_mps = 5.55
+    env.cost_lat_value = 0.2
+    env.cost_lat_accel_threshold = 4.0
+    env.cost_steer_value = 0.2
+    env.cost_steer_squared_threshold = 0.1
+    env.terminate_on_offroad = True
+    env.collection_mode = False
+    env.formal_terminate_on_offroad = True
+    env.terminate_on_route_deviation = True
+    env.formal_terminate_on_route_deviation = True
+    env.route_deviation_terminal_distance = 2.0
+    env.route_deviation_grace_steps = 8
+    env.formal_terminate_on_solid_or_offroad = True
+    env.solid_or_offroad_terminal_grace_steps = 8
+    env.collection_stalled_terminal_grace_steps = 24
+    env.stuck_terminal_grace_steps = 40
+    env.destination_success_distance_m = 2.0
+    env.max_time_episode = 2000
+    env.route_reference_start_to_destination = True
+    env.route_guided_strict_control = False
+    env.force_route_guided_pid_control = False
+    env.collection_route_mix_start = 0.0
+    env.collection_route_mix_end = 1.0
+    env.collection_pure_random_fraction = 0.2
+    env.collection_explore_fraction = 0.4
+    env.collection_mixed_fraction = 0.4
+    env.collection_strict_route_fraction = 0.2
+    env.collection_explore_end_fraction = 0.8
+    env.collection_action_noise_start = 0.5
+    env.collection_action_noise_end = 0.1
+    env.collection_random_burst_prob_start = 0.2
+    env.collection_random_burst_prob_end = 0.0
+    env.collection_strict_route_enabled = True
+    env.collection_strict_route_start_fraction = 0.5
+    env.collection_route_coverage_required = True
+    env.collection_route_coverage_max_extra_fraction = 0.25
+    env.collection_route_coverage_min_extra_steps = 1000
+    env.collection_recovery_route_deviation_m = 1.8
+    env.collection_recovery_yaw_rad = 0.65
+    env.collection_recovery_min_speed_mps = 1.25
+    env.collection_recovery_progress_epsilon_m = 0.05
+    env.collection_recovery_grace_steps = 8
+    env.collection_suppress_random_brake_when_slow = True
+    env.collection_min_throttle_when_slow = 0.4
+    env.formal_rl_disable_anti_stall = True
+    env.formal_speed_limit_control_enabled = False
+    env.formal_max_steer = 1.0
+    env.formal_max_steer_control_delta = 1.0
+    env.action_space = SimpleNamespace(
+        low=np.array([-3.0, -1.0], dtype=np.float32),
+        high=np.array([3.0, 1.0], dtype=np.float32),
+    )
+
+    contract = env.reward_cost_contract()
+
+    assert contract["schema_version"] == 3
+    assert set(
+        [
+            "route_tracking",
+            "lane_margin",
+            "yaw_error",
+            "near_collision",
+            "unsafe_control",
+            "boundary_warning",
+            "terminal_out",
+        ]
+    ).issubset(contract["cost"])
+    assert contract["reward"]["goal_success"] == pytest.approx(25.0)
+    assert "solid_or_offroad_wheel" in contract["terminal"]
 
 
 def test_collection_low_speed_no_progress_latches_route_recovery():

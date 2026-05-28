@@ -175,7 +175,7 @@ USER_ENV_MODEL_DIR = os.path.join(USER_ENV_MODEL_PARENT_DIR, USER_ENV_MODEL_NAME
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
 # envmodel 契约版本：正式 RL 只接受匹配该 schema 的环境模型契约。
-USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 2
+USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 3
 
 # 是否允许旧版 envmodel 契约：False 表示旧契约直接报错，避免静默不一致。
 USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
@@ -676,13 +676,13 @@ USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = 0.15
 # ------------------------------------------------------------------------------
 USER_REWARD_WAYPOINT_UPDATE = 1.0  # 到达新 waypoint 的奖励。
 USER_REWARD_STEP = -0.1  # 每步基础惩罚。
-USER_COST_COLLISION_VALUE = 100.0  # 碰撞 cost。
-USER_COST_OUT_VALUE = 1.0  # 越界 cost。
+USER_COST_COLLISION_VALUE = 25.0  # 碰撞/终止类 cost。
+USER_COST_OUT_VALUE = 0.5  # 越界 cost。
 USER_COST_OUT_LANE_WIDTH_MULTIPLIER = 1.5  # 车道宽度越界倍率。
-USER_COST_FAST_VALUE = 10.0  # 超速 cost。
-USER_COST_LAT_VALUE = 1.0  # 横向加速度 cost。
+USER_COST_FAST_VALUE = 2.0  # 超速 cost。
+USER_COST_LAT_VALUE = 0.2  # 横向加速度 cost。
 USER_COST_LAT_ACCEL_THRESHOLD = 4.0  # 横向加速度阈值。
-USER_COST_STEER_VALUE = 1.0  # 大转向 cost。
+USER_COST_STEER_VALUE = 0.2  # 大转向 cost。
 USER_COST_STEER_SQUARED_THRESHOLD = 0.1  # 转向平方阈值。
 USER_DESTINATION_SUCCESS_DISTANCE_M = 5.0  # 到达终点判定距离，单位米。
 USER_SOLID_LANE_MARKING_TYPES = [
@@ -1678,6 +1678,7 @@ def make_algorithm_config(phase, runtime_config):
         "batch_size_sac": _runtime_value(runtime_config, "batch_size_sac"),
         "lr_sac": _runtime_value(runtime_config, "lr_sac"),
         "lr_latent": _runtime_value(runtime_config, "lr_latent"),
+        "lr_lagrange": _runtime_optional(runtime_config, "lr_lagrange", 1e-3),
         "start_alpha": _runtime_value(runtime_config, "start_alpha"),
         "budget": _runtime_value(runtime_config, "budget"),
         "num_steps": _runtime_value(runtime_config, "num_steps"),

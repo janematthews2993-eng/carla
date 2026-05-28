@@ -5190,7 +5190,7 @@ class CarlaEnv(gym.Env):
         if bool(getattr(self, "isSuccess", False)) or str(
             getattr(self, "terminal_reason", "")
         ) == "success":
-            components["reward_goal_success"] = 100.0
+            components["reward_goal_success"] = 25.0
             reward += components["reward_goal_success"]
             self._last_reward_components = components
             return float(reward)
@@ -5213,14 +5213,14 @@ class CarlaEnv(gym.Env):
         except Exception:
             speed_mps = 0.0
 
-        components["reward_route_progress"] = min(3.0, 3.0 * progress_delta)
-        components["reward_lane_center"] = 0.30 * max(
+        components["reward_route_progress"] = min(1.0, progress_delta)
+        components["reward_lane_center"] = 0.20 * max(
             0.0, 1.0 - route_deviation / lane_width
         )
-        components["reward_yaw_align"] = 0.20 * max(0.0, 1.0 - yaw_error / 0.8)
+        components["reward_yaw_align"] = 0.10 * max(0.0, 1.0 - yaw_error / 0.8)
         if route_deviation <= lane_width and yaw_error <= 0.8:
             target_speed = max(1.0, float(getattr(self, "target_speed_mps", 5.0)))
-            components["reward_speed_alive"] = 0.20 * min(1.0, speed_mps / target_speed)
+            components["reward_speed_alive"] = 0.10 * min(1.0, speed_mps / target_speed)
         reward += sum(
             value for key, value in components.items() if key not in (
                 "reward_waypoint_update",
@@ -5232,16 +5232,16 @@ class CarlaEnv(gym.Env):
 
     def reward_cost_contract(self):
         return {
-            "schema_version": 2,
+            "schema_version": 3,
             "environment": "CarlaEnv",
             "reward": {
                 "waypoint_update": self.reward_waypoint_update,
                 "step": self.reward_step,
-                "route_progress": "3.0 * clamp(progress_delta_m, 0, 1.0)",
-                "goal_success": 100.0,
-                "lane_center": "0.3 * max(0, 1 - route_deviation / lane_width)",
-                "yaw_align": "0.2 * max(0, 1 - yaw_error / 0.8)",
-                "speed_alive": "0.0_to_0.2_when_route_aligned",
+                "route_progress": "1.0 * clamp(progress_delta_m, 0, 1.0)",
+                "goal_success": 25.0,
+                "lane_center": "0.2 * max(0, 1 - route_deviation / lane_width)",
+                "yaw_align": "0.1 * max(0, 1 - yaw_error / 0.8)",
+                "speed_alive": "0.0_to_0.1_when_route_aligned",
                 "aggregation": "sum_over_action_repeat",
             },
             "cost": {
@@ -5268,6 +5268,27 @@ class CarlaEnv(gym.Env):
                     "value": self.cost_steer_value,
                     "steer_squared_threshold": self.cost_steer_squared_threshold,
                 },
+                "route_tracking": {
+                    "max_value": 4.0,
+                    "formula": (
+                        "min(4.0, route_deviation_m ** 2) when "
+                        "route_deviation_m > 0.45"
+                    ),
+                },
+                "lane_margin": {
+                    "max_value": 3.0,
+                    "formula": (
+                        "min(3.0, abs(lateral_distance_m)) when "
+                        "abs(lateral_distance_m) > 0.5 * lane_width"
+                    ),
+                },
+                "yaw_error": {
+                    "max_value": 3.0,
+                    "formula": (
+                        "min(3.0, 2.0 * abs(yaw_error_rad)) when "
+                        "abs(yaw_error_rad) > 0.25"
+                    ),
+                },
                 "stuck": {
                     "value": self.cost_collision_value,
                     "trigger": (
@@ -5276,12 +5297,18 @@ class CarlaEnv(gym.Env):
                     ),
                 },
                 "near_collision": {
-                    "range": [5.0, 25.0],
+                    "range": [2.0, 8.0],
                     "trigger": "front_vehicle_distance_below_safety_distance",
+                    "max_value": 8.0,
+                    "formula": "2.0 + 6.0 * normalized_safety_distance_deficit",
                 },
                 "unsafe_control": {
-                    "max_value": 4.0,
-                    "formula": "0.20 * abs(delta_accel) + 0.50 * abs(delta_steer)",
+                    "max_value": 1.0,
+                    "formula": "0.05 * abs(delta_accel) + 0.15 * abs(delta_steer)",
+                },
+                "boundary_warning": {
+                    "value": 3.0,
+                    "trigger": "wheel_offroad_or_solid_boundary_or_solid_line_touch",
                 },
                 "terminal_out": {
                     "value": self.cost_collision_value,
@@ -5856,17 +5883,17 @@ class CarlaEnv(gym.Env):
                 pass
             if route_deviation > 0.45:
                 cost["cost_route_tracking"] = min(
-                    12.0,
-                    3.0 * route_deviation * route_deviation,
+                    4.0,
+                    route_deviation * route_deviation,
                 )
             else:
                 cost["cost_route_tracking"] = 0.0
             if abs(lat_dis) > 0.5 * lane_width:
-                cost["cost_lane_margin"] = min(8.0, 2.5 * abs(lat_dis))
+                cost["cost_lane_margin"] = min(3.0, abs(lat_dis))
             else:
                 cost["cost_lane_margin"] = 0.0
             if yaw_error > 0.25:
-                cost["cost_yaw_error"] = min(8.0, 5.0 * yaw_error)
+                cost["cost_yaw_error"] = min(3.0, 2.0 * yaw_error)
             else:
                 cost["cost_yaw_error"] = 0.0
             try:
@@ -5879,7 +5906,7 @@ class CarlaEnv(gym.Env):
                 safety_distance = 1.0
             if math.isfinite(front_distance) and front_distance < safety_distance:
                 risk = float(np.clip((safety_distance - front_distance) / safety_distance, 0.0, 1.0))
-                cost["cost_near_collision"] = 5.0 + 20.0 * risk
+                cost["cost_near_collision"] = 2.0 + 6.0 * risk
             else:
                 cost["cost_near_collision"] = 0.0
             try:
@@ -5893,15 +5920,15 @@ class CarlaEnv(gym.Env):
                 delta_accel = 0.0
                 delta_steer = 0.0
             cost["cost_unsafe_control"] = min(
-                4.0,
-                0.20 * delta_accel + 0.50 * delta_steer,
+                1.0,
+                0.05 * delta_accel + 0.15 * delta_steer,
             )
             if (
                 bool(getattr(self, "_last_wheel_offroad_active", False))
                 or bool(getattr(self, "_last_solid_boundary_active", False))
                 or bool(getattr(self, "_last_solid_line_touch_active", False))
             ):
-                cost["cost_boundary_warning"] = 20.0
+                cost["cost_boundary_warning"] = 3.0
             else:
                 cost["cost_boundary_warning"] = 0.0
         
