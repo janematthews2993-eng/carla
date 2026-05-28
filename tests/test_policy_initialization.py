@@ -1,6 +1,11 @@
 import torch
 
-from slac.network.sac import GaussianPolicy, LatentGaussianPolicy
+from slac.network.sac import (
+    POLICY_LOG_STD_MAX,
+    POLICY_LOG_STD_MIN,
+    GaussianPolicy,
+    LatentGaussianPolicy,
+)
 
 
 def test_latent_policy_initial_log_std_avoids_saturated_startup_actions():
@@ -46,8 +51,8 @@ def test_latent_policy_sample_clamps_high_log_std_for_formal_actor_control():
     z = torch.randn(4096, 288)
     action, _ = policy.sample(z)
 
-    assert torch.mean((action.abs() > 0.95).float()).item() < 0.03
-    assert 0.40 < action.std().item() < 0.55
+    assert torch.mean((action.abs() > 0.95).float()).item() < 0.01
+    assert 0.24 < action.std().item() < 0.34
 
 
 def test_latent_policy_sample_clamps_low_log_std_for_formal_exploration():
@@ -62,5 +67,10 @@ def test_latent_policy_sample_clamps_low_log_std_for_formal_exploration():
     z = torch.randn(4096, 288)
     action, _ = policy.sample(z)
 
-    assert action.std().item() > 0.25
+    assert action.std().item() > 0.14
     assert torch.mean((action.abs() > 0.95).float()).item() < 0.05
+
+
+def test_formal_policy_log_std_range_matches_actor_log_diagnostics():
+    assert POLICY_LOG_STD_MIN == -1.50
+    assert POLICY_LOG_STD_MAX == -1.15
