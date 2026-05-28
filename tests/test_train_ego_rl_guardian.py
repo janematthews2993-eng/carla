@@ -137,3 +137,27 @@ def test_random_boundary_existing_target_resumes_without_rematerializing(
     assert (target / "checkpoints" / "latest.pt").read_text(
         encoding="utf-8"
     ) == "existing"
+
+
+def test_contract_mismatch_archives_existing_boundary_target(tmp_path):
+    output_root = tmp_path / "training_runs"
+    target = output_root / "roundabout" / "active-from-random-5000"
+    (target / "checkpoints").mkdir(parents=True)
+    (target / "checkpoints" / "latest.pt").write_text("existing", encoding="utf-8")
+
+    archived = guardian._archive_boundary_target_for_contract_mismatch(
+        output_root,
+        "active",
+        5000,
+    )
+
+    assert archived is not None
+    assert archived.name.startswith("active-from-random-5000-contract-mismatch-")
+    assert not target.exists()
+    assert (archived / "checkpoints" / "latest.pt").read_text(
+        encoding="utf-8"
+    ) == "existing"
+    marker = json.loads(
+        (archived / "contract_mismatch_archive.json").read_text(encoding="utf-8")
+    )
+    assert marker["reason"] == guardian.CONTRACT_MISMATCH_MARKER

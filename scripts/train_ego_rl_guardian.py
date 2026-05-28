@@ -32,6 +32,7 @@ RECOVERABLE_MARKERS = (
     "killed",
     "localhost:2000",
 )
+CONTRACT_MISMATCH_MARKER = "reward/cost contract mismatch"
 
 
 def _load_progress(run_dir: Path) -> dict | None:
@@ -299,6 +300,50 @@ def _tail_text(path: Path, max_bytes: int = 20000) -> str:
         return ""
 
 
+def _is_contract_mismatch(log_path: Path) -> bool:
+    return CONTRACT_MISMATCH_MARKER in _tail_text(log_path)
+
+
+def _archive_boundary_target_for_contract_mismatch(
+    output_root: Path,
+    run_prefix: str,
+    boundary_env_steps: int,
+) -> Path | None:
+    target_run_name = _boundary_run_name(run_prefix, boundary_env_steps)
+    target_run_dir = _latest_run_dir(output_root, target_run_name)
+    if not target_run_dir.exists():
+        return None
+
+    scenario_root = output_root / DEFAULT_SCENARIO
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    archive_dir = scenario_root / f"{target_run_name}-contract-mismatch-{stamp}"
+    suffix = 1
+    while archive_dir.exists():
+        suffix += 1
+        archive_dir = scenario_root / (
+            f"{target_run_name}-contract-mismatch-{stamp}-{suffix}"
+        )
+    target_run_dir.rename(archive_dir)
+    record = {
+        "version": 1,
+        "archived_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "reason": CONTRACT_MISMATCH_MARKER,
+        "source_run_name": target_run_name,
+        "boundary_env_steps": int(boundary_env_steps),
+    }
+    with (archive_dir / "contract_mismatch_archive.json").open(
+        "w",
+        encoding="utf-8",
+    ) as f:
+        json.dump(record, f, ensure_ascii=False, indent=2, sort_keys=True)
+        f.write("\n")
+    print(
+        "FORMAL_RL_BOUNDARY_RUN=ARCHIVED_CONTRACT_MISMATCH "
+        f"old_run={archive_dir}"
+    )
+    return archive_dir
+
+
 def _is_recoverable(returncode: int, log_path: Path) -> bool:
     if returncode == 0:
         return True
@@ -433,6 +478,16 @@ def main(argv: list[str] | None = None) -> int:
             run_dir = _latest_run_dir(args.output_root, completed_run)
             print(f"FORMAL_RL_GUARDIAN=COMPLETE run={run_dir}")
             return 0
+
+        if args.restart_from_random_boundary and _is_contract_mismatch(log_path):
+            _archive_boundary_target_for_contract_mismatch(
+                args.output_root,
+                args.run_name,
+                args.random_boundary_env_steps,
+            )
+            _cleanup_carla()
+            time.sleep(max(0.0, float(args.restart_sleep)))
+            continue
 
         if args.max_restarts > 0 and attempt >= args.max_restarts:
             print(f"FORMAL_RL_GUARDIAN=STOP max_restarts={args.max_restarts}")
