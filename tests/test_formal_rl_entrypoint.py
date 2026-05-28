@@ -69,7 +69,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["initial_collection_steps"] == 0
     assert config["initial_learning_steps"] == 0
     assert config["collect_with_policy"] is False
-    assert config["formal_initial_random_exploration_steps"] == 5000
+    assert config["formal_initial_random_exploration_steps"] == 1000
     assert (
         config["formal_offline_warmup_updates"]
         == train_ego_rl.USER_FORMAL_OFFLINE_WARMUP_UPDATES

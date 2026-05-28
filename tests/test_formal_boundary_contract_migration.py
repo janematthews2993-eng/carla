@@ -19,12 +19,12 @@ def test_boundary_checkpoint_contract_migration_rejects_exact_random_boundary(
     trainer = _trainer_for_contract_migration()
     payload = {
         "phase": "formal_rl_training",
-        "train_step": 1250,
+        "train_step": 250,
         "training_contract_hash": "old",
-        "progress": {"formal_rl_env_step": 5000, "action_repeat": 4},
+        "progress": {"formal_rl_env_step": 1000, "action_repeat": 4},
     }
     monkeypatch.setenv("SAFE_E2E_ALLOW_BOUNDARY_CONTRACT_MIGRATION", "1")
-    monkeypatch.setenv("SAFE_E2E_RANDOM_BOUNDARY_ENV_STEPS", "5000")
+    monkeypatch.setenv("SAFE_E2E_RANDOM_BOUNDARY_ENV_STEPS", "1000")
 
     with pytest.raises(RuntimeError, match="Reward/cost contract mismatch"):
         trainer._validate_checkpoint_contract(payload, "checkpoint.pt")
@@ -41,7 +41,7 @@ def test_boundary_checkpoint_contract_migration_rejects_non_boundary(
         "progress": {"formal_rl_env_step": 6000, "action_repeat": 4},
     }
     monkeypatch.setenv("SAFE_E2E_ALLOW_BOUNDARY_CONTRACT_MIGRATION", "1")
-    monkeypatch.setenv("SAFE_E2E_RANDOM_BOUNDARY_ENV_STEPS", "5000")
+    monkeypatch.setenv("SAFE_E2E_RANDOM_BOUNDARY_ENV_STEPS", "1000")
 
     with pytest.raises(RuntimeError, match="Reward/cost contract mismatch"):
         trainer._validate_checkpoint_contract(payload, "checkpoint.pt")

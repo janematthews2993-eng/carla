@@ -422,7 +422,7 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help=argparse.SUPPRESS,
     )
-    parser.add_argument("--random-boundary-env-steps", type=int, default=5000)
+    parser.add_argument("--random-boundary-env-steps", type=int, default=1000)
     args = parser.parse_args(argv)
 
     if not ENV_PYTHON.is_file():

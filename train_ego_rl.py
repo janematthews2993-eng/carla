@@ -34,7 +34,7 @@ USER_FORMAL_ENVMODEL_RESET_WARMUP = False
 
 # 正式 RL 初始随机探索步数：对应论文/参考实现的随机策略交互采样，
 # 只用于在线探索，不做 BC、不做动作先验、不改变 envmodel 合约路线。
-USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 5000
+USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 1000
 
 # 正式 RL 禁止先用小 replay 做离线 SAC；该路径会把随机 actor 推向满舵。
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0

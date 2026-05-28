@@ -72,7 +72,7 @@ def test_select_next_run_resumes_latest_unfinished_checkpoint(tmp_path):
         "active",
         300000,
         restart_from_random_boundary=False,
-        random_boundary_env_steps=5000,
+        random_boundary_env_steps=1000,
     )
 
     assert run_name == "active-formal-20260529-010000"
@@ -90,19 +90,19 @@ def test_random_boundary_materialization_is_disabled(monkeypatch, tmp_path):
     _, old_boundary_checkpoint, _ = _make_archive_run(
         output_root,
         "active-boundary-old",
-        5000,
+        1000,
         100,
     )
     _, newest_boundary_checkpoint, _ = _make_archive_run(
         output_root,
         "active-boundary-new",
-        5000,
+        1000,
         200,
     )
     payloads = {
         too_new_checkpoint: _checkpoint_payload(20000),
-        old_boundary_checkpoint: _checkpoint_payload(5000),
-        newest_boundary_checkpoint: _checkpoint_payload(5000),
+        old_boundary_checkpoint: _checkpoint_payload(1000),
+        newest_boundary_checkpoint: _checkpoint_payload(1000),
     }
     monkeypatch.setattr(
         guardian,
@@ -116,7 +116,7 @@ def test_random_boundary_materialization_is_disabled(monkeypatch, tmp_path):
             "active",
             300000,
             restart_from_random_boundary=True,
-            random_boundary_env_steps=5000,
+            random_boundary_env_steps=1000,
         )
 
 
@@ -125,7 +125,7 @@ def test_random_boundary_existing_target_is_disabled(
     tmp_path,
 ):
     output_root = tmp_path / "training_runs"
-    target = output_root / "roundabout" / "active-from-random-5000"
+    target = output_root / "roundabout" / "active-from-random-1000"
     (target / "checkpoints").mkdir(parents=True)
     (target / "checkpoints" / "latest.pt").write_text("existing", encoding="utf-8")
     _write_progress(target, 12000)
@@ -141,7 +141,7 @@ def test_random_boundary_existing_target_is_disabled(
             "active",
             300000,
             restart_from_random_boundary=True,
-            random_boundary_env_steps=5000,
+            random_boundary_env_steps=1000,
         )
     assert (target / "checkpoints" / "latest.pt").read_text(
         encoding="utf-8"
@@ -150,18 +150,18 @@ def test_random_boundary_existing_target_is_disabled(
 
 def test_contract_mismatch_archives_existing_boundary_target(tmp_path):
     output_root = tmp_path / "training_runs"
-    target = output_root / "roundabout" / "active-from-random-5000"
+    target = output_root / "roundabout" / "active-from-random-1000"
     (target / "checkpoints").mkdir(parents=True)
     (target / "checkpoints" / "latest.pt").write_text("existing", encoding="utf-8")
 
     archived = guardian._archive_boundary_target_for_contract_mismatch(
         output_root,
         "active",
-        5000,
+        1000,
     )
 
     assert archived is not None
-    assert archived.name.startswith("active-from-random-5000-contract-mismatch-")
+    assert archived.name.startswith("active-from-random-1000-contract-mismatch-")
     assert not target.exists()
     assert (archived / "checkpoints" / "latest.pt").read_text(
         encoding="utf-8"
