@@ -863,17 +863,17 @@ def test_formal_negative_accel_coasts_without_collection_brake():
     assert env.anti_stall_active is False
 
 
-def test_formal_low_speed_dead_action_releases_brake_without_pid():
+def test_formal_low_speed_dead_action_preserves_actor_brake_without_assist():
     env = _base_control_env(collection_mode=False, speed=0.0)
 
     control = env._action_to_control(np.array([-3.0, 0.0], dtype=np.float32))
 
-    assert control.throttle >= env.min_moving_throttle
-    assert control.brake == 0.0
-    assert env.min_moving_forced is True
-    assert env.formal_actor_only_envelope_active is True
-    assert env.formal_actor_only_envelope_reason == "low_speed_dead_action_release"
-    assert env.formal_action_assist_applied is True
+    assert control.throttle == 0.0
+    assert control.brake == pytest.approx(env.max_brake)
+    assert env.min_moving_forced is False
+    assert env.formal_actor_only_envelope_active is False
+    assert env.formal_actor_only_envelope_reason == ""
+    assert env.formal_action_assist_applied is False
 
 
 def test_formal_low_speed_front_block_keeps_actor_brake():
@@ -937,7 +937,7 @@ def test_formal_direct_action_ignores_legacy_control_assists():
 
     assert control.throttle == pytest.approx(1.0)
     assert control.brake == 0.0
-    assert control.steer == pytest.approx(0.20)
+    assert control.steer == pytest.approx(0.95)
     assert env.formal_action_assist_applied is False
     assert env.formal_action_assist_reason == ""
     assert env.formal_throttle_cap == pytest.approx(1.0)

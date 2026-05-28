@@ -3832,44 +3832,11 @@ class CarlaEnv(gym.Env):
             [
                 float(np.clip(throttle, 0.0, 1.0)),
                 float(np.clip(brake, 0.0, 1.0)),
-                float(
-                    np.clip(
-                        steer,
-                        -self._actor_max_steer(),
-                        self._actor_max_steer(),
-                    )
-                ),
+                float(np.clip(steer, -1.0, 1.0)),
             ],
             dtype=np.float32,
         )
         self.throttle_before_envelope = float(target_control[0])
-        force_drive = False
-        try:
-            speed_mps = float(get_speed(self.ego))
-        except Exception:
-            speed_mps = 0.0
-        try:
-            emergency_blocked, _ = self._formal_emergency_obstacle(speed_mps)
-        except Exception:
-            emergency_blocked = False
-            self.formal_emergency_blocked = False
-
-        low_speed_limit = max(float(self.min_ego_speed), float(self.anti_stall_speed))
-        dead_action = target_control[0] <= 0.05 or target_control[1] > 1e-6
-        if speed_mps < low_speed_limit and dead_action and not emergency_blocked:
-            throttle_floor = self._steer_aware_throttle_floor(
-                self.min_moving_throttle,
-                target_control[2],
-            )
-            target_control[0] = max(target_control[0], throttle_floor)
-            target_control[1] = 0.0
-            force_drive = True
-            self.min_moving_forced = True
-            self.formal_actor_only_envelope_active = True
-            self.formal_actor_only_throttle_cap = 1.0
-            self.formal_actor_only_envelope_reason = "low_speed_dead_action_release"
-            self.formal_action_assist_applied = True
-            self.formal_action_assist_reason = "low_speed_dead_action_release"
         self.throttle_after_envelope = float(target_control[0])
 
         max_delta = np.array(
@@ -3880,16 +3847,13 @@ class CarlaEnv(gym.Env):
             ],
             dtype=np.float32,
         )
-        if force_drive:
-            max_delta[0] = max(max_delta[0], float(target_control[0]))
-            max_delta[1] = max(max_delta[1], self.max_brake)
         self.applied_control = self.applied_control + np.clip(
             target_control - self.applied_control,
             -max_delta,
             max_delta,
         )
         if self.applied_control[0] > 1e-5 and self.applied_control[1] > 1e-5:
-            if force_drive or target_control[0] >= target_control[1]:
+            if target_control[0] >= target_control[1]:
                 self.applied_control[1] = 0.0
             else:
                 self.applied_control[0] = 0.0
@@ -4503,6 +4467,9 @@ class CarlaEnv(gym.Env):
             "collection_low_speed_brake_suppressed",
             "anti_stall_forced",
             "anti_stall_active",
+            "min_moving_forced",
+            "formal_actor_only_envelope_active",
+            "formal_action_assist_applied",
             "steer_safety_clamped",
             "steer_safety_speed_limited",
         ):
@@ -5699,8 +5666,8 @@ class CarlaEnv(gym.Env):
                 "state_reference_waypoint": "route_guided_target_distance_lookahead",
             },
             "control": {
-                "formal_rl_actor_only": False,
-                "formal_rl_policy_with_action_safety": True,
+                "formal_rl_actor_only": True,
+                "formal_rl_policy_with_action_safety": False,
                 "route_guided_pid_only_in_collection_mode": bool(
                     self.route_guided_strict_control
                     or self.force_route_guided_pid_control
@@ -5769,9 +5736,9 @@ class CarlaEnv(gym.Env):
                 "force_route_guided_pid_guarded_by_collection_mode": True,
                 "raw_action_input": "CarlaWrapper maps normalized agent action to raw env action space",
                 "formal_action_path": (
-                    "policy_action_to_safety_shaping_to_carla_vehicle_control"
+                    "policy_action_to_scaling_smoothing_to_carla_vehicle_control"
                 ),
-                "formal_action_assist": "non_pid_low_speed_release_and_action_bounds",
+                "formal_action_assist": "forbidden",
                 "raw_executed_action_source": "vehicle_control_converted_to_env_action_space",
                 "formal_rl_disable_anti_stall": bool(self.formal_rl_disable_anti_stall),
                 "formal_speed_limit_control_enabled": bool(

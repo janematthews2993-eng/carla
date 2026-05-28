@@ -105,7 +105,7 @@ def test_reference_config_keeps_full_contract_action_range():
     assert info["throttle_limited"] is False
 
 
-def test_formal_policy_action_limits_steer_and_turn_accel():
+def test_formal_policy_action_safety_is_noop_for_actor_output():
     algo = _formal_algo(
         formal_env_step=0,
         warmup_steps=1000,
@@ -121,14 +121,14 @@ def test_formal_policy_action_limits_steer_and_turn_accel():
         np.array([1.0, -0.95], dtype=np.float32)
     )
 
-    assert shaped[0] == pytest.approx(0.10)
-    assert shaped[1] == pytest.approx(-0.20)
-    assert info["steer_limited"] is True
-    assert info["throttle_limited"] is True
+    assert shaped[0] == pytest.approx(1.0)
+    assert shaped[1] == pytest.approx(-0.95)
+    assert info["steer_limited"] is False
+    assert info["throttle_limited"] is False
     assert info["start_accel_floor_applied"] is False
 
 
-def test_formal_turn_accel_cap_uses_clipped_steer():
+def test_formal_turn_accel_cap_is_disabled_for_actor_output():
     algo = _formal_algo(
         formal_env_step=0,
         warmup_steps=30000,
@@ -143,12 +143,12 @@ def test_formal_turn_accel_cap_uses_clipped_steer():
     )
 
     assert shaped[0] == pytest.approx(1.0)
-    assert shaped[1] == pytest.approx(0.28)
-    assert info["steer_limited"] is True
+    assert shaped[1] == pytest.approx(0.95)
+    assert info["steer_limited"] is False
     assert info["throttle_limited"] is False
 
 
-def test_formal_start_accel_floor_prevents_negative_start_action():
+def test_formal_start_accel_floor_is_disabled_for_actor_output():
     algo = _formal_algo(
         formal_env_step=0,
         min_start_accel=0.35,
@@ -159,10 +159,10 @@ def test_formal_start_accel_floor_prevents_negative_start_action():
         np.array([-0.5, 0.0], dtype=np.float32)
     )
 
-    assert shaped[0] == pytest.approx(0.35)
+    assert shaped[0] == pytest.approx(-0.5)
     assert shaped[1] == pytest.approx(0.0)
-    assert info["start_accel_floor"] == pytest.approx(0.35)
-    assert info["start_accel_floor_applied"] is True
+    assert info["start_accel_floor"] == pytest.approx(0.0)
+    assert info["start_accel_floor_applied"] is False
 
 
 def test_formal_adaptive_action_envelope_ignores_env_context_even_if_legacy_flag_true():
@@ -195,13 +195,13 @@ def test_formal_adaptive_action_envelope_ignores_env_context_even_if_legacy_flag
     assert info["throttle_limited"] is False
 
 
-def test_formal_random_exploration_uses_full_action_space_uniform(monkeypatch):
+def test_formal_random_exploration_is_positive_smooth_and_steer_limited(monkeypatch):
     algo = _formal_algo()
     algo.rng = np.random.default_rng(7)
     algo.random_action = np.array([0.65, 0.99], dtype=np.float32)
 
     def fail_smooth_sampler(self, env):
-        raise AssertionError("formal random exploration must not use smoothed random walk")
+        raise AssertionError("formal random exploration uses its own bounded smoother")
 
     monkeypatch.setattr(
         LatentPolicySafetyCriticSlac,
@@ -214,11 +214,10 @@ def test_formal_random_exploration_uses_full_action_space_uniform(monkeypatch):
     assert np.isfinite(actions).all()
     assert np.all(actions >= _ActionSpace.low)
     assert np.all(actions <= _ActionSpace.high)
-    assert abs(float(actions[:, 0].mean())) < 0.15
-    assert abs(float(actions[:, 1].mean())) < 0.08
-    assert np.mean(actions[:, 0] < -2.0) > 0.12
-    assert np.mean(actions[:, 0] > 2.0) > 0.12
-    assert np.min(actions[:, 0]) < -2.85
-    assert np.max(actions[:, 0]) > 2.85
-    assert np.max(np.abs(actions[:, 1])) > 0.95
-    assert np.mean(np.abs(actions[:, 1]) > 0.80) > 0.15
+    assert float(np.min(actions[:, 0])) >= 0.25 - 1e-6
+    assert float(np.max(actions[:, 0])) <= 1.50 + 1e-6
+    assert float(np.max(np.abs(actions[:, 1]))) <= 0.45 + 1e-6
+    assert float(np.max(np.abs(np.diff(actions[:, 0])))) <= 0.19
+    assert float(np.max(np.abs(np.diff(actions[:, 1])))) <= 0.14
+    assert np.std(actions[:, 0]) > 0.05
+    assert np.std(actions[:, 1]) > 0.03

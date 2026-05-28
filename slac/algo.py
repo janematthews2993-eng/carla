@@ -860,68 +860,25 @@ class SafetyCriticSlacAlgorithm:
         }
 
     def _apply_formal_action_safety_np(self, raw_action):
-        raw = np.asarray(raw_action, dtype=np.float32).copy()
-        unshaped = raw.astype(np.float32, copy=True)
-        fraction = self._formal_warmup_fraction()
-        steer_limit = float(np.clip(self._current_formal_steer_limit(), 0.0, 1.0))
+        unshaped = np.asarray(raw_action, dtype=np.float32).copy()
+        raw = np.clip(unshaped, -1.0, 1.0).astype(np.float32, copy=False)
         steer_for_throttle = abs(float(raw[1])) if raw.shape[0] >= 2 else 0.0
-        steer_limited = False
-        throttle_limited = False
-        turn_throttle_cap = 1.0
-        start_accel_cap = None
-        start_accel_floor = float(self._current_formal_min_start_accel())
-        start_accel_floor_raw = (
-            self._formal_env_accel_to_raw_np(start_accel_floor)
-            if start_accel_floor > 0.0
-            else 0.0
-        )
-        start_accel_floor_applied = False
-
-        if raw.shape[0] >= 2:
-            clipped_steer = float(np.clip(float(raw[1]), -steer_limit, steer_limit))
-            steer_limited = not np.isclose(clipped_steer, float(raw[1]))
-            raw[1] = clipped_steer
-            steer_for_throttle = abs(clipped_steer)
-
-            threshold = float(
-                np.clip(self.formal_steer_throttle_threshold, 0.0, 1.0)
-            )
-            if steer_for_throttle > threshold and raw.shape[0] >= 1:
-                turn_throttle_cap = float(
-                    np.clip(self.formal_steer_throttle_cap, -1.0, 1.0)
-                )
-                if raw[0] > turn_throttle_cap:
-                    raw[0] = turn_throttle_cap
-                    throttle_limited = True
-                    start_accel_cap = turn_throttle_cap
-
-        if raw.shape[0] >= 1 and start_accel_floor_raw > 0.0:
-            effective_floor_raw = start_accel_floor_raw
-            if raw.shape[0] >= 2 and steer_for_throttle > float(
-                np.clip(self.formal_steer_throttle_threshold, 0.0, 1.0)
-            ):
-                effective_floor_raw = min(effective_floor_raw, turn_throttle_cap)
-            if raw[0] < effective_floor_raw:
-                raw[0] = effective_floor_raw
-                start_accel_floor_applied = True
-
-        raw = np.clip(raw, -1.0, 1.0).astype(np.float32, copy=False)
         return raw, {
-            "fraction": fraction,
-            "steer_limit": steer_limit,
-            "steer_limited": steer_limited,
-            "throttle_limited": throttle_limited,
+            "fraction": self._formal_warmup_fraction(),
+            "steer_limit": 1.0,
+            "steer_limited": False,
+            "throttle_limited": False,
             "unshaped": unshaped,
             "steer_for_throttle": steer_for_throttle,
-            "turn_throttle_cap": turn_throttle_cap,
+            "turn_throttle_cap": 1.0,
             "adaptive_envelope_active": False,
             "adaptive_steer_limit": 1.0,
             "adaptive_throttle_cap": 1.0,
             "adaptive_route_error_pressure": 0.0,
-            "start_accel_cap": start_accel_cap,
-            "start_accel_floor": start_accel_floor,
-            "start_accel_floor_raw": start_accel_floor_raw,
-            "start_accel_floor_applied": start_accel_floor_applied,
+            "start_accel_cap": None,
+            "start_accel_floor": 0.0,
+            "start_accel_floor_raw": 0.0,
+            "start_accel_floor_applied": False,
         }
 
     def _formal_action_prior_loss(
@@ -2003,9 +1960,32 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
     def _sample_formal_random_action(self, env):
         low = np.asarray(env.action_space.low, dtype=np.float32)
         high = np.asarray(env.action_space.high, dtype=np.float32)
-        action = self.rng.uniform(low=low, high=high, size=self.action_shape)
-        action = np.where(np.isfinite(action), action, 0.0).astype(np.float32)
+        target = self.rng.uniform(low=low, high=high, size=self.action_shape)
+        target = np.where(np.isfinite(target), target, 0.0).astype(np.float32)
+        min_accel = float(np.clip(0.25, float(low[0]), float(high[0])))
+        max_accel = float(np.clip(1.50, min_accel, float(high[0])))
+        steer_limit = float(
+            np.clip(0.45, 0.0, max(abs(float(low[1])), abs(float(high[1]))))
+        )
+        if len(target) > 0:
+            target[0] = float(self.rng.uniform(min_accel, max_accel))
+        if len(target) > 1:
+            target[1] = float(self.rng.uniform(-steer_limit, steer_limit))
+        previous = np.clip(
+            np.asarray(self.random_action, dtype=np.float32),
+            low,
+            high,
+        )
+        if len(previous) > 0:
+            previous[0] = max(float(previous[0]), min_accel)
+        if len(previous) > 1:
+            previous[1] = float(np.clip(previous[1], -steer_limit, steer_limit))
+        action = 0.85 * previous + 0.15 * target
         action = np.clip(action, low, high).astype(np.float32)
+        if len(action) > 0:
+            action[0] = max(float(action[0]), min_accel)
+        if len(action) > 1:
+            action[1] = float(np.clip(action[1], -steer_limit, steer_limit))
         self.random_action = action.astype(np.float32, copy=True)
         self.last_unshaped_policy_action = action.astype(np.float32, copy=True)
         self.last_raw_policy_action = action.astype(np.float32, copy=True)
