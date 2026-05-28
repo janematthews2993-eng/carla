@@ -13,7 +13,13 @@ if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
 from gym_carla.envs.carla_env import CarlaEnv
-from runtime_logging import LOG_ROOT, json_safe, runtime_logging_context
+from runtime_logging import (
+    LOG_ROOT,
+    RotatingNdjsonWriter,
+    current_run_logger,
+    json_safe,
+    runtime_logging_context,
+)
 
 
 def _read_ndjson(path):
@@ -77,6 +83,30 @@ def test_runtime_logging_accepts_custom_log_root(tmp_path):
     assert run_dirs[0] == logger.run_dir
     assert (run_dirs[0] / "stdout.log").is_file()
     assert (run_dirs[0] / "events.ndjson").is_file()
+
+
+def test_rotating_ndjson_writer_recovers_unexpected_closed_file(tmp_path):
+    path = tmp_path / "ticks.ndjson"
+    writer = RotatingNdjsonWriter(path, max_bytes=1024)
+    writer.write({"step": 1})
+    writer._file.close()
+
+    assert writer.write({"step": 2}) is True
+
+    writer.close()
+    assert writer.write({"step": 3}) is False
+    assert [record["step"] for record in _read_ndjson(path)] == [1, 2]
+
+
+def test_closed_runtime_logger_is_not_reused_by_env(tmp_path):
+    with runtime_logging_context("closed_runtime", log_root=tmp_path) as logger:
+        logger.write_carla_tick({"frame": 1})
+
+    env = object.__new__(CarlaEnv)
+    env._runtime_logger = logger
+
+    assert current_run_logger() is None
+    assert env._active_runtime_logger() is None
 
 
 def test_vehicle_actor_snapshot_contains_kinematics_and_position():

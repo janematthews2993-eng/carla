@@ -95,37 +95,58 @@ class RotatingNdjsonWriter:
         self._lock = threading.RLock()
         self._part = 0
         self._file = self.path.open("a", encoding="utf-8", buffering=1)
+        self._closed = False
 
     def write(self, payload):
         line = json.dumps(json_safe(payload), ensure_ascii=False, sort_keys=True) + "\n"
         encoded_len = len(line.encode("utf-8"))
         with self._lock:
+            if self._closed:
+                return False
+            self._ensure_open_locked()
             if self._file.tell() > 0 and self._file.tell() + encoded_len > self.max_bytes:
                 self._rotate_locked()
+                self._ensure_open_locked()
             self._file.write(line)
             self._file.flush()
+            return True
 
     def flush(self):
         with self._lock:
-            self._file.flush()
+            if not self._closed and self._file is not None and not self._file.closed:
+                self._file.flush()
 
     def close(self):
         with self._lock:
-            if not self._file.closed:
+            if self._closed:
+                return
+            self._closed = True
+            if self._file is not None and not self._file.closed:
                 self._file.flush()
                 self._file.close()
+
+    @property
+    def closed(self):
+        return self._closed
 
     def _rotate_locked(self):
         self._file.flush()
         self._file.close()
-        self._part += 1
-        rotated = self.path.with_name(
-            f"{self.path.stem}.{self._part:06d}{self.path.suffix}.gz"
-        )
-        with self.path.open("rb") as src, gzip.open(rotated, "wb") as dst:
-            shutil.copyfileobj(src, dst)
-        self.path.unlink(missing_ok=True)
-        self._file = self.path.open("a", encoding="utf-8", buffering=1)
+        try:
+            self._part += 1
+            rotated = self.path.with_name(
+                f"{self.path.stem}.{self._part:06d}{self.path.suffix}.gz"
+            )
+            with self.path.open("rb") as src, gzip.open(rotated, "wb") as dst:
+                shutil.copyfileobj(src, dst)
+            self.path.unlink(missing_ok=True)
+        finally:
+            if not self._closed:
+                self._file = self.path.open("a", encoding="utf-8", buffering=1)
+
+    def _ensure_open_locked(self):
+        if self._file is None or self._file.closed:
+            self._file = self.path.open("a", encoding="utf-8", buffering=1)
 
 
 class TeeStream:
@@ -135,21 +156,28 @@ class TeeStream:
         self.log_path.parent.mkdir(parents=True, exist_ok=True)
         self._file = self.log_path.open("a", encoding="utf-8", buffering=1)
         self._lock = threading.RLock()
+        self._closed = False
 
     def write(self, data):
         with self._lock:
             self.original.write(data)
-            self._file.write(data)
+            if not self._closed and not self._file.closed:
+                self._file.write(data)
 
     def flush(self):
         with self._lock:
             self.original.flush()
-            self._file.flush()
+            if not self._closed and not self._file.closed:
+                self._file.flush()
 
     def close(self):
         with self._lock:
-            self._file.flush()
-            self._file.close()
+            if self._closed:
+                return
+            self._closed = True
+            if not self._file.closed:
+                self._file.flush()
+                self._file.close()
 
     def isatty(self):
         return self.original.isatty()
@@ -193,6 +221,7 @@ class RuntimeRunLogger(AbstractContextManager):
         self.events = None
         self.training_steps = None
         self.carla_ticks = None
+        self._closed = False
 
     def __enter__(self):
         global _CURRENT_RUN_LOGGER
@@ -268,6 +297,7 @@ class RuntimeRunLogger(AbstractContextManager):
         self.events.close()
         self.training_steps.close()
         self.carla_ticks.close()
+        self._closed = True
         return False
 
     def write_manifest(self):
@@ -323,6 +353,8 @@ class RuntimeRunLogger(AbstractContextManager):
         atomic_json_save(current, path)
 
     def write_event(self, event_type, payload=None):
+        if self._closed:
+            return False
         record = {
             "timestamp": utc_now_iso(),
             "event": str(event_type),
@@ -331,13 +363,15 @@ class RuntimeRunLogger(AbstractContextManager):
         }
         if payload:
             record.update(json_safe(payload))
-        self.events.write(record)
+        if self.events.write(record) is False:
+            return False
         self.update_status(
             {
                 "last_event": str(event_type),
                 "last_event_at": record["timestamp"],
             }
         )
+        return True
 
     def write_exception(self, event_type, exc_type, exc, tb):
         payload = {
@@ -348,21 +382,28 @@ class RuntimeRunLogger(AbstractContextManager):
         self.write_event(event_type, payload)
 
     def write_training_step(self, payload):
+        if self._closed:
+            return False
         record = {
             "timestamp": utc_now_iso(),
             "entrypoint": self.entrypoint,
         }
         record.update(json_safe(payload or {}))
-        self.training_steps.write(record)
+        if self.training_steps.write(record) is False:
+            return False
         self.update_status({"last_training_step": record})
+        return True
 
     def write_carla_tick(self, payload):
+        if self._closed:
+            return False
         record = {
             "timestamp": utc_now_iso(),
             "entrypoint": self.entrypoint,
         }
         record.update(json_safe(payload or {}))
-        self.carla_ticks.write(record)
+        if self.carla_ticks.write(record) is False:
+            return False
         self.update_status(
             {
                 "last_carla_frame": record.get("frame"),
@@ -370,6 +411,7 @@ class RuntimeRunLogger(AbstractContextManager):
                 "last_episode_step": record.get("episode_step"),
             }
         )
+        return True
 
     def flush(self):
         for stream in (self.stdout_tee, self.stderr_tee):
@@ -379,9 +421,18 @@ class RuntimeRunLogger(AbstractContextManager):
             if writer is not None:
                 writer.flush()
 
+    @property
+    def closed(self):
+        return self._closed
+
+    def is_active(self):
+        return not self._closed
+
 
 def current_run_logger():
-    return _CURRENT_RUN_LOGGER
+    if _CURRENT_RUN_LOGGER is not None and _CURRENT_RUN_LOGGER.is_active():
+        return _CURRENT_RUN_LOGGER
+    return None
 
 
 def runtime_logging_context(

@@ -1076,8 +1076,19 @@ class CarlaEnv(gym.Env):
             "weather": self._weather_snapshot(),
         }
 
+    def _active_runtime_logger(self):
+        logger = current_run_logger()
+        if logger is not None:
+            self._runtime_logger = logger
+            return logger
+        logger = getattr(self, "_runtime_logger", None)
+        if logger is not None and getattr(logger, "is_active", lambda: False)():
+            return logger
+        self._runtime_logger = None
+        return None
+
     def _write_carla_tick_record(self, record, reward=None, done=None, truncated=False, info=None, error=None):
-        logger = current_run_logger() or self._runtime_logger
+        logger = self._active_runtime_logger()
         if logger is None:
             return
         payload = dict(record)
@@ -1110,15 +1121,19 @@ class CarlaEnv(gym.Env):
         try:
             logger.write_carla_tick(payload)
         except Exception as exc:
+            if "closed file" in str(exc).lower():
+                self._runtime_logger = None
             print(f"Runtime CARLA tick logging failed: {exc}", file=sys.stderr)
 
     def _runtime_event(self, event, payload=None):
-        logger = current_run_logger() or self._runtime_logger
+        logger = self._active_runtime_logger()
         if logger is None:
             return
         try:
             logger.write_event(event, payload or {})
         except Exception as exc:
+            if "closed file" in str(exc).lower():
+                self._runtime_logger = None
             print(f"Runtime event logging failed: {exc}", file=sys.stderr)
 
     def reset(self, seed=None, options=None):  # NOSONAR
