@@ -84,7 +84,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         os.path.join(ROOT_DIR, "envmodel")
     )
     assert args.environment_params_overrides["adaptive_control_enabled"] is False
-    assert args.environment_params_overrides["steer_safety_clamp"] is False
+    assert args.environment_params_overrides["steer_safety_clamp"] is True
 
 
 def test_formal_rl_static_lock_accepts_neutral_actor_controls():
