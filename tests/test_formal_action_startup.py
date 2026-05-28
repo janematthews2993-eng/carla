@@ -19,12 +19,12 @@ def test_formal_actor_lr_matches_configured_sac_lr():
 
 
 def test_formal_actor_update_interval_delays_actor_updates():
-    algo = _formal_algo(actor_update_interval=50)
+    algo = _formal_algo(actor_update_interval=500)
 
-    algo.learning_steps_sac = 5049
+    algo.learning_steps_sac = 5499
     assert algo._should_update_actor() is False
 
-    algo.learning_steps_sac = 5050
+    algo.learning_steps_sac = 5500
     assert algo._should_update_actor() is True
 
 

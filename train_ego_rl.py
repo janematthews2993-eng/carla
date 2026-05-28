@@ -164,7 +164,7 @@ USER_ENV_STEPS_PER_TRAIN_STEP = 100
 
 # actor 更新间隔：critic/safety critic 每次更新，actor 每 N 次 SAC 更新一次，避免正式 RL
 # 冷启动后 actor 在少量失败样本上外推到满舵或满刹边界。
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 50
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 500
 
 # ------------------------------------------------------------------------------
 # 启动模式
