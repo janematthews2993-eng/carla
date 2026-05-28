@@ -314,6 +314,20 @@ def test_formal_rl_accepts_console_progress_only_cli():
     assert args.console_progress_only is True
 
 
+def test_scheduler_ready_to_step_skips_unused_optimizer():
+    param = torch.nn.Parameter(torch.zeros(()))
+    optimizer = torch.optim.Adam([param], lr=1e-3)
+    scheduler = torch.optim.lr_scheduler.MultiStepLR(optimizer, milestones=[1])
+
+    assert Trainer._scheduler_ready_to_step(scheduler) is False
+
+    loss = param.sum()
+    loss.backward()
+    optimizer.step()
+
+    assert Trainer._scheduler_ready_to_step(scheduler) is True
+
+
 def test_formal_envmodel_scan_only_accepts_complete_candidate(tmp_path, monkeypatch):
     root = tmp_path / "envmodel"
     incomplete = root / "incomplete"

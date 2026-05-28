@@ -556,6 +556,18 @@ class Trainer:
         del previous_step_env, formal_random_active
         return 0
 
+    @staticmethod
+    def _optimizer_has_stepped(optimizer):
+        if optimizer is None:
+            return True
+        if bool(getattr(optimizer, "_opt_called", False)):
+            return True
+        return bool(getattr(optimizer, "state", None))
+
+    @classmethod
+    def _scheduler_ready_to_step(cls, scheduler):
+        return cls._optimizer_has_stepped(getattr(scheduler, "optimizer", None))
+
     def _run_formal_training_updates(self, t, updates, update_actor=True):
         updates = max(0, int(updates))
         if updates <= 0:
@@ -3635,7 +3647,8 @@ class Trainer:
                 if self.freeze_latent_during_formal_rl and scheds:
                     scheds = scheds[:-1]
                 for sched in scheds:
-                    sched.step()
+                    if self._scheduler_ready_to_step(sched):
+                        sched.step()
             if (not formal_random_active) and step_env % self.algo.record_interval == 0:
                 self._record_train_scalars(step_env)
             if self._checkpoint_due(step_env, train_total):
