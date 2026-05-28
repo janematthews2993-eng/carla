@@ -14,6 +14,8 @@ from pathlib import Path
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 TRAIN_SCRIPT = PROJECT_ROOT / "train_ego_rl.py"
 ENV_PYTHON = Path("/home/li/桌面/safe_e2e_env/bin/python")
 DEFAULT_OUTPUT_ROOT = PROJECT_ROOT / "training_runs"
