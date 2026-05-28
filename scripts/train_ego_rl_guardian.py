@@ -179,7 +179,7 @@ def _run_streamed(cmd: list[str], log_path: Path, env: dict) -> int:
 
 
 def _train_command(run_name: str, start_mode: str) -> list[str]:
-    return [
+    cmd = [
         str(ENV_PYTHON),
         str(TRAIN_SCRIPT),
         "--run-name",
@@ -187,6 +187,11 @@ def _train_command(run_name: str, start_mode: str) -> list[str]:
         "--training-start-mode",
         start_mode,
     ]
+    if start_mode == "resume_latest":
+        cmd.append("--resume-training")
+    else:
+        cmd.append("--no-resume-training")
+    return cmd
 
 
 def main(argv: list[str] | None = None) -> int:
