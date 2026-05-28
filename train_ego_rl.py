@@ -111,8 +111,8 @@ USER_SEED = 0
 # SLAC 序列长度：从 envmodel replay 中读取连续序列的长度。
 USER_NUM_SEQUENCES = 10
 
-# cost 折扣因子：正式 RL 启动后必须等于 envmodel 契约。
-USER_GAMMA_C = 0.995
+# cost 训练已禁用；保留字段仅用于旧算法构造兼容。
+USER_GAMMA_C = 0.0
 
 # replay buffer 容量：正式 RL 训练期间保存交互数据的最大容量。
 USER_BUFFER_SIZE = 2 * 10**5
@@ -147,14 +147,14 @@ USER_LR_LATENT = 1e-4
 # 初始熵系数：控制 SAC 探索熵项初值。
 USER_START_ALPHA = 2e-3
 
-# 正式 RL 阶段安全拉格朗日乘子初值；让安全 critic 从启动期就有约束权重。
-USER_START_LAGRANGE = 0.4
+# 正式 RL 不训练 safety critic / lagrange。
+USER_START_LAGRANGE = 0.0
 
-# 正式 RL 安全拉格朗日乘子学习率；cost 持续超预算时必须快速抬高安全惩罚。
-USER_LR_LAGRANGE = 1e-3
+# cost 训练禁用时 lagrange 学习率为 0。
+USER_LR_LAGRANGE = 0.0
 
-# episode 级 cost 预算：正式 RL 启动后必须等于 envmodel 契约。
-USER_BUDGET = 75.0
+# cost 预算已由 total_reward 惩罚替代。
+USER_BUDGET = 0.0
 
 # 梯度裁剪阈值：防止正式 RL 网络更新时梯度过大。
 USER_GRAD_CLIP_NORM = 40.0
@@ -1007,6 +1007,7 @@ def _print_formal_rl_startup_banner(metadata):
         f"{USER_ENVIRONMENT_PARAMS['minimum_spawned_npc_vehicles']}"
     )
     print(f"EGO_SPEED={USER_ENVIRONMENT_PARAMS['target_speed_mps']:.6f}m/s")
+    print(f"COST_TRAINING_ENABLED={USER_ALGORITHM_CONFIG['cost_training_enabled']}")
     print(f"BUDGET={USER_ALGORITHM_CONFIG['budget']}")
     print(
         "WINDOWS="

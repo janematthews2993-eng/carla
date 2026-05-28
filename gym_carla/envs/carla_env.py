@@ -121,6 +121,14 @@ class CarlaEnv(gym.Env):
         self.reward_goal_success = float(params['reward_goal_success'])
         self.dense_reward_clip_low = float(params['dense_reward_clip_low'])
         self.dense_reward_clip_high = float(params['dense_reward_clip_high'])
+        self.cost_training_enabled = bool(params.get('cost_training_enabled', False))
+        self.total_reward_cost_penalty_weight = float(
+            params['total_reward_cost_penalty_weight']
+        )
+        self.total_reward_cost_clip = float(params['total_reward_cost_clip'])
+        self.total_reward_clip_low = float(params['total_reward_clip_low'])
+        self.total_reward_clip_high = float(params['total_reward_clip_high'])
+        self.total_reward_ema_window = int(params['total_reward_ema_window'])
         self.cost_collision_value = float(params['cost_collision_value'])
         self.cost_out_value = float(params['cost_out_value'])
         self.cost_out_lane_width_multiplier = float(params['cost_out_lane_width_multiplier'])
@@ -4642,8 +4650,22 @@ class CarlaEnv(gym.Env):
             obs = self._get_obs()
             self._refresh_motion_counters()
             is_done = self._terminal()
-            current_reward = self._get_reward()
-            self.info.update(self._get_cost())
+            task_reward = self._get_reward()
+            cost_info = self._get_cost()
+            current_reward = self._get_total_reward(task_reward, cost_info)
+            self.info.update(cost_info)
+            self.info.update(
+                {
+                    "task_reward": float(task_reward),
+                    "total_reward": float(current_reward),
+                    "cost_penalty": float(
+                        getattr(self, "_last_total_reward_components", {}).get(
+                            "cost_penalty", 0.0
+                        )
+                    ),
+                    "cost_diagnostic": float(cost_info.get("cost", 0.0)),
+                }
+            )
             self.episode_reward_return += float(current_reward)
             self.episode_cost_return += float(self.info.get("cost", 0.0))
             self.info.update(self._get_step_info(route_guided_used))
@@ -5339,53 +5361,108 @@ class CarlaEnv(gym.Env):
         self._last_reward_components = components
         return float(reward)
 
+    def _get_total_reward(self, task_reward, cost_info):
+        """Combine task reward and diagnostic cost into the single training reward."""
+        cost_diagnostic = 0.0
+        if isinstance(cost_info, dict):
+            cost_diagnostic = float(cost_info.get("cost", 0.0))
+        else:
+            cost_diagnostic = float(cost_info)
+        clipped_cost = float(
+            np.clip(
+                cost_diagnostic,
+                0.0,
+                max(0.0, float(getattr(self, "total_reward_cost_clip", 20.0))),
+            )
+        )
+        penalty = float(
+            getattr(self, "total_reward_cost_penalty_weight", 0.25)
+        ) * clipped_cost
+        total_reward = float(task_reward) - penalty
+        total_reward = float(
+            np.clip(
+                total_reward,
+                float(getattr(self, "total_reward_clip_low", -10.0)),
+                float(getattr(self, "total_reward_clip_high", 30.0)),
+            )
+        )
+        self._last_total_reward_components = {
+            "task_reward": float(task_reward),
+            "cost_diagnostic": cost_diagnostic,
+            "clipped_cost": clipped_cost,
+            "cost_penalty": penalty,
+            "total_reward": total_reward,
+        }
+        return total_reward
+
     def reward_cost_contract(self):
         return {
-            "schema_version": 4,
+            "schema_version": 5,
             "environment": "CarlaEnv",
             "reward": {
-                "waypoint_update": self.reward_waypoint_update,
-                "step": self.reward_step,
-                "route_progress": {
-                    "weight": float(getattr(self, "reward_route_progress_weight", 0.85)),
-                    "formula": "weight * clamp(route_progress_delta_m, 0, 1.0)",
-                },
-                "lane_center": {
-                    "weight": float(getattr(self, "reward_lane_center_weight", 0.25)),
-                    "lane_width_fraction": float(
-                        getattr(self, "reward_lane_center_width_fraction", 0.5)
-                    ),
-                    "formula": "weight * clamp(1 - route_deviation / (fraction * lane_width), 0, 1)",
-                },
-                "yaw_align": {
-                    "weight": float(getattr(self, "reward_yaw_align_weight", 0.15)),
-                    "limit_rad": float(getattr(self, "reward_yaw_align_limit", 0.8)),
-                    "formula": "weight * clamp(1 - abs(yaw_error) / limit_rad, 0, 1)",
-                },
-                "speed_tracking": {
-                    "weight": float(
-                        getattr(self, "reward_speed_tracking_weight", 0.20)
-                    ),
-                    "formula": "weight * clamp(1 - abs(speed-target_speed)/target_speed, 0, 1)",
-                },
-                "clearance_alive": {
-                    "weight": float(
-                        getattr(self, "reward_clearance_alive_weight", 0.08)
-                    ),
-                    "distance_m": float(
-                        getattr(self, "reward_clearance_distance_m", 10.0)
-                    ),
-                    "formula": "weight * clamp(front_distance / distance_m, 0, 1)",
-                },
-                "goal_success": float(getattr(self, "reward_goal_success", 20.0)),
-                "dense_reward_clip": [
-                    float(getattr(self, "dense_reward_clip_low", -2.0)),
-                    float(getattr(self, "dense_reward_clip_high", 4.0)),
+                "objective": "single_total_reward",
+                "formula": (
+                    "clip(task_reward - cost_penalty_weight * "
+                    "min(cost_diagnostic, cost_clip), total_clip_low, total_clip_high)"
+                ),
+                "cost_training_enabled": bool(
+                    getattr(self, "cost_training_enabled", False)
+                ),
+                "cost_penalty_weight": float(
+                    getattr(self, "total_reward_cost_penalty_weight", 0.25)
+                ),
+                "cost_clip": float(getattr(self, "total_reward_cost_clip", 20.0)),
+                "total_reward_clip": [
+                    float(getattr(self, "total_reward_clip_low", -10.0)),
+                    float(getattr(self, "total_reward_clip_high", 30.0)),
                 ],
-                "success_bonus_clipped": False,
+                "ema_window": int(getattr(self, "total_reward_ema_window", 50)),
+                "task_reward": {
+                    "waypoint_update": self.reward_waypoint_update,
+                    "step": self.reward_step,
+                    "route_progress": {
+                        "weight": float(getattr(self, "reward_route_progress_weight", 0.85)),
+                        "formula": "weight * clamp(route_progress_delta_m, 0, 1.0)",
+                    },
+                    "lane_center": {
+                        "weight": float(getattr(self, "reward_lane_center_weight", 0.25)),
+                        "lane_width_fraction": float(
+                            getattr(self, "reward_lane_center_width_fraction", 0.5)
+                        ),
+                        "formula": "weight * clamp(1 - route_deviation / (fraction * lane_width), 0, 1)",
+                    },
+                    "yaw_align": {
+                        "weight": float(getattr(self, "reward_yaw_align_weight", 0.15)),
+                        "limit_rad": float(getattr(self, "reward_yaw_align_limit", 0.8)),
+                        "formula": "weight * clamp(1 - abs(yaw_error) / limit_rad, 0, 1)",
+                    },
+                    "speed_tracking": {
+                        "weight": float(
+                            getattr(self, "reward_speed_tracking_weight", 0.20)
+                        ),
+                        "formula": "weight * clamp(1 - abs(speed-target_speed)/target_speed, 0, 1)",
+                    },
+                    "clearance_alive": {
+                        "weight": float(
+                            getattr(self, "reward_clearance_alive_weight", 0.08)
+                        ),
+                        "distance_m": float(
+                            getattr(self, "reward_clearance_distance_m", 10.0)
+                        ),
+                        "formula": "weight * clamp(front_distance / distance_m, 0, 1)",
+                    },
+                    "goal_success": float(getattr(self, "reward_goal_success", 20.0)),
+                    "dense_reward_clip": [
+                        float(getattr(self, "dense_reward_clip_low", -2.0)),
+                        float(getattr(self, "dense_reward_clip_high", 4.0)),
+                    ],
+                    "success_bonus_clipped": False,
+                },
                 "aggregation": "sum_over_action_repeat",
             },
             "cost": {
+                "training_enabled": bool(getattr(self, "cost_training_enabled", False)),
+                "diagnostic_only": True,
                 "collision": {
                     "value": self.cost_collision_value,
                     "trigger": "collision_sensor_history_non_empty",
@@ -5951,6 +6028,9 @@ class CarlaEnv(gym.Env):
                 getattr(self, "_last_reward_components", {})
             ),
             "formal_cost_breakdown": dict(getattr(self, "_last_cost_components", {})),
+            "formal_total_reward_breakdown": dict(
+                getattr(self, "_last_total_reward_components", {})
+            ),
             "route_progress_delta": float(self._last_route_progress_delta),
             "route_progress": float(self._last_route_progress),
             "collection_progress_step": int(self.collection_progress_step),

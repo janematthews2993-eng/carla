@@ -175,7 +175,7 @@ USER_ENV_MODEL_DIR = os.path.join(USER_ENV_MODEL_PARENT_DIR, USER_ENV_MODEL_NAME
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
 # envmodel 契约版本：正式 RL 只接受匹配该 schema 的环境模型契约。
-USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 4
+USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 5
 
 # 是否允许旧版 envmodel 契约：False 表示旧契约直接报错，避免静默不一致。
 USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
@@ -687,6 +687,12 @@ USER_REWARD_CLEARANCE_DISTANCE_M = 10.0
 USER_REWARD_GOAL_SUCCESS = 20.0
 USER_DENSE_REWARD_CLIP_LOW = -2.0
 USER_DENSE_REWARD_CLIP_HIGH = 4.0
+USER_COST_TRAINING_ENABLED = False
+USER_TOTAL_REWARD_COST_PENALTY_WEIGHT = 0.25
+USER_TOTAL_REWARD_COST_CLIP = 20.0
+USER_TOTAL_REWARD_CLIP_LOW = -10.0
+USER_TOTAL_REWARD_CLIP_HIGH = 30.0
+USER_TOTAL_REWARD_EMA_WINDOW = 50
 USER_COST_COLLISION_VALUE = 40.0  # 碰撞/NPC 碰撞 cost。
 USER_COST_OUT_VALUE = 1.0  # 越界连续提示 cost。
 USER_COST_OUT_LANE_WIDTH_MULTIPLIER = 1.5  # 车道宽度越界倍率。
@@ -1114,6 +1120,12 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "reward_goal_success",
     "dense_reward_clip_low",
     "dense_reward_clip_high",
+    "cost_training_enabled",
+    "total_reward_cost_penalty_weight",
+    "total_reward_cost_clip",
+    "total_reward_clip_low",
+    "total_reward_clip_high",
+    "total_reward_ema_window",
     "cost_collision_value",
     "cost_out_value",
     "cost_out_lane_width_multiplier",
@@ -1696,6 +1708,14 @@ def _base_environment_params(runtime_config=None):
             "reward_goal_success": USER_REWARD_GOAL_SUCCESS,
             "dense_reward_clip_low": USER_DENSE_REWARD_CLIP_LOW,
             "dense_reward_clip_high": USER_DENSE_REWARD_CLIP_HIGH,
+            "cost_training_enabled": USER_COST_TRAINING_ENABLED,
+            "total_reward_cost_penalty_weight": (
+                USER_TOTAL_REWARD_COST_PENALTY_WEIGHT
+            ),
+            "total_reward_cost_clip": USER_TOTAL_REWARD_COST_CLIP,
+            "total_reward_clip_low": USER_TOTAL_REWARD_CLIP_LOW,
+            "total_reward_clip_high": USER_TOTAL_REWARD_CLIP_HIGH,
+            "total_reward_ema_window": USER_TOTAL_REWARD_EMA_WINDOW,
             "cost_collision_value": USER_COST_COLLISION_VALUE,
             "cost_out_value": USER_COST_OUT_VALUE,
             "cost_out_lane_width_multiplier": USER_COST_OUT_LANE_WIDTH_MULTIPLIER,
@@ -1786,6 +1806,8 @@ def make_algorithm_config(phase, runtime_config):
         "lr_lagrange": _runtime_optional(runtime_config, "lr_lagrange", 1e-3),
         "start_alpha": _runtime_value(runtime_config, "start_alpha"),
         "budget": _runtime_value(runtime_config, "budget"),
+        "cost_training_enabled": USER_COST_TRAINING_ENABLED,
+        "total_reward_ema_window": USER_TOTAL_REWARD_EMA_WINDOW,
         "num_steps": _runtime_value(runtime_config, "num_steps"),
         "max_episode_steps": USER_MAX_EPISODE_STEPS,
         "eval_interval": _runtime_value(runtime_config, "eval_interval"),
@@ -2258,6 +2280,12 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "action_repeat",
         algo_config["action_repeat"],
         safety["action_repeat"],
+    )
+    _compare_key(
+        mismatches,
+        "cost_training_enabled",
+        algo_config["cost_training_enabled"],
+        safety.get("cost_training_enabled"),
     )
     _compare_key(mismatches, "budget", algo_config["budget"], safety["budget"])
     _compare_key(mismatches, "gamma_c", algo_config["gamma_c"], safety["gamma_c"])

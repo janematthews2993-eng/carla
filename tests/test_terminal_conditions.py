@@ -571,6 +571,22 @@ def test_formal_reward_uses_route_goal_and_alignment_components():
     assert env._last_reward_components["reward_goal_success"] == pytest.approx(20.0)
 
 
+def test_total_reward_penalizes_clipped_diagnostic_cost():
+    env = object.__new__(CarlaEnv)
+    env.total_reward_cost_penalty_weight = 0.25
+    env.total_reward_cost_clip = 20.0
+    env.total_reward_clip_low = -10.0
+    env.total_reward_clip_high = 30.0
+
+    total_reward = env._get_total_reward(3.0, {"cost": 50.0})
+
+    assert total_reward == pytest.approx(-2.0)
+    assert env._last_total_reward_components["task_reward"] == pytest.approx(3.0)
+    assert env._last_total_reward_components["cost_diagnostic"] == pytest.approx(50.0)
+    assert env._last_total_reward_components["clipped_cost"] == pytest.approx(20.0)
+    assert env._last_total_reward_components["cost_penalty"] == pytest.approx(5.0)
+
+
 def test_formal_offroad_terminal_adds_safety_cost(monkeypatch):
     env = object.__new__(CarlaEnv)
     env.collection_mode = False
@@ -658,6 +674,12 @@ def test_reward_cost_contract_exposes_formal_safety_terms():
     env = object.__new__(CarlaEnv)
     env.reward_waypoint_update = 1.0
     env.reward_step = -0.01
+    env.cost_training_enabled = False
+    env.total_reward_cost_penalty_weight = 0.25
+    env.total_reward_cost_clip = 20.0
+    env.total_reward_clip_low = -10.0
+    env.total_reward_clip_high = 30.0
+    env.total_reward_ema_window = 50
     env.cost_collision_value = 25.0
     env.cost_out_value = 0.5
     env.cost_out_lane_width_multiplier = 1.5
@@ -717,7 +739,12 @@ def test_reward_cost_contract_exposes_formal_safety_terms():
 
     contract = env.reward_cost_contract()
 
-    assert contract["schema_version"] == 4
+    assert contract["schema_version"] == 5
+    assert contract["reward"]["objective"] == "single_total_reward"
+    assert contract["reward"]["cost_training_enabled"] is False
+    assert contract["reward"]["cost_penalty_weight"] == pytest.approx(0.25)
+    assert contract["cost"]["training_enabled"] is False
+    assert contract["cost"]["diagnostic_only"] is True
     assert set(
         [
             "route_tracking",
@@ -729,7 +756,7 @@ def test_reward_cost_contract_exposes_formal_safety_terms():
             "terminal_out",
         ]
     ).issubset(contract["cost"])
-    assert contract["reward"]["goal_success"] == pytest.approx(20.0)
+    assert contract["reward"]["task_reward"]["goal_success"] == pytest.approx(20.0)
     assert "solid_or_offroad_wheel" in contract["terminal"]
 
 

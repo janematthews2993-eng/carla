@@ -97,6 +97,7 @@ class TrainerSettings:
     env_steps_per_train_step: int = 1
     action_repeat: int = 1
     train_steps_per_iter: int = 1
+    total_reward_ema_window: int = 50
     show_opencv_display: bool = False
     show_formal_reward_window: bool = False
     resume_training: bool = True
@@ -243,7 +244,9 @@ class Trainer:
         self.show_formal_reward_window = settings.show_formal_reward_window
         self._require_display_for_requested_windows()
         self._formal_reward_history = []
-        self._formal_episode_window = deque(maxlen=50)
+        self.total_reward_ema_window = max(1, int(settings.total_reward_ema_window))
+        self._formal_episode_window = deque(maxlen=self.total_reward_ema_window)
+        self._total_reward_ema = None
         self._formal_action_window = deque(maxlen=500)
         self._formal_reward_window_name = "Formal RL Reward Cost"
         self._formal_reward_window_ready = False
@@ -281,6 +284,10 @@ class Trainer:
             "control_throttle",
             "control_brake",
             "control_steer",
+            "task_reward",
+            "total_reward",
+            "cost_penalty",
+            "cost_diagnostic",
             "cost",
             "cost_stuck",
             "cost_terminal_out",
@@ -385,6 +392,7 @@ class Trainer:
             "formal_update_interval_env_steps",
             "formal_actor_update_interval",
             "formal_actor_updated_this_step",
+            "cost_training_enabled",
             "learning_steps_sac",
             "learning_steps_latent",
             "actor_lr",
@@ -574,6 +582,9 @@ class Trainer:
         )
         info["formal_actor_updated_this_step"] = bool(
             getattr(self.algo, "last_actor_update_applied", False)
+        )
+        info["cost_training_enabled"] = bool(
+            getattr(self.algo, "cost_training_enabled", False)
         )
         info["learning_steps_sac"] = int(getattr(self.algo, "learning_steps_sac", 0))
         info["learning_steps_latent"] = int(getattr(self.algo, "learning_steps_latent", 0))
@@ -1186,6 +1197,7 @@ class Trainer:
                 self.algo, "lagrange_observed_cost_rate", None
             ),
             "last_episode_cost_rate": getattr(self.algo, "last_episode_cost_rate", None),
+            "total_reward_ema": self._total_reward_ema,
         }
         if hasattr(self.algo, "log_alpha"):
             state["log_alpha"] = self.algo.log_alpha.detach().clone()
@@ -1253,6 +1265,10 @@ class Trainer:
             self.algo.last_episode_cost_rate = state["last_episode_cost_rate"]
         if state.get("lastcost") is not None:
             self.algo.lastcost = state["lastcost"]
+        self._total_reward_ema = state.get(
+            "total_reward_ema",
+            getattr(self, "_total_reward_ema", None),
+        )
 
     def _reset_latent_state(self):
         if hasattr(self.algo, "z1"):
@@ -2267,14 +2283,21 @@ class Trainer:
     def _record_train_scalars(self, step_env):
         epoch_costreturns = self.algo.epoch_costreturns or [0.0]
         epoch_rewardreturns = self.algo.epoch_rewardreturns or [0.0]
+        mean_reward = float(np.mean(epoch_rewardreturns))
+        mean_cost = float(np.mean(epoch_costreturns))
         self.writer.add_scalar(
-            "cost/train",
-            np.mean(epoch_costreturns),
+            "diagnostics/cost_diagnostic_train",
+            mean_cost,
             global_step=step_env,
         )
         self.writer.add_scalar(
             "return/train",
-            np.mean(epoch_rewardreturns),
+            mean_reward,
+            global_step=step_env,
+        )
+        self.writer.add_scalar(
+            "total_reward/train",
+            mean_reward,
             global_step=step_env,
         )
         self.algo.epoch_costreturns = [0]
@@ -2469,6 +2492,10 @@ class Trainer:
             "control/steer_train": info.get("control_steer"),
             "control/anti_stall_forced_train": float(info.get("anti_stall_forced", False)),
             "control/anti_stall_active_train": float(info.get("anti_stall_active", False)),
+            "reward/task_reward_train": info.get("task_reward"),
+            "reward/total_reward_train": info.get("total_reward"),
+            "reward/cost_penalty_train": info.get("cost_penalty"),
+            "diagnostics/cost_diagnostic_step": info.get("cost_diagnostic"),
             "control/throttle_before_envelope_train": info.get("throttle_before_envelope"),
             "control/throttle_after_envelope_train": info.get("throttle_after_envelope"),
             "control/formal_throttle_cap_train": info.get("formal_throttle_cap"),
@@ -2634,6 +2661,20 @@ class Trainer:
         if reward_return is not None:
             self.writer.add_scalar("episode/reward_return_train", reward_return, step_env)
             self.writer.add_scalar("episode/reward_return", reward_return, step_env)
+            self.writer.add_scalar("episode/total_reward_return", reward_return, step_env)
+            beta = 2.0 / float(self.total_reward_ema_window + 1)
+            if self._total_reward_ema is None:
+                self._total_reward_ema = float(reward_return)
+            else:
+                self._total_reward_ema = (
+                    (1.0 - beta) * float(self._total_reward_ema)
+                    + beta * float(reward_return)
+                )
+            self.writer.add_scalar(
+                "episode/total_reward_ema",
+                float(self._total_reward_ema),
+                step_env,
+            )
         if cost_return is not None:
             self.writer.add_scalar("episode/cost_return_train", cost_return, step_env)
             self.writer.add_scalar("episode/cost_return", cost_return, step_env)
@@ -2661,6 +2702,11 @@ class Trainer:
             )
             self.writer.add_scalar(
                 "diagnostics/reward_return_mean_50",
+                float(np.mean([item["reward"] for item in window])),
+                step_env,
+            )
+            self.writer.add_scalar(
+                "diagnostics/total_reward_mean_50",
                 float(np.mean([item["reward"] for item in window])),
                 step_env,
             )
@@ -2739,7 +2785,7 @@ class Trainer:
 
         cv2.putText(
             canvas,
-            "Formal RL Episode Reward / Cost",
+            "Formal RL Episode Total Reward / Cost Diagnostic",
             (left, 28),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.70,
@@ -2757,7 +2803,7 @@ class Trainer:
             top=58,
             bottom=258,
             color=(30, 110, 220),
-            label="Reward return",
+            label="Total reward return",
             last_value=reward_value,
         )
         self._draw_episode_curve(
@@ -2768,7 +2814,7 @@ class Trainer:
             top=318,
             bottom=518,
             color=(40, 145, 70),
-            label="Cost return",
+            label="Cost diagnostic return",
             last_value=cost_value,
         )
 

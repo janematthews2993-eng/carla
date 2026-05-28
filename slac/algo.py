@@ -629,6 +629,7 @@ class SafetyCriticSlacAlgorithm:
         grad_clip_norm=10.0,
         image_noise=0.1,
         budget = 25,
+        cost_training_enabled=True,
         record_interval = 1*10**3,
         episode_horizon=None,
         action_low=None,
@@ -651,6 +652,7 @@ class SafetyCriticSlacAlgorithm:
         torch.manual_seed(seed)
         torch.cuda.manual_seed(seed)
 
+        self.cost_training_enabled = bool(cost_training_enabled)
         self.budget_undiscounted = budget
         self.steps = _episode_horizon_from_config(action_repeat, episode_horizon)
         self.budget = budget * (1 - gamma_c ** self.steps) / (1 - gamma_c) / self.steps
@@ -987,6 +989,8 @@ class SafetyCriticSlacAlgorithm:
                 info["final_control_steer"] = float(final_control[2])
 
     def _record_cost_observation(self, cost):
+        if not self.cost_training_enabled:
+            return
         cost = float(cost)
         if self.cost_rate_ema is None:
             self.cost_rate_ema = cost
@@ -998,7 +1002,8 @@ class SafetyCriticSlacAlgorithm:
     def _record_episode_cost_rate(self, length):
         observed = float(self.episode_costreturn) / float(max(1, int(length)))
         self.last_episode_cost_rate = observed
-        self.lagrange_observed_cost_rate = observed
+        if self.cost_training_enabled:
+            self.lagrange_observed_cost_rate = observed
         return observed
 
     def _clamp_lagrange(self):
@@ -1074,10 +1079,11 @@ class SafetyCriticSlacAlgorithm:
         self.episode_rewardreturn += reward
         self.episode_length = int(t)
         self._record_cost_observation(cost)
+        training_cost = cost if self.cost_training_enabled else 0.0
         mask = False if t >= env._max_episode_steps else done
         ob.append(state, replay_action)
 
-        self.buffer.append(replay_action, reward, mask, state, done, cost)
+        self.buffer.append(replay_action, reward, mask, state, done, training_cost)
 
         if done:
             if not is_random:
@@ -1121,6 +1127,8 @@ class SafetyCriticSlacAlgorithm:
         self.learning_steps_latent += 1
         state_, action_, reward_, done_, cost_ = self.buffer.sample_latent(self.batch_size_latent)
         loss_kld, loss_image, loss_reward, loss_cost = self.latent.calculate_loss(state_, action_, reward_, done_, cost_)
+        if not self.cost_training_enabled:
+            loss_cost = torch.zeros((), device=self.device, dtype=loss_reward.dtype)
 
         self.optim_latent.zero_grad()
         (loss_kld + loss_image + loss_reward + loss_cost).backward()
@@ -1138,7 +1146,8 @@ class SafetyCriticSlacAlgorithm:
         if self.learning_steps_latent % self.record_interval == 0:
             writer.add_scalar(LOSS_KLD, loss_kld.item(), self.learning_steps_latent)
             writer.add_scalar(LOSS_REWARD, loss_reward.item(), self.learning_steps_latent)
-            writer.add_scalar("loss/cost", loss_cost.item(), self.learning_steps_latent)
+            if self.cost_training_enabled:
+                writer.add_scalar("loss/cost", loss_cost.item(), self.learning_steps_latent)
             writer.add_scalar(LOSS_IMAGE, loss_image.item(), self.learning_steps_latent)
             
 
@@ -1148,13 +1157,15 @@ class SafetyCriticSlacAlgorithm:
         z, next_z, action, feature_action, next_feature_action = self.prepare_batch(state_, action_)
 
         self.update_critic(z, next_z, action, next_feature_action, reward, done, writer)
-        self.update_safety_critic(z, next_z, action, next_feature_action, cost, done, writer)
+        if self.cost_training_enabled:
+            self.update_safety_critic(z, next_z, action, next_feature_action, cost, done, writer)
         self.last_actor_update_applied = False
         if self._should_update_actor():
             self.update_actor(z, feature_action, writer)
             self.last_actor_update_applied = True
         soft_update(self.critic_target, self.critic, self.tau)
-        soft_update(self.safety_critic_target, self.safety_critic, self.tau)
+        if self.cost_training_enabled:
+            soft_update(self.safety_critic_target, self.safety_critic, self.tau)
 
     def prepare_batch(self, state_, action_):
         with torch.no_grad():
@@ -1191,6 +1202,8 @@ class SafetyCriticSlacAlgorithm:
             writer.add_scalar(LOSS_CRITIC, loss_critic.item(), self.learning_steps_sac)
 
     def update_safety_critic(self, z, next_z, action, next_feature_action, cost, done, writer):
+        if not self.cost_training_enabled:
+            return
         
         curr_c1, curr_c2 = self.safety_critic(z, action)
         with torch.no_grad():
@@ -1213,10 +1226,16 @@ class SafetyCriticSlacAlgorithm:
         policy_action, log_pi = self.actor.sample(feature_action)
         action = self._scale_action_tensor(policy_action)
         q1, q2 = self.critic(z, action)
-        c1, c2 = self.safety_critic(z, action)
-        c1 = torch.min(c1, c2)
+        if self.cost_training_enabled:
+            c1, c2 = self.safety_critic(z, action)
+            cost_penalty = self.lagrange.detach() * torch.min(c1, c2)
+        else:
+            cost_penalty = 0.0
 
-        loss_actor = -torch.mean(torch.min(q1, q2) - self.alpha * log_pi - self.lagrange.detach() * c1, dim=0)
+        loss_actor = -torch.mean(
+            torch.min(q1, q2) - self.alpha * log_pi - cost_penalty,
+            dim=0,
+        )
 
         self.optim_actor.zero_grad()
         loss_actor.backward(retain_graph=False)
@@ -1242,6 +1261,8 @@ class SafetyCriticSlacAlgorithm:
 
     def update_lag(self, t, writer):
         del t
+        if not self.cost_training_enabled:
+            return
         try:
             observed_cost_rate = float(self.lagrange_observed_cost_rate)
         except (AttributeError, TypeError, ValueError):
@@ -1317,6 +1338,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         grad_clip_norm=10.0,
         image_noise=0.1,
         budget = 25,
+        cost_training_enabled=True,
         record_interval = 1*10**3,
         episode_horizon=None,
         action_low=None,
@@ -1339,6 +1361,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         torch.manual_seed(seed)
         torch.cuda.manual_seed(seed)
 
+        self.cost_training_enabled = bool(cost_training_enabled)
         self.budget_undiscounted = budget
         self.steps = _episode_horizon_from_config(action_repeat, episode_horizon)
         self.budget = budget * (1 - gamma_c ** self.steps) / (1 - gamma_c) / self.steps
@@ -1571,6 +1594,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
                 info["final_control_steer"] = float(final_control[2])
 
     def _record_cost_observation(self, cost):
+        if not self.cost_training_enabled:
+            return
         cost = float(cost)
         if self.cost_rate_ema is None:
             self.cost_rate_ema = cost
@@ -1582,7 +1607,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
     def _record_episode_cost_rate(self, length):
         observed = float(self.episode_costreturn) / float(max(1, int(length)))
         self.last_episode_cost_rate = observed
-        self.lagrange_observed_cost_rate = observed
+        if self.cost_training_enabled:
+            self.lagrange_observed_cost_rate = observed
         return observed
 
     def _clamp_lagrange(self):
@@ -2121,10 +2147,11 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.episode_rewardreturn += reward
         self.episode_length = int(t)
         self._record_cost_observation(cost)
+        training_cost = cost if self.cost_training_enabled else 0.0
         mask = False if t >= env._max_episode_steps else done
         ob.append(state, replay_action)
 
-        self.buffer.append(replay_action, reward, mask, state, done, cost)
+        self.buffer.append(replay_action, reward, mask, state, done, training_cost)
 
         if done:
             if not is_random:
@@ -2185,11 +2212,16 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         policy_action, log_pi = self.actor.sample(z)
         action = self._scale_action_tensor(policy_action)
         q1, q2 = self.critic(z, action)
-        c1, c2 = self.safety_critic(z, action)
-        c1 = torch.min(c1, c2)
+        if self.cost_training_enabled:
+            c1, c2 = self.safety_critic(z, action)
+            cost_penalty = self.lagrange.detach() * torch.min(c1, c2)
+        else:
+            cost_penalty = 0.0
         
-        # The last term is "-c1" because our cost is always postive. 
-        loss_actor_base = -torch.mean(torch.min(q1, q2) - self.alpha * log_pi - (self.lagrange.detach()) * c1, dim=0)
+        loss_actor_base = -torch.mean(
+            torch.min(q1, q2) - self.alpha * log_pi - cost_penalty,
+            dim=0,
+        )
         replay_prior_action = (
             replay_action if self.formal_online_replay_action_prior else None
         )
@@ -2255,6 +2287,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.learning_steps_latent += 1
         state_, action_, reward_, done_, cost_ = self.buffer.sample_latent(self.batch_size_latent)
         loss_kld, loss_image, loss_reward, loss_cost = self.latent.calculate_loss(state_, action_, reward_, done_, cost_)
+        if not self.cost_training_enabled:
+            loss_cost = torch.zeros((), device=self.device, dtype=loss_reward.dtype)
 
         self.optim_latent.zero_grad()
         (loss_kld + loss_image + loss_reward + loss_cost).backward()
@@ -2272,11 +2306,14 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         if self.learning_steps_latent % self.record_interval == 0:
             writer.add_scalar(LOSS_KLD, loss_kld.item(), self.learning_steps_latent)
             writer.add_scalar(LOSS_REWARD, loss_reward.item(), self.learning_steps_latent)
-            writer.add_scalar("loss/cost", loss_cost.item(), self.learning_steps_latent)
+            if self.cost_training_enabled:
+                writer.add_scalar("loss/cost", loss_cost.item(), self.learning_steps_latent)
             writer.add_scalar(LOSS_IMAGE, loss_image.item(), self.learning_steps_latent)
 
     def update_lag(self, t, writer):
         del t
+        if not self.cost_training_enabled:
+            return
         try:
             observed_cost_rate = float(self.lagrange_observed_cost_rate)
         except (AttributeError, TypeError, ValueError):
@@ -2309,13 +2346,15 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         z, next_z, action, feature_action, next_feature_action = self.prepare_batch(state_, action_)
 
         self.update_critic(z, next_z, action, next_feature_action, reward, done, writer)
-        self.update_safety_critic(z, next_z, action, next_feature_action, cost, done, writer)
+        if self.cost_training_enabled:
+            self.update_safety_critic(z, next_z, action, next_feature_action, cost, done, writer)
         self.last_actor_update_applied = False
         if self._should_update_actor():
             self.update_actor(z, feature_action, writer, replay_action=action)
             self.last_actor_update_applied = True
         soft_update(self.critic_target, self.critic, self.tau)
-        soft_update(self.safety_critic_target, self.safety_critic, self.tau)
+        if self.cost_training_enabled:
+            soft_update(self.safety_critic_target, self.safety_critic, self.tau)
 
     def update_critics_only(self, writer):
         self.learning_steps_sac += 1
@@ -2324,9 +2363,11 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         z, next_z, action, _, next_feature_action = self.prepare_batch(state_, action_)
 
         self.update_critic(z, next_z, action, next_feature_action, reward, done, writer)
-        self.update_safety_critic(z, next_z, action, next_feature_action, cost, done, writer)
+        if self.cost_training_enabled:
+            self.update_safety_critic(z, next_z, action, next_feature_action, cost, done, writer)
         soft_update(self.critic_target, self.critic, self.tau)
-        soft_update(self.safety_critic_target, self.safety_critic, self.tau)
+        if self.cost_training_enabled:
+            soft_update(self.safety_critic_target, self.safety_critic, self.tau)
     
     def prepare_batch(self, state_, action_):
         with torch.no_grad():
@@ -2364,6 +2405,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             writer.add_scalar(LOSS_CRITIC, loss_critic.item(), self.learning_steps_sac)
     
     def update_safety_critic(self, z, next_z, action, next_feature_action, cost, done, writer):
+        if not self.cost_training_enabled:
+            return
         del next_feature_action
 
         curr_c1, curr_c2 = self.safety_critic(z, action)

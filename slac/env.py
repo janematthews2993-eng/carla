@@ -141,7 +141,7 @@ class CarlaWrapper(gym.Wrapper):
         if contract_provider is None:
             raise RuntimeError("Wrapped CARLA environment does not expose a reward/cost contract.")
         return {
-            "schema_version": 4,
+            "schema_version": 5,
             "wrapper": "CarlaWrapper",
             "action_repeat": int(self.action_repeat),
             "agent_action_space": {
@@ -151,8 +151,8 @@ class CarlaWrapper(gym.Wrapper):
                 "raw_high": self.high.astype(float).tolist(),
                 "replay_action_source": self.replay_action_source,
             },
-            "reward_aggregation": "sum",
-            "cost_aggregation": "sum",
+            "reward_aggregation": "sum_total_reward",
+            "cost_aggregation": "sum_diagnostic_only",
             "environment": contract_provider(),
         }
 
@@ -179,7 +179,10 @@ class CarlaWrapper(gym.Wrapper):
             next_observation, reward, done, truncated, info  = self.env.step(action)
             total_reward += reward
             for key, value in info.items():
-                if key == "cost" or key.startswith("cost_"):
+                if (
+                    key in ("cost", "task_reward", "total_reward", "cost_penalty")
+                    or key.startswith("cost_")
+                ):
                     cost_totals[key] = cost_totals.get(key, 0.0) + float(value)
             if (
                 self.replay_action_source == self.REPLAY_ACTION_MEAN

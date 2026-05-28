@@ -386,6 +386,8 @@ def _make_training_contract(env, env_params, config, scenario):
             "action_repeat": int(config["action_repeat"]),
             "budget": float(config["budget"]),
             "gamma_c": float(config["gamma_c"]),
+            "cost_training_enabled": bool(config["cost_training_enabled"]),
+            "reward_objective": "single_total_reward",
         },
     }
     return _with_contract_hash(contract)
@@ -516,6 +518,8 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "start_alpha": float(config["start_alpha"]),
                 "start_lagrange": float(config["start_lagrange"]),
                 "lr_lagrange": float(config.get("lr_lagrange", 1e-3)),
+                "cost_training_enabled": bool(config["cost_training_enabled"]),
+                "total_reward_ema_window": int(config["total_reward_ema_window"]),
                 "formal_actor_update_interval": int(
                     config.get("formal_actor_update_interval", 1)
                 ),
@@ -1170,6 +1174,7 @@ def _run_scenario(args, scenario, device):
         grad_clip_norm=config["grad_clip_norm"],
         image_noise=config["image_noise"],
         budget=config["budget"],
+        cost_training_enabled=bool(config["cost_training_enabled"]),
         record_interval=config["record_interval"],
         action_low=env.action_space.low,
         action_high=env.action_space.high,
@@ -1219,6 +1224,7 @@ def _run_scenario(args, scenario, device):
             action_repeat=config["action_repeat"],
             train_steps_per_iter=config["train_steps_per_iter"],
             env_steps_per_train_step=config["env_steps_per_train_step"],
+            total_reward_ema_window=int(config["total_reward_ema_window"]),
             show_opencv_display=bool(env_params["show_opencv_display"]),
             show_formal_reward_window=bool(env_params["show_formal_reward_window"]),
             resume_training=resume_training and not args.play,

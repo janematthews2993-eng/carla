@@ -14,6 +14,7 @@ import envparameter as envcfg
 import train_ego_rl
 import train_env_model
 import train_safe_common
+from slac.algo import LatentPolicySafetyCriticSlac
 from slac.trainer import Trainer
 
 
@@ -29,6 +30,21 @@ def _formal_args(argv=None):
         train_ego_rl.USER_ENVIRONMENT_PARAMS
     )
     return args
+
+
+def test_split_entrypoints_share_total_reward_contract_config():
+    keys = (
+        "cost_training_enabled",
+        "total_reward_cost_penalty_weight",
+        "total_reward_cost_clip",
+        "total_reward_clip_low",
+        "total_reward_clip_high",
+        "total_reward_ema_window",
+    )
+    for key in keys:
+        assert train_env_model.USER_ENVIRONMENT_PARAMS[key] == train_ego_rl.USER_ENVIRONMENT_PARAMS[key]
+    assert train_env_model.USER_ALGORITHM_CONFIG["cost_training_enabled"] is False
+    assert train_ego_rl.USER_ALGORITHM_CONFIG["cost_training_enabled"] is False
 
 
 def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
@@ -81,9 +97,11 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["freeze_latent_during_formal_rl"] is False
     assert config["batch_size_sac"] == 256
     assert config["start_alpha"] == pytest.approx(2e-3)
-    assert config["start_lagrange"] == pytest.approx(0.4)
-    assert config["lr_lagrange"] == pytest.approx(1e-3)
-    assert config["budget"] == pytest.approx(75.0)
+    assert config["start_lagrange"] == pytest.approx(0.0)
+    assert config["lr_lagrange"] == pytest.approx(0.0)
+    assert config["budget"] == pytest.approx(0.0)
+    assert config["cost_training_enabled"] is False
+    assert config["total_reward_ema_window"] == 50
     assert config["train_steps_per_iter"] == 20
     assert config["env_steps_per_train_step"] == 20
     assert args.console_progress_only is False
@@ -474,6 +492,48 @@ def test_formal_resume_enforces_configured_actor_lr_from_legacy_checkpoint():
 
     assert optimizer.param_groups[0]["lr"] == pytest.approx(1e-4)
     assert scheduler.base_lrs == pytest.approx([1e-4])
+
+
+def test_cost_training_disabled_skips_safety_critic_update():
+    class DummyBuffer:
+        def sample_sac(self, batch_size):
+            del batch_size
+            batch = torch.zeros(2, 1)
+            return batch, batch, batch, batch, batch
+
+    algo = object.__new__(LatentPolicySafetyCriticSlac)
+    algo.cost_training_enabled = False
+    algo.learning_steps_sac = 0
+    algo.batch_size_sac = 2
+    algo.buffer = DummyBuffer()
+    algo.tau = 0.5
+    algo.critic = torch.nn.Linear(1, 1)
+    algo.critic_target = torch.nn.Linear(1, 1)
+    algo.last_actor_update_applied = None
+    calls = {"critic": 0}
+
+    def prepare_batch(state, action):
+        del state, action
+        batch = torch.zeros(2, 1)
+        return batch, batch, batch, batch, batch
+
+    def update_critic(*args, **kwargs):
+        del args, kwargs
+        calls["critic"] += 1
+
+    def update_safety_critic(*args, **kwargs):
+        del args, kwargs
+        raise AssertionError("safety critic must not update when cost training is disabled")
+
+    algo.prepare_batch = prepare_batch
+    algo.update_critic = update_critic
+    algo.update_safety_critic = update_safety_critic
+    algo._should_update_actor = lambda: False
+
+    algo.update_sac(None)
+
+    assert calls["critic"] == 1
+    assert algo.last_actor_update_applied is False
 
 
 def test_formal_step_debug_rotates_legacy_header(tmp_path):

@@ -69,8 +69,8 @@ USER_SEED = 0
 # SLAC 序列长度：latent/envmodel 从 replay 中取连续序列的长度。
 USER_NUM_SEQUENCES = 10
 
-# cost 折扣因子：写入 envmodel 契约，正式 RL 必须保持一致。
-USER_GAMMA_C = 0.995
+# cost 训练已禁用；保留字段仅用于旧算法构造兼容。
+USER_GAMMA_C = 0.0
 
 # replay buffer 容量：控制环境采集数据最多保存多少 transition。
 USER_BUFFER_SIZE = 2 * 10**5
@@ -105,11 +105,11 @@ USER_LR_LATENT = 1e-4
 # 初始熵系数：envmodel 阶段不更新 actor，仅保留为共享算法构造参数。
 USER_START_ALPHA = 4e-3
 
-# envmodel 阶段安全拉格朗日乘子初值。
-USER_START_LAGRANGE = 0.02
+# envmodel 阶段不训练 cost/lagrange。
+USER_START_LAGRANGE = 0.0
 
-# episode 级 cost 预算：必须和论文/envmodel 契约一致。
-USER_BUDGET = 75.0
+# cost 预算已由 total_reward 惩罚替代。
+USER_BUDGET = 0.0
 
 # 梯度裁剪阈值：防止 latent/envmodel 更新时梯度过大。
 USER_GRAD_CLIP_NORM = 40.0
