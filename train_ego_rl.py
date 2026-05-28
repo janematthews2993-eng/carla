@@ -1,6 +1,7 @@
 # ruff: noqa: E402
 """正式 ego RL 入口：只读取现有 envmodel，不重新采集或训练环境模型。"""
 
+import json
 import os
 import sys
 
@@ -247,6 +248,16 @@ FORMAL_RL_TRAINING_PHASE = "formal_rl"
 
 # envmodel 读取目录只读别名：真实路径在 envparameter.py 中统一配置。
 USER_ENV_MODEL_DIR = os.path.abspath(envcfg.USER_ENV_MODEL_DIR)
+USER_SELECTED_ENV_MODEL_SOURCE_DIR = USER_ENV_MODEL_DIR
+FORMAL_ENV_MODEL_REQUIRED_FILES = (
+    "latent.pth",
+    "actor.pth",
+    "critic.pth",
+    "safety_critic.pth",
+    "replay_buffer.pt",
+    "handoff_checkpoint.pt",
+    "metadata.json",
+)
 
 # 算法配置派生值：由 USER_RUNTIME_CONFIG 生成，正式 RL 会再用 envmodel 契约校验。
 USER_ALGORITHM_CONFIG = envcfg.make_algorithm_config(
@@ -319,6 +330,25 @@ def _extract_formal_rl_preflight_flag(argv):
 
 def _normalize_env_model_dir(path):
     return os.path.realpath(os.path.abspath(os.path.expanduser(path)))
+
+
+def _envmodel_root_dir():
+    return _normalize_env_model_dir(USER_ENV_MODEL_DIR)
+
+
+def _is_inside_envmodel_root(path):
+    root = _envmodel_root_dir()
+    actual = _normalize_env_model_dir(path)
+    return actual == root or actual.startswith(root + os.sep)
+
+
+def _require_inside_envmodel_root(path, label):
+    actual = _normalize_env_model_dir(path)
+    if not _is_inside_envmodel_root(actual):
+        raise RuntimeError(
+            f"FORMAL_RL_ENVMODEL=FAIL {label} 超出固定 envmodel 目录：{actual}"
+        )
+    return actual
 
 
 def _reject_wrong_env_model_dir_cli_override(argv):
@@ -632,8 +662,155 @@ def _validate_formal_rl_envmodel_metadata(metadata):
             )
 
 
+def _envmodel_candidate_dirs(root_dir=None):
+    root = _normalize_env_model_dir(root_dir or USER_ENV_MODEL_DIR)
+    if not os.path.isdir(root):
+        raise RuntimeError(f"FORMAL_RL_ENVMODEL=FAIL envmodel 目录不存在：{root}")
+    ignored_dir_names = {
+        "__pycache__",
+        "runtime_logs",
+        "summary",
+        "tensorboard_images",
+        "results",
+    }
+    candidates = []
+    for current, dirnames, filenames in os.walk(root):
+        dirnames[:] = [name for name in dirnames if name not in ignored_dir_names]
+        current = _require_inside_envmodel_root(current, "candidate_dir")
+        available = set(filenames)
+        if all(name in available for name in FORMAL_ENV_MODEL_REQUIRED_FILES):
+            candidates.append(current)
+    return sorted(set(candidates))
+
+
+def _read_envmodel_candidate_metadata(candidate_dir):
+    candidate_dir = _require_inside_envmodel_root(candidate_dir, "candidate_dir")
+    for filename in FORMAL_ENV_MODEL_REQUIRED_FILES:
+        _require_inside_envmodel_root(
+            os.path.join(candidate_dir, filename),
+            f"candidate_file.{filename}",
+        )
+    metadata_path = os.path.join(candidate_dir, "metadata.json")
+    with open(metadata_path, encoding="utf-8") as f:
+        metadata = json.load(f)
+    if not isinstance(metadata, dict):
+        raise RuntimeError(
+            f"FORMAL_RL_ENVMODEL=FAIL metadata 不是 JSON object：{metadata_path}"
+        )
+    _validate_formal_rl_envmodel_metadata(metadata)
+    expected_paths = {
+        "model_dir": candidate_dir,
+        "model_path": os.path.join(candidate_dir, "latent.pth"),
+        "replay_buffer_path": os.path.join(candidate_dir, "replay_buffer.pt"),
+        "handoff_checkpoint_path": os.path.join(candidate_dir, "handoff_checkpoint.pt"),
+    }
+    component_paths = {
+        name: os.path.join(candidate_dir, filename)
+        for name, filename in (
+            ("latent", "latent.pth"),
+            ("actor", "actor.pth"),
+            ("critic", "critic.pth"),
+            ("safety_critic", "safety_critic.pth"),
+        )
+    }
+    for key, expected in expected_paths.items():
+        value = metadata.get(key)
+        if value and _normalize_env_model_dir(value) != _normalize_env_model_dir(expected):
+            raise RuntimeError(
+                "FORMAL_RL_ENVMODEL=FAIL metadata 路径与候选目录不一致："
+                f"{key} expected={expected} actual={value}"
+            )
+    metadata_components = metadata.get("component_paths") or {}
+    if metadata_components:
+        for name, expected in component_paths.items():
+            value = metadata_components.get(name)
+            if value and _normalize_env_model_dir(value) != _normalize_env_model_dir(expected):
+                raise RuntimeError(
+                    "FORMAL_RL_ENVMODEL=FAIL metadata component 路径不一致："
+                    f"{name} expected={expected} actual={value}"
+                )
+    source_log_dir = envcfg.environment_model_source_dir(metadata)
+    _require_inside_envmodel_root(source_log_dir, "source_log_dir")
+    _require_inside_envmodel_root(
+        os.path.join(source_log_dir, "reward_cost_contract.json"),
+        "reward_cost_contract",
+    )
+    _require_inside_envmodel_root(
+        os.path.join(source_log_dir, "training_context.json"),
+        "training_context",
+    )
+    return metadata
+
+
+def _candidate_score(candidate_dir, metadata):
+    metadata_path = os.path.join(candidate_dir, "metadata.json")
+    try:
+        metadata_mtime = os.path.getmtime(metadata_path)
+    except OSError:
+        metadata_mtime = 0.0
+    return (
+        metadata_mtime,
+        int(metadata.get("latent_pretrain_step", 0)),
+        int(metadata.get("collection_step", 0)),
+        int(metadata.get("replay_samples", 0)),
+        candidate_dir,
+    )
+
+
+def _validate_envmodel_candidate_contract(candidate_dir):
+    metadata = _read_envmodel_candidate_metadata(candidate_dir)
+    contract = envcfg.load_environment_model_contract(metadata)
+    context = envcfg.load_environment_model_context(metadata)
+    env_params = envcfg.clone_config_value(USER_ENVIRONMENT_PARAMS)
+    algo_config = envcfg.clone_config_value(USER_ALGORITHM_CONFIG)
+    envcfg.apply_environment_model_contract(env_params, contract)
+    envcfg.apply_environment_model_training_context(env_params, context)
+    runtime_summary = _formal_runtime_environment_overrides_for(env_params)
+    envcfg.validate_formal_rl_locked_to_envmodel(
+        env_params,
+        algo_config,
+        contract,
+        context,
+    )
+    _validate_formal_runtime_envmodel_binding_for(
+        env_params,
+        algo_config,
+        runtime_summary,
+    )
+    return metadata, contract, context
+
+
+def _select_formal_envmodel_candidate():
+    failures = []
+    compatible = []
+    for candidate_dir in _envmodel_candidate_dirs(USER_ENV_MODEL_DIR):
+        try:
+            metadata, contract, context = _validate_envmodel_candidate_contract(candidate_dir)
+        except Exception as exc:
+            failures.append(f"{candidate_dir}: {exc}")
+            continue
+        compatible.append(
+            (
+                _candidate_score(candidate_dir, metadata),
+                candidate_dir,
+                metadata,
+                contract,
+                context,
+            )
+        )
+    if not compatible:
+        detail = "; ".join(failures[:5]) if failures else "未发现完整候选目录"
+        raise RuntimeError(
+            "FORMAL_RL_ENVMODEL=FAIL 没有契约匹配的完整环境模型；"
+            f"root={_envmodel_root_dir()} detail={detail}"
+        )
+    compatible.sort(reverse=True)
+    _, candidate_dir, metadata, contract, context = compatible[0]
+    return candidate_dir, metadata, contract, context
+
+
 def _fixed_envmodel_replay_buffer_path():
-    return os.path.join(USER_ENV_MODEL_DIR, "replay_buffer.pt")
+    return os.path.join(USER_SELECTED_ENV_MODEL_SOURCE_DIR, "replay_buffer.pt")
 
 
 def _load_envmodel_replay_action_stats(metadata):
@@ -739,51 +916,47 @@ def _bind_formal_start_action_warmup_to_envmodel(metadata):
         logger.write_event("formal_envmodel_replay_action_bound", stats)
 
 
-def _apply_formal_rl_runtime_environment_overrides():
-    global USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY
-
+def _formal_runtime_environment_overrides_for(env_params):
     shared_terminal = envcfg.shared_boundary_terminal_contract()
     contract_npc_vehicles = max(
         0,
-        int(USER_ENVIRONMENT_PARAMS.get("number_of_vehicles", 0)),
+        int(env_params.get("number_of_vehicles", 0)),
     )
     contract_minimum_spawned = max(
         0,
-        int(USER_ENVIRONMENT_PARAMS.get("minimum_spawned_npc_vehicles", 0)),
+        int(env_params.get("minimum_spawned_npc_vehicles", 0)),
     )
-    USER_ENVIRONMENT_PARAMS["number_of_vehicles"] = contract_npc_vehicles
-    USER_ENVIRONMENT_PARAMS["minimum_spawned_npc_vehicles"] = contract_minimum_spawned
-    USER_ENVIRONMENT_PARAMS["spectator"] = False
-    USER_ENVIRONMENT_PARAMS["align_start_yaw_to_road"] = True
-    USER_ENVIRONMENT_PARAMS["formal_align_start_yaw_to_road"] = True
-    USER_ENVIRONMENT_PARAMS["formal_envmodel_reset_warmup"] = bool(
+    env_params["number_of_vehicles"] = contract_npc_vehicles
+    env_params["minimum_spawned_npc_vehicles"] = contract_minimum_spawned
+    env_params["spectator"] = False
+    env_params["align_start_yaw_to_road"] = True
+    env_params["formal_align_start_yaw_to_road"] = True
+    env_params["formal_envmodel_reset_warmup"] = bool(
         USER_FORMAL_ENVMODEL_RESET_WARMUP
     )
-    USER_ENVIRONMENT_PARAMS["formal_envmodel_reset_speed_cap_mps"] = (
+    env_params["formal_envmodel_reset_speed_cap_mps"] = (
         envcfg.USER_FORMAL_ENVMODEL_RESET_SPEED_CAP_MPS
     )
-    USER_ENVIRONMENT_PARAMS["steer_safety_clamp"] = (
+    env_params["steer_safety_clamp"] = (
         envcfg.USER_FORMAL_STEER_SAFETY_CLAMP
     )
-    USER_ENVIRONMENT_PARAMS["adaptive_control_enabled"] = False
-    USER_ENVIRONMENT_PARAMS["formal_terminate_on_offroad"] = (
+    env_params["adaptive_control_enabled"] = False
+    env_params["formal_terminate_on_offroad"] = (
         envcfg.USER_FORMAL_TERMINATE_ON_OFFROAD
     )
     for key, value in shared_terminal.items():
-        USER_ENVIRONMENT_PARAMS[key] = envcfg.clone_config_value(value)
-    USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY = {
+        env_params[key] = envcfg.clone_config_value(value)
+    return {
         "contract_number_of_vehicles": contract_npc_vehicles,
         "contract_minimum_spawned_npc_vehicles": contract_minimum_spawned,
         "runtime_number_of_vehicles": contract_npc_vehicles,
         "runtime_minimum_spawned_npc_vehicles": contract_minimum_spawned,
-        "runtime_carla_ue4_window": USER_ENVIRONMENT_PARAMS["show_carla_ue4_window"],
-        "runtime_pygame_window": USER_ENVIRONMENT_PARAMS["show_pygame_window"],
-        "runtime_opencv_display": USER_ENVIRONMENT_PARAMS["show_opencv_display"],
-        "runtime_reward_cost_window": USER_ENVIRONMENT_PARAMS[
-            "show_formal_reward_window"
-        ],
+        "runtime_carla_ue4_window": env_params["show_carla_ue4_window"],
+        "runtime_pygame_window": env_params["show_pygame_window"],
+        "runtime_opencv_display": env_params["show_opencv_display"],
+        "runtime_reward_cost_window": env_params["show_formal_reward_window"],
         "runtime_spectator": False,
-        "runtime_no_rendering_mode": USER_ENVIRONMENT_PARAMS["carla_no_rendering_mode"],
+        "runtime_no_rendering_mode": env_params["carla_no_rendering_mode"],
         "runtime_align_start_yaw_to_road": True,
         "runtime_formal_envmodel_reset_warmup": bool(USER_FORMAL_ENVMODEL_RESET_WARMUP),
         "runtime_formal_envmodel_reset_speed_cap_mps": (
@@ -792,31 +965,39 @@ def _apply_formal_rl_runtime_environment_overrides():
         "runtime_steer_safety_clamp": envcfg.USER_FORMAL_STEER_SAFETY_CLAMP,
         "runtime_adaptive_control_enabled": False,
         "runtime_offroad_terminal": bool(
-            USER_ENVIRONMENT_PARAMS["formal_terminate_on_offroad"]
-            and USER_ENVIRONMENT_PARAMS["terminate_on_offroad"]
+            env_params["formal_terminate_on_offroad"]
+            and env_params["terminate_on_offroad"]
         ),
         "runtime_route_deviation_terminal": bool(
-            USER_ENVIRONMENT_PARAMS["formal_terminate_on_route_deviation"]
-            and USER_ENVIRONMENT_PARAMS["terminate_on_route_deviation"]
+            env_params["formal_terminate_on_route_deviation"]
+            and env_params["terminate_on_route_deviation"]
         ),
         "runtime_solid_or_offroad_terminal": bool(
-            USER_ENVIRONMENT_PARAMS["formal_terminate_on_solid_or_offroad"]
+            env_params["formal_terminate_on_solid_or_offroad"]
         ),
         "runtime_solid_line_touch_terminal": bool(
-            USER_ENVIRONMENT_PARAMS["formal_terminate_on_solid_or_offroad"]
+            env_params["formal_terminate_on_solid_or_offroad"]
         ),
         "runtime_route_deviation_required_for_solid_line_touch": False,
         "runtime_route_deviation_detector": True,
         "runtime_route_deviation_terminal_distance_m": float(
-            USER_ENVIRONMENT_PARAMS["route_deviation_terminal_distance"]
+            env_params["route_deviation_terminal_distance"]
         ),
         "runtime_route_deviation_grace_steps": int(
-            USER_ENVIRONMENT_PARAMS["route_deviation_grace_steps"]
+            env_params["route_deviation_grace_steps"]
         ),
         "runtime_solid_or_offroad_terminal_grace_steps": int(
-            USER_ENVIRONMENT_PARAMS["solid_or_offroad_terminal_grace_steps"]
+            env_params["solid_or_offroad_terminal_grace_steps"]
         ),
     }
+
+
+def _apply_formal_rl_runtime_environment_overrides():
+    global USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY
+
+    USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY = (
+        _formal_runtime_environment_overrides_for(USER_ENVIRONMENT_PARAMS)
+    )
 
 
 def _validate_gpu0_preflight():
@@ -834,139 +1015,153 @@ def _validate_gpu0_preflight():
     torch.cuda.set_device(0)
 
 
-def _validate_formal_runtime_envmodel_binding():
+def _validate_formal_runtime_envmodel_binding_for(
+    env_params,
+    algo_config,
+    runtime_summary,
+):
     errors = []
     expected_npc_vehicles = int(
-        USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY.get(
+        runtime_summary.get(
             "contract_number_of_vehicles",
             USER_FORMAL_RUNTIME_NPC_VEHICLES,
         )
     )
     expected_minimum_spawned = int(
-        USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY.get(
+        runtime_summary.get(
             "contract_minimum_spawned_npc_vehicles",
             USER_FORMAL_RUNTIME_MINIMUM_SPAWNED_NPC_VEHICLES,
         )
     )
-    if (
-        int(USER_ENVIRONMENT_PARAMS.get("number_of_vehicles", -1))
-        != expected_npc_vehicles
-    ):
+    if int(env_params.get("number_of_vehicles", -1)) != expected_npc_vehicles:
         errors.append(
-            f"number_of_vehicles={USER_ENVIRONMENT_PARAMS.get('number_of_vehicles')}"
+            f"number_of_vehicles={env_params.get('number_of_vehicles')}"
             f" expected={expected_npc_vehicles}"
         )
     if (
-        int(USER_ENVIRONMENT_PARAMS.get("minimum_spawned_npc_vehicles", -1))
+        int(env_params.get("minimum_spawned_npc_vehicles", -1))
         != expected_minimum_spawned
     ):
         errors.append(
             "minimum_spawned_npc_vehicles="
-            f"{USER_ENVIRONMENT_PARAMS.get('minimum_spawned_npc_vehicles')}"
+            f"{env_params.get('minimum_spawned_npc_vehicles')}"
             f" expected={expected_minimum_spawned}"
         )
-    target_speed = float(USER_ENVIRONMENT_PARAMS.get("target_speed_mps", 0.0))
+    target_speed = float(env_params.get("target_speed_mps", 0.0))
     if abs(target_speed - 5.555555555555555) > 1e-6:
         errors.append(f"target_speed_mps={target_speed}")
-    if list(USER_ENVIRONMENT_PARAMS.get("continuous_accel_range", [])) != [-3.0, 3.0]:
+    if list(env_params.get("continuous_accel_range", [])) != [-3.0, 3.0]:
         errors.append(
             "continuous_accel_range="
-            f"{USER_ENVIRONMENT_PARAMS.get('continuous_accel_range')}"
+            f"{env_params.get('continuous_accel_range')}"
         )
-    if list(USER_ENVIRONMENT_PARAMS.get("continuous_steer_range", [])) != [-1.0, 1.0]:
+    if list(env_params.get("continuous_steer_range", [])) != [-1.0, 1.0]:
         errors.append(
             "continuous_steer_range="
-            f"{USER_ENVIRONMENT_PARAMS.get('continuous_steer_range')}"
+            f"{env_params.get('continuous_steer_range')}"
         )
-    start = list(USER_ENVIRONMENT_PARAMS.get("start", []))
+    start = list(env_params.get("start", []))
     if (
         len(start) < 6
         or abs(float(start[5]) - float(envcfg.USER_EGO_START_YAW_DEG)) > 1e-6
     ):
         errors.append(f"start_yaw={start[5] if len(start) >= 6 else None}")
-    if not bool(USER_ENVIRONMENT_PARAMS.get("formal_align_start_yaw_to_road", False)):
+    if not bool(env_params.get("formal_align_start_yaw_to_road", False)):
         errors.append("formal_align_start_yaw_to_road=False")
-    if not bool(USER_ENVIRONMENT_PARAMS.get("align_start_yaw_to_road", False)):
+    if not bool(env_params.get("align_start_yaw_to_road", False)):
         errors.append("align_start_yaw_to_road=False")
-    if bool(USER_ENVIRONMENT_PARAMS.get("formal_envmodel_reset_warmup", False)) != bool(
+    if bool(env_params.get("formal_envmodel_reset_warmup", False)) != bool(
         USER_FORMAL_ENVMODEL_RESET_WARMUP
     ):
         errors.append(
             "formal_envmodel_reset_warmup="
-            f"{USER_ENVIRONMENT_PARAMS.get('formal_envmodel_reset_warmup')}"
+            f"{env_params.get('formal_envmodel_reset_warmup')}"
         )
-    if bool(USER_ENVIRONMENT_PARAMS.get("adaptive_control_enabled", True)):
+    if bool(env_params.get("adaptive_control_enabled", True)):
         errors.append("adaptive_control_enabled=True")
-    if bool(USER_ENVIRONMENT_PARAMS.get("steer_safety_clamp", False)):
+    if bool(env_params.get("steer_safety_clamp", False)):
         errors.append("steer_safety_clamp=True")
-    if bool(USER_ALGORITHM_CONFIG.get("formal_adaptive_action_envelope", False)):
+    if bool(algo_config.get("formal_adaptive_action_envelope", False)):
         errors.append("formal_adaptive_action_envelope=True")
     try:
         envcfg.validate_shared_boundary_terminal_contract(
-            USER_ENVIRONMENT_PARAMS, "formal_rl.runtime_environment"
+            env_params, "formal_rl.runtime_environment"
         )
     except RuntimeError as exc:
         errors.append(str(exc))
-    min_start_accel = float(USER_ALGORITHM_CONFIG.get("formal_min_start_accel", 0.0))
-    if int(USER_ALGORITHM_CONFIG.get("formal_min_start_accel_steps", 0)) > 0 and not (
+    min_start_accel = float(algo_config.get("formal_min_start_accel", 0.0))
+    if int(algo_config.get("formal_min_start_accel_steps", 0)) > 0 and not (
         USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN
         <= min_start_accel
         <= USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX
     ):
         errors.append(f"formal_min_start_accel={min_start_accel}")
     initial_steer_limit = float(
-        USER_ALGORITHM_CONFIG.get("formal_initial_steer_limit", 0.0)
+        algo_config.get("formal_initial_steer_limit", 0.0)
     )
-    if int(USER_ALGORITHM_CONFIG.get("formal_action_warmup_steps", 0)) > 0 and not (
+    if int(algo_config.get("formal_action_warmup_steps", 0)) > 0 and not (
         USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN
         <= initial_steer_limit
         <= USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX
     ):
         errors.append(f"formal_initial_steer_limit={initial_steer_limit}")
     steer_throttle_threshold = float(
-        USER_ALGORITHM_CONFIG.get("formal_steer_throttle_threshold", 0.0)
+        algo_config.get("formal_steer_throttle_threshold", 0.0)
     )
     if abs(steer_throttle_threshold - 1.0) > 1e-6:
         errors.append(f"formal_steer_throttle_threshold={steer_throttle_threshold}")
     steer_throttle_cap = float(
-        USER_ALGORITHM_CONFIG.get("formal_steer_throttle_cap", 0.0)
+        algo_config.get("formal_steer_throttle_cap", 0.0)
     )
     if abs(steer_throttle_cap - 1.0) > 1e-6:
         errors.append(f"formal_steer_throttle_cap={steer_throttle_cap}")
-    if not bool(USER_ENVIRONMENT_PARAMS.get("formal_terminate_on_offroad", False)):
+    if not bool(env_params.get("formal_terminate_on_offroad", False)):
         errors.append("formal_terminate_on_offroad=False")
-    if not bool(USER_ENVIRONMENT_PARAMS.get("terminate_on_route_deviation", False)):
+    if not bool(env_params.get("terminate_on_route_deviation", False)):
         errors.append("terminate_on_route_deviation=False")
     route_deviation_terminal_distance = float(
-        USER_ENVIRONMENT_PARAMS.get("route_deviation_terminal_distance", 0.0)
+        env_params.get("route_deviation_terminal_distance", 0.0)
     )
     if abs(route_deviation_terminal_distance - 6.0) > 1e-6:
         errors.append(
             f"route_deviation_terminal_distance={route_deviation_terminal_distance}"
         )
-    if int(USER_ENVIRONMENT_PARAMS.get("route_deviation_grace_steps", -1)) != 0:
+    if int(env_params.get("route_deviation_grace_steps", -1)) != 0:
         errors.append(
             "route_deviation_grace_steps="
-            f"{USER_ENVIRONMENT_PARAMS.get('route_deviation_grace_steps')}"
+            f"{env_params.get('route_deviation_grace_steps')}"
         )
     if (
-        int(USER_ENVIRONMENT_PARAMS.get("solid_or_offroad_terminal_grace_steps", -1))
+        int(env_params.get("solid_or_offroad_terminal_grace_steps", -1))
         != 0
     ):
         errors.append(
             "solid_or_offroad_terminal_grace_steps="
-            f"{USER_ENVIRONMENT_PARAMS.get('solid_or_offroad_terminal_grace_steps')}"
+            f"{env_params.get('solid_or_offroad_terminal_grace_steps')}"
         )
     if errors:
         raise RuntimeError("FORMAL_RL_RUNTIME_BINDING=FAIL " + "; ".join(errors))
 
 
+def _validate_formal_runtime_envmodel_binding():
+    _validate_formal_runtime_envmodel_binding_for(
+        USER_ENVIRONMENT_PARAMS,
+        USER_ALGORITHM_CONFIG,
+        USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY,
+    )
+
+
 def _prepare_locked_environment_model():
-    metadata = envcfg.load_environment_model_metadata()
-    _validate_formal_rl_envmodel_metadata(metadata)
+    global USER_SELECTED_ENV_MODEL_SOURCE_DIR
+
+    (
+        USER_SELECTED_ENV_MODEL_SOURCE_DIR,
+        metadata,
+        contract,
+        context,
+    ) = _select_formal_envmodel_candidate()
+    USER_CLI_DEFAULTS["env_model_source_dir"] = USER_SELECTED_ENV_MODEL_SOURCE_DIR
     _bind_formal_start_action_warmup_to_envmodel(metadata)
-    contract = envcfg.load_environment_model_contract(metadata)
-    context = envcfg.load_environment_model_context(metadata)
     envcfg.apply_environment_model_contract(USER_ENVIRONMENT_PARAMS, contract)
     envcfg.apply_environment_model_training_context(USER_ENVIRONMENT_PARAMS, context)
     _apply_formal_rl_runtime_environment_overrides()
@@ -989,6 +1184,7 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"INITIAL_COLLECTION_STEPS={USER_CLI_DEFAULTS['initial_collection_steps']}")
     print(f"INITIAL_LEARNING_STEPS={USER_CLI_DEFAULTS['initial_learning_steps']}")
     print(f"ENV_MODEL_DIR={USER_ENV_MODEL_DIR}")
+    print(f"ENV_MODEL_SELECTED_DIR={USER_SELECTED_ENV_MODEL_SOURCE_DIR}")
     print(f"ENV_MODEL_SOURCE={metadata.get('source_log_dir')}")
     print(f"NUM_STEPS={USER_NUM_STEPS}")
     print(f"FORMAL_RESET_WARMUP={USER_FORMAL_ENVMODEL_RESET_WARMUP}")
@@ -1121,7 +1317,8 @@ def _run_formal_rl_preflight(argv=None):
         f"env_model_dir={USER_ENV_MODEL_DIR} "
         f"env_model_phase={metadata.get('phase')} "
         f"collection_step={metadata.get('collection_step')} "
-        f"latent_pretrain_step={metadata.get('latent_pretrain_step')}"
+        f"latent_pretrain_step={metadata.get('latent_pretrain_step')} "
+        f"selected_env_model_dir={USER_SELECTED_ENV_MODEL_SOURCE_DIR}"
     )
 
 

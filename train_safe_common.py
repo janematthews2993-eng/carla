@@ -1569,7 +1569,9 @@ def cli(
     parser = build_parser(default_overrides=default_overrides)
     args = parser.parse_args(argv)
     args.training_phase = training_phase
-    args.env_model_source_dir = args.env_model_dir
+    args.env_model_source_dir = (
+        getattr(args, "env_model_source_dir", None) or args.env_model_dir
+    )
     args.algo_config_overrides = algo_config_overrides or {}
     args.environment_params_overrides = (
         envcfg.clone_config_value(environment_params_overrides)

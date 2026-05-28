@@ -231,6 +231,50 @@ def test_formal_rl_accepts_console_progress_only_cli():
     assert args.console_progress_only is True
 
 
+def test_formal_envmodel_scan_only_accepts_complete_candidate(tmp_path, monkeypatch):
+    root = tmp_path / "envmodel"
+    incomplete = root / "incomplete"
+    complete = root / "complete"
+    incomplete.mkdir(parents=True)
+    complete.mkdir(parents=True)
+    for filename in train_ego_rl.FORMAL_ENV_MODEL_REQUIRED_FILES:
+        (complete / filename).write_text("", encoding="utf-8")
+    (incomplete / "metadata.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(train_ego_rl, "USER_ENV_MODEL_DIR", str(root))
+
+    assert train_ego_rl._envmodel_candidate_dirs() == [str(complete.resolve())]
+
+
+def test_formal_envmodel_selected_source_survives_cli_defaults(
+    tmp_path,
+    monkeypatch,
+):
+    root = tmp_path / "envmodel"
+    selected = root / "selected"
+    selected.mkdir(parents=True)
+    captured = {}
+    defaults = dict(
+        train_ego_rl.USER_CLI_DEFAULTS,
+        env_model_dir=str(root),
+        env_model_source_dir=str(selected),
+    )
+
+    def capture_main(args):
+        captured["args"] = args
+
+    monkeypatch.setattr(train_safe_common, "main", capture_main)
+
+    train_safe_common.cli(
+        argv=[],
+        training_phase=train_ego_rl.FORMAL_RL_TRAINING_PHASE,
+        default_overrides=defaults,
+        algo_config_overrides={},
+        environment_params_overrides={},
+    )
+
+    assert captured["args"].env_model_source_dir == str(selected)
+
+
 def test_formal_rl_rejects_replay_warmup_without_collection(monkeypatch):
     monkeypatch.delenv(train_safe_common.SAFE_E2E_EXPECT_ENTRYPOINT_ENV, raising=False)
     monkeypatch.delenv(train_safe_common.SAFE_E2E_EXPECT_PHASE_ENV, raising=False)
