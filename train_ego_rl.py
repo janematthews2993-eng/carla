@@ -28,6 +28,17 @@ USER_RUN_NAME = "active"
 # 正式 RL 总环境步数：对应论文正式训练到 300000 个环境步。
 USER_NUM_STEPS = 300000
 
+# 正式 RL 启动模式按钮：
+# 1 = 忽略已有正式 RL 断点，创建新的 training_runs/roundabout/active-formal-*，
+#     从 0 环境步重新训练到 USER_NUM_STEPS。
+# 2 = 自动查找 training_runs/roundabout/active-* 下最新未完成断点，
+#     从该断点最后环境步继续训练到 USER_NUM_STEPS；若找不到断点则自动新开训练。
+USER_RL_TRAINING_START_BUTTON = 1
+USER_RL_TRAINING_START_BUTTON_OPTIONS = {
+    1: "restart_formal_rl",
+    2: "resume_latest_unfinished",
+}
+
 # 正式 RL 每回合 reset 前是否用 envmodel 同分布 route-guided PID 做短暂预热。
 # True 更稳定；False 更纯粹，但冷启动更容易停死或偏航。
 USER_FORMAL_ENVMODEL_RESET_WARMUP = False
@@ -88,8 +99,10 @@ USER_RECORD_INTERVAL = 10**3
 # 每次评估的回合数：控制一次评估跑多少个 episode。
 USER_NUM_EVAL_EPISODES = 10
 
-# 自动保存间隔；正式 RL 固定 1000 env steps，保证早期中断可恢复。
-USER_CHECKPOINT_INTERVAL = 1000
+# 自动保存间隔：
+# 0 = 根据 USER_NUM_STEPS 自动计算断点和模型快照间隔，latest 断点、archive 快照、
+# replay_buffer、progress.json 和 TensorBoard 日志都保存到当前项目 training_runs/ 下。
+USER_CHECKPOINT_INTERVAL = 0
 
 # 每阶段最多保留的 checkpoint 数。
 USER_CHECKPOINT_KEEP = 5
@@ -172,15 +185,6 @@ USER_ENV_STEPS_PER_TRAIN_STEP = 20
 # actor 更新间隔：critic/safety critic 每次更新，actor 每 N 次 SAC 更新一次，避免正式 RL
 # 冷启动后 actor 在少量失败样本上外推到满舵或满刹边界。
 USER_FORMAL_ACTOR_UPDATE_INTERVAL = 20
-
-# ------------------------------------------------------------------------------
-# 启动模式
-# ------------------------------------------------------------------------------
-# 正式 RL 启动按钮：固定从已完成 envmodel 新开正式 RL，禁止续训绕过 envmodel 载入。
-USER_RL_TRAINING_START_BUTTON = 1
-USER_RL_TRAINING_START_BUTTON_OPTIONS = {
-    1: "restart_formal_rl",
-}
 
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False

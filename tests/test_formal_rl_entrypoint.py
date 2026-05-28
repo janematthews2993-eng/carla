@@ -111,7 +111,11 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["total_reward_ema_window"] == 50
     assert config["train_steps_per_iter"] == 20
     assert config["env_steps_per_train_step"] == 20
-    assert args.checkpoint_interval == 1000
+    assert train_ego_rl.USER_CHECKPOINT_INTERVAL == 0
+    assert args.checkpoint_interval == envcfg._resolved_checkpoint_interval(
+        train_ego_rl.USER_RUNTIME_CONFIG
+    )
+    assert args.checkpoint_interval == 5000
     assert args.console_progress_only is False
     assert os.path.realpath(args.env_model_dir) == os.path.realpath(
         os.path.join(ROOT_DIR, "envmodel")
@@ -122,6 +126,67 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
 
 def test_formal_rl_static_lock_accepts_neutral_actor_controls():
     train_ego_rl._validate_formal_rl_static_locks()
+
+
+def test_train_ego_rl_default_button_starts_fresh_formal_rl():
+    assert train_ego_rl.USER_RL_TRAINING_START_BUTTON == 1
+    assert train_ego_rl.USER_RL_TRAINING_START_BUTTON_OPTIONS == {
+        1: "restart_formal_rl",
+        2: "resume_latest_unfinished",
+    }
+    assert train_ego_rl.USER_CLI_DEFAULTS["training_start_mode"] == "restart_formal_rl"
+    assert train_ego_rl.USER_CLI_DEFAULTS["resume_training"] is False
+
+
+def test_train_ego_rl_button_two_resumes_latest_unfinished_checkpoint(tmp_path):
+    runtime_config = dict(
+        train_ego_rl.USER_RUNTIME_CONFIG,
+        output_root=str(tmp_path),
+        run_name="active",
+        num_steps=100,
+        rl_training_start_button=2,
+        rl_training_start_button_options=train_ego_rl.USER_RL_TRAINING_START_BUTTON_OPTIONS,
+    )
+
+    for run_name, step, mtime in (
+        ("active-formal-old", 40, 1000),
+        ("active-formal-new", 60, 2000),
+        ("other-formal-new", 80, 3000),
+    ):
+        run_dir = tmp_path / "roundabout" / run_name
+        checkpoint_path = run_dir / "checkpoints" / "latest.pt"
+        progress_path = run_dir / "results" / "progress.json"
+        checkpoint_path.parent.mkdir(parents=True)
+        progress_path.parent.mkdir(parents=True)
+        checkpoint_path.write_bytes(b"checkpoint")
+        progress_path.write_text(
+            json.dumps(
+                {
+                    "phase": "formal_rl_training",
+                    "formal_rl_env_step": step,
+                }
+            ),
+            encoding="utf-8",
+        )
+        os.utime(checkpoint_path, (mtime, mtime))
+
+    run_name, start_mode, resume_training = envcfg.resolve_formal_run_defaults(
+        runtime_config
+    )
+
+    assert run_name == "active-formal-new"
+    assert start_mode == "resume_latest"
+    assert resume_training is True
+
+
+def test_train_ego_rl_auto_checkpoint_interval_follows_num_steps():
+    runtime_config = dict(
+        train_ego_rl.USER_RUNTIME_CONFIG,
+        checkpoint_interval=0,
+        num_steps=2000,
+    )
+
+    assert envcfg._resolved_checkpoint_interval(runtime_config) == 100
 
 
 def test_formal_rl_visualization_cli_cannot_override_phase_lock():
