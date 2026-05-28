@@ -39,6 +39,16 @@ USER_RL_TRAINING_START_BUTTON_OPTIONS = {
     2: "resume_latest_unfinished",
 }
 
+# 断点自动保存间隔按钮：
+# 0 = 根据 USER_NUM_STEPS 自动计算断点和模型快照间隔；
+# 正数 = 每隔指定环境步保存一次 latest 断点、archive 断点、模型快照和 replay buffer。
+# 所有断点、模型快照、progress.json、TensorBoard 日志都保存到当前项目 training_runs/ 下。
+USER_CHECKPOINT_INTERVAL = 0
+
+# 断点保留数量按钮：每个训练阶段最多保留多少份 archive 断点和模型快照；
+# latest.pt 始终保留，用于模式 2 自动续训。
+USER_CHECKPOINT_KEEP = 5
+
 # 正式 RL 每回合 reset 前是否用 envmodel 同分布 route-guided PID 做短暂预热。
 # True 更稳定；False 更纯粹，但冷启动更容易停死或偏航。
 USER_FORMAL_ENVMODEL_RESET_WARMUP = False
@@ -98,14 +108,6 @@ USER_RECORD_INTERVAL = 10**3
 
 # 每次评估的回合数：控制一次评估跑多少个 episode。
 USER_NUM_EVAL_EPISODES = 10
-
-# 自动保存间隔：
-# 0 = 根据 USER_NUM_STEPS 自动计算断点和模型快照间隔，latest 断点、archive 快照、
-# replay_buffer、progress.json 和 TensorBoard 日志都保存到当前项目 training_runs/ 下。
-USER_CHECKPOINT_INTERVAL = 0
-
-# 每阶段最多保留的 checkpoint 数。
-USER_CHECKPOINT_KEEP = 5
 
 # 训练成功后是否导出 TensorBoard 图片。
 USER_EXPORT_TENSORBOARD_IMAGES = True
