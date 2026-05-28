@@ -2003,9 +2003,11 @@ def make_cli_defaults(phase, runtime_config):
 
 
 def _resolved_checkpoint_interval(runtime_config):
-    checkpoint_interval = _runtime_value(runtime_config, "checkpoint_interval")
-    if checkpoint_interval and checkpoint_interval > 0:
-        return int(checkpoint_interval)
+    checkpoint_interval = int(_runtime_value(runtime_config, "checkpoint_interval"))
+    if checkpoint_interval < 0:
+        raise ValueError("checkpoint_interval 必须为 0 或正整数。")
+    if checkpoint_interval > 0:
+        return checkpoint_interval
     num_steps = int(_runtime_value(runtime_config, "num_steps"))
     action_repeat = int(USER_ACTION_REPEAT)
     return max(action_repeat, min(5000, max(1, num_steps // 20)))

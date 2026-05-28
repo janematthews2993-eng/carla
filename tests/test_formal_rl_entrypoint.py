@@ -189,6 +189,16 @@ def test_train_ego_rl_auto_checkpoint_interval_follows_num_steps():
     assert envcfg._resolved_checkpoint_interval(runtime_config) == 100
 
 
+def test_train_ego_rl_custom_checkpoint_interval_is_used_directly():
+    runtime_config = dict(
+        train_ego_rl.USER_RUNTIME_CONFIG,
+        checkpoint_interval=1234,
+        num_steps=2000,
+    )
+
+    assert envcfg._resolved_checkpoint_interval(runtime_config) == 1234
+
+
 def test_formal_rl_visualization_cli_cannot_override_phase_lock():
     args = _formal_args(
         [
