@@ -97,3 +97,26 @@ def test_carla_launch_reuses_responsive_existing_server(monkeypatch, tmp_path):
 
     assert proc is None
     assert calls == ["recover"]
+
+
+def test_managed_carla_server_without_auto_start_waits_for_existing_server(monkeypatch):
+    calls = []
+
+    monkeypatch.setattr(
+        carla_server,
+        "wait_for_carla",
+        lambda **kwargs: calls.append(kwargs) or "0.9.16",
+    )
+
+    with carla_server.managed_carla_server(
+        auto_start=False,
+        host="127.0.0.1",
+        port=2000,
+        timeout=7,
+        town="Town03",
+    ):
+        pass
+
+    assert calls == [
+        {"host": "127.0.0.1", "port": 2000, "timeout": 7, "town": "Town03"}
+    ]

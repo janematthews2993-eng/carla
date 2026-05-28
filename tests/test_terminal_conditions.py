@@ -70,6 +70,23 @@ def test_carla_time_out_text_is_recoverable_timeout():
     assert _is_carla_timeout_exception(exc)
 
 
+def test_carla_client_connect_raises_after_configured_timeout(monkeypatch):
+    env = object.__new__(CarlaEnv)
+    env.town = "Town03"
+    env.carla_connect_timeout = 0.01
+    env.carla_client_timeout = 0.01
+    env.carla_connect_retry_sleep = 0.0
+
+    class FailingClient:
+        def __init__(self, host, port):
+            raise RuntimeError(f"refused {host}:{port}")
+
+    monkeypatch.setattr(carla_env_module.carla, "Client", FailingClient)
+
+    with pytest.raises(RuntimeError, match="CARLA connection failed"):
+        env._make_carla_client("127.0.0.1", 2000)
+
+
 def _base_control_env(collection_mode=True, speed=0.0):
     env = object.__new__(CarlaEnv)
     env.action_space = SimpleNamespace(

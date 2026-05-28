@@ -531,6 +531,8 @@ def managed_carla_server(
             reuse_running=reuse_running,
             cleanup_timeout=cleanup_timeout,
         )
+    else:
+        wait_for_carla(host=host, port=port, timeout=timeout, town=town)
     try:
         yield
     finally:

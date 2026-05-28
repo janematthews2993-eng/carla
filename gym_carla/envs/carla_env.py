@@ -83,6 +83,12 @@ class CarlaEnv(gym.Env):
         self.dt = self.rl_dt / self.physics_ticks_per_step
         self.port = params['port']
         self.traffic_manager_port = int(params['traffic_manager_port'])
+        self.carla_connect_timeout = float(
+            params.get(
+                "carla_connect_timeout",
+                max(30.0, params["carla_client_timeout"]),
+            )
+        )
         self.carla_client_timeout = float(params['carla_client_timeout'])
         self.carla_destroy_timeout = float(params['carla_destroy_timeout'])
         self.formal_runtime_client_timeout = max(self.carla_client_timeout, 60.0)
@@ -1878,7 +1884,9 @@ class CarlaEnv(gym.Env):
         """
         Get a random carla position on the line between start and dest.
         """
-        while True:
+        deadline = time.monotonic() + max(1.0, self.carla_connect_timeout)
+        last_error = None
+        while time.monotonic() < deadline:
             try:
                 print("Connecting to Carla server...")
                 self.client = carla.Client(host, port)
@@ -1887,12 +1895,26 @@ class CarlaEnv(gym.Env):
                 self.world = self.client.load_world(self.town)
                 self.map = self.world.get_map()
                 break
-            except Exception:
+            except Exception as exc:
+                last_error = exc
                 print(
                     "Fail to connect to carla-server...sleeping for "
                     f"{self.carla_connect_retry_sleep:.1f}"
                 )
-                time.sleep(self.carla_connect_retry_sleep)
+                time.sleep(
+                    min(
+                        self.carla_connect_retry_sleep,
+                        max(0.0, deadline - time.monotonic()),
+                    )
+                )
+        else:
+            raise RuntimeError(
+                "CARLA connection failed: "
+                f"host={host} port={port} town={self.town} "
+                f"connect_timeout={self.carla_connect_timeout:.1f}s "
+                f"client_timeout={self.carla_client_timeout:.1f}s "
+                f"last_error={last_error}"
+            ) from last_error
         print("=====Connecting sucess !!=====")
     
     def _set_traffic_manager(self):

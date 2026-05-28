@@ -112,6 +112,7 @@ USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW = True
 USER_CARLA_PORT = 2000  # CARLA RPC 端口。
 USER_TRAFFIC_MANAGER_PORT = 8000  # Traffic Manager 端口，对齐下载目录默认值。
 USER_CARLA_START_TIMEOUT = 180  # 等待 CARLA 服务启动的最长秒数。
+USER_CARLA_CONNECT_TIMEOUT = 180  # 环境连接 CARLA 的最长秒数，禁止无限重试。
 USER_CARLA_CLIENT_TIMEOUT = 30.0  # CARLA client RPC 超时时间，单位秒。
 USER_CARLA_DESTROY_TIMEOUT = 10.0  # 批量销毁 actor 时的临时 RPC 超时时间，单位秒。
 USER_CARLA_CONNECT_RETRY_SLEEP = 2.0  # CARLA 连接失败后的重试等待时间，单位秒。
@@ -1413,6 +1414,7 @@ def _base_environment_params(runtime_config=None):
             "town": USER_TOWN,
             "dt": USER_ENV_DT,
             "traffic_manager_port": USER_TRAFFIC_MANAGER_PORT,
+            "carla_connect_timeout": USER_CARLA_CONNECT_TIMEOUT,
             "carla_client_timeout": USER_CARLA_CLIENT_TIMEOUT,
             "carla_destroy_timeout": USER_CARLA_DESTROY_TIMEOUT,
             "carla_connect_retry_sleep": USER_CARLA_CONNECT_RETRY_SLEEP,
