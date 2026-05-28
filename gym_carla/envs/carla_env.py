@@ -1026,10 +1026,14 @@ class CarlaEnv(gym.Env):
     def _vehicle_snapshots(self):
         ego_id = getattr(self.ego, "id", None)
         actors = []
-        try:
-            actors = list(self.world.get_actors().filter("vehicle.*"))
-        except Exception:
-            actors = list(getattr(self, "vehicle_list", []) or [])
+        tracked = list(getattr(self, "vehicle_list", []) or [])
+        if tracked:
+            actors = tracked
+        else:
+            try:
+                actors = list(self.world.get_actors().filter("vehicle.*"))
+            except Exception:
+                actors = tracked
         snapshots = []
         for actor in actors:
             if actor is None:

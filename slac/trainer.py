@@ -239,6 +239,7 @@ class Trainer:
 
         # Other parameters.
         self.action_repeat = settings.action_repeat
+        self._formal_scalar_interval_env_steps = max(int(self.action_repeat), 40)
         self.num_steps = settings.num_steps
         self.initial_collection_steps = settings.initial_collection_steps
         self.collection_curriculum_plan = self._json_ready(
@@ -2774,6 +2775,13 @@ class Trainer:
         steps_per_second = float(step_delta) / elapsed
         self._last_env_speed_time = now
         self._last_env_speed_step = int(step_env)
+        episode_summary = getattr(self.algo, "last_episode_summary", None)
+        scalar_due = (
+            int(step_env) % int(self._formal_scalar_interval_env_steps) == 0
+            or bool(episode_summary)
+        )
+        if not scalar_due:
+            return
         self.writer.add_scalar(
             "control/route_guided_used_train",
             float(info.get("route_guided_used", False)),
@@ -2950,7 +2958,6 @@ class Trainer:
                 float(vehicle_summary["repeated_control_vehicle_count"]),
                 step_env,
             )
-        episode_summary = getattr(self.algo, "last_episode_summary", None)
         if not episode_summary:
             return
         self.writer.add_scalar("episode/length_train", episode_summary["length"], step_env)

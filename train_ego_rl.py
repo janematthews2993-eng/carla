@@ -49,11 +49,13 @@ USER_CHECKPOINT_INTERVAL = 0
 # latest.pt 始终保留，用于模式 2 自动续训。
 USER_CHECKPOINT_KEEP = 5
 
-# 正式 RL 禁止 reset route-guided PID 预热；reset 只保留物理/传感器稳定 tick。
+# 正式 RL 每回合 reset 前是否用 envmodel 同分布 route-guided PID 做短暂预热。
+# True 更稳定；False 更纯粹，但冷启动更容易停死或偏航。
 USER_FORMAL_ENVMODEL_RESET_WARMUP = False
 
-# 正式 RL 前 1000 环境步只做受限随机探索；之后 ego 动作只来自 RL actor。
-USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 5000
+# 正式 RL 初始随机探索步数：对应论文/参考实现的随机策略交互采样，
+# 只用于在线探索，不做 BC、不做动作先验、不改变 envmodel 合约路线。
+USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 1000
 
 # 正式 RL 初始随机探索动作分布：只影响随机探索采样，不改变正式 actor 输出。
 USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL = 0.45
@@ -69,7 +71,7 @@ USER_FORMAL_BC_WARMUP_UPDATES = 0
 # 正式 RL 不做额外 critic 预热，避免偏离正式 RL 流程。
 USER_FORMAL_CRITIC_WARMUP_UPDATES = 0
 
-# 正式 RL actor 输出不做优化兜底；只允许缩放、合法范围 clip 和控制平滑。
+# 正式 RL 不做 actor 输出整形；动作完全来自 SAC actor。
 USER_FORMAL_ACTION_WARMUP_STEPS = 0
 USER_FORMAL_INITIAL_STEER_LIMIT = 1.00
 USER_FORMAL_STEER_LIMIT = 1.00
@@ -163,7 +165,7 @@ USER_LR_SAC = 5e-5
 # latent 学习率：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_LR_LATENT = 1e-4
 
-# 初始熵系数：控制 SAC 探索熵项初值，降低冷启动负加速度抖动。
+# 初始熵系数：控制 SAC 探索熵项初值。
 USER_START_ALPHA = 1e-2
 
 # 正式 RL 不训练 safety critic / lagrange。
@@ -187,7 +189,8 @@ USER_TRAIN_STEPS_PER_ITER = 10
 # 每轮训练对应的环境步跨度：控制环境交互和训练更新的节奏关系。
 USER_ENV_STEPS_PER_TRAIN_STEP = 40
 
-# actor 更新间隔：critic 每次更新，actor 每 N 次 SAC 更新一次。
+# actor 更新间隔：critic/safety critic 每次更新，actor 每 N 次 SAC 更新一次，避免正式 RL
+# 冷启动后 actor 在少量失败样本上外推到满舵或满刹边界。
 USER_FORMAL_ACTOR_UPDATE_INTERVAL = 40
 
 # 是否只在控制台输出简洁进度。
@@ -449,9 +452,7 @@ def _reject_formal_rl_collection_entry_cli_overrides(argv):
                 f"{option}={value!r}"
             )
         if arg in FORMAL_RL_FORBIDDEN_COLLECTION_ENTRY_VALUES:
-            raise RuntimeError(
-                f"train_ego_rl.py 禁止环境采集入口参数：{arg}"
-            )
+            raise RuntimeError(f"train_ego_rl.py 禁止环境采集入口参数：{arg}")
         index += 1
 
 
@@ -634,9 +635,7 @@ def _validate_formal_rl_static_locks():
         if not 0.0 <= min_start_accel <= 1.0:
             errors.append(f"{label}.formal_min_start_accel={min_start_accel}")
         elif min_start_accel != 0.0:
-            errors.append(
-                f"{label}.formal_min_start_accel_must_be_0={min_start_accel}"
-            )
+            errors.append(f"{label}.formal_min_start_accel_must_be_0={min_start_accel}")
         try:
             action_prior_weight = float(config.get("formal_action_prior_weight", 0.0))
         except (TypeError, ValueError):
@@ -756,7 +755,9 @@ def _read_envmodel_candidate_metadata(candidate_dir):
     }
     for key, expected in expected_paths.items():
         value = metadata.get(key)
-        if value and _normalize_env_model_dir(value) != _normalize_env_model_dir(expected):
+        if value and _normalize_env_model_dir(value) != _normalize_env_model_dir(
+            expected
+        ):
             raise RuntimeError(
                 "FORMAL_RL_ENVMODEL=FAIL metadata 路径与候选目录不一致："
                 f"{key} expected={expected} actual={value}"
@@ -765,7 +766,9 @@ def _read_envmodel_candidate_metadata(candidate_dir):
     if metadata_components:
         for name, expected in component_paths.items():
             value = metadata_components.get(name)
-            if value and _normalize_env_model_dir(value) != _normalize_env_model_dir(expected):
+            if value and _normalize_env_model_dir(value) != _normalize_env_model_dir(
+                expected
+            ):
                 raise RuntimeError(
                     "FORMAL_RL_ENVMODEL=FAIL metadata component 路径不一致："
                     f"{name} expected={expected} actual={value}"
@@ -826,7 +829,9 @@ def _select_formal_envmodel_candidate():
     compatible = []
     for candidate_dir in _envmodel_candidate_dirs(USER_ENV_MODEL_DIR):
         try:
-            metadata, contract, context = _validate_envmodel_candidate_contract(candidate_dir)
+            metadata, contract, context = _validate_envmodel_candidate_contract(
+                candidate_dir
+            )
         except Exception as exc:
             failures.append(f"{candidate_dir}: {exc}")
             continue
@@ -929,13 +934,32 @@ def _load_envmodel_replay_action_stats(metadata):
 
 
 def _bind_formal_start_action_warmup_to_envmodel(metadata):
+    global USER_FORMAL_INITIAL_STEER_LIMIT
+    global USER_FORMAL_MIN_START_ACCEL
     global USER_FORMAL_REPLAY_ACCEL_STATS
 
     stats = _load_envmodel_replay_action_stats(metadata)
+    if (
+        int(USER_ALGORITHM_CONFIG.get("formal_action_warmup_steps", 0)) <= 0
+        and int(USER_ALGORITHM_CONFIG.get("formal_min_start_accel_steps", 0)) <= 0
+    ):
+        USER_FORMAL_REPLAY_ACCEL_STATS = dict(stats)
+        logger = current_run_logger()
+        if logger is not None:
+            logger.write_event("formal_envmodel_replay_action_stats", stats)
+        return
+    bound_steer_limit = float(stats["bound_initial_steer_limit"])
+    bound_floor = float(stats["bound_min_start_accel"])
     USER_FORMAL_REPLAY_ACCEL_STATS = dict(stats)
+    USER_FORMAL_INITIAL_STEER_LIMIT = bound_steer_limit
+    USER_FORMAL_MIN_START_ACCEL = bound_floor
+    USER_RUNTIME_CONFIG["formal_initial_steer_limit"] = bound_steer_limit
+    USER_RUNTIME_CONFIG["formal_min_start_accel"] = bound_floor
+    USER_ALGORITHM_CONFIG["formal_initial_steer_limit"] = bound_steer_limit
+    USER_ALGORITHM_CONFIG["formal_min_start_accel"] = bound_floor
     logger = current_run_logger()
     if logger is not None:
-        logger.write_event("formal_envmodel_replay_action_stats", stats)
+        logger.write_event("formal_envmodel_replay_action_bound", stats)
 
 
 def _formal_runtime_environment_overrides_for(env_params):
@@ -953,19 +977,13 @@ def _formal_runtime_environment_overrides_for(env_params):
     env_params["spectator"] = False
     env_params["align_start_yaw_to_road"] = True
     env_params["formal_align_start_yaw_to_road"] = True
-    env_params["formal_envmodel_reset_warmup"] = bool(
-        USER_FORMAL_ENVMODEL_RESET_WARMUP
-    )
+    env_params["formal_envmodel_reset_warmup"] = bool(USER_FORMAL_ENVMODEL_RESET_WARMUP)
     env_params["formal_envmodel_reset_speed_cap_mps"] = (
         envcfg.USER_FORMAL_ENVMODEL_RESET_SPEED_CAP_MPS
     )
-    env_params["steer_safety_clamp"] = (
-        envcfg.USER_FORMAL_STEER_SAFETY_CLAMP
-    )
+    env_params["steer_safety_clamp"] = envcfg.USER_FORMAL_STEER_SAFETY_CLAMP
     env_params["adaptive_control_enabled"] = False
-    env_params["formal_terminate_on_offroad"] = (
-        envcfg.USER_FORMAL_TERMINATE_ON_OFFROAD
-    )
+    env_params["formal_terminate_on_offroad"] = envcfg.USER_FORMAL_TERMINATE_ON_OFFROAD
     for key, value in shared_terminal.items():
         env_params[key] = envcfg.clone_config_value(value)
     return {
@@ -1074,13 +1092,11 @@ def _validate_formal_runtime_envmodel_binding_for(
         errors.append(f"target_speed_mps={target_speed}")
     if list(env_params.get("continuous_accel_range", [])) != [-3.0, 3.0]:
         errors.append(
-            "continuous_accel_range="
-            f"{env_params.get('continuous_accel_range')}"
+            f"continuous_accel_range={env_params.get('continuous_accel_range')}"
         )
     if list(env_params.get("continuous_steer_range", [])) != [-1.0, 1.0]:
         errors.append(
-            "continuous_steer_range="
-            f"{env_params.get('continuous_steer_range')}"
+            f"continuous_steer_range={env_params.get('continuous_steer_range')}"
         )
     start = list(env_params.get("start", []))
     if (
@@ -1112,11 +1128,13 @@ def _validate_formal_runtime_envmodel_binding_for(
     except RuntimeError as exc:
         errors.append(str(exc))
     min_start_accel = float(algo_config.get("formal_min_start_accel", 0.0))
-    if not 0.0 <= min_start_accel <= 1.0:
+    if int(algo_config.get("formal_min_start_accel_steps", 0)) > 0 and not (
+        USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN
+        <= min_start_accel
+        <= USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX
+    ):
         errors.append(f"formal_min_start_accel={min_start_accel}")
-    initial_steer_limit = float(
-        algo_config.get("formal_initial_steer_limit", 0.0)
-    )
+    initial_steer_limit = float(algo_config.get("formal_initial_steer_limit", 0.0))
     if int(algo_config.get("formal_action_warmup_steps", 0)) > 0 and not (
         USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN
         <= initial_steer_limit
@@ -1126,12 +1144,10 @@ def _validate_formal_runtime_envmodel_binding_for(
     steer_throttle_threshold = float(
         algo_config.get("formal_steer_throttle_threshold", 0.0)
     )
-    if not 0.0 <= steer_throttle_threshold <= 1.0:
+    if abs(steer_throttle_threshold - 1.0) > 1e-6:
         errors.append(f"formal_steer_throttle_threshold={steer_throttle_threshold}")
-    steer_throttle_cap = float(
-        algo_config.get("formal_steer_throttle_cap", 0.0)
-    )
-    if not 0.0 <= steer_throttle_cap <= 1.0:
+    steer_throttle_cap = float(algo_config.get("formal_steer_throttle_cap", 0.0))
+    if abs(steer_throttle_cap - 1.0) > 1e-6:
         errors.append(f"formal_steer_throttle_cap={steer_throttle_cap}")
     if not bool(env_params.get("formal_terminate_on_offroad", False)):
         errors.append("formal_terminate_on_offroad=False")
@@ -1149,10 +1165,7 @@ def _validate_formal_runtime_envmodel_binding_for(
             "route_deviation_grace_steps="
             f"{env_params.get('route_deviation_grace_steps')}"
         )
-    if (
-        int(env_params.get("solid_or_offroad_terminal_grace_steps", -1))
-        != 0
-    ):
+    if int(env_params.get("solid_or_offroad_terminal_grace_steps", -1)) != 0:
         errors.append(
             "solid_or_offroad_terminal_grace_steps="
             f"{env_params.get('solid_or_offroad_terminal_grace_steps')}"

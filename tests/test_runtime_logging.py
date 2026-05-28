@@ -162,3 +162,42 @@ def test_carla_wrapper_exposes_vehicle_snapshots_from_wrapped_env():
     wrapper.env = InnerEnv()
 
     assert wrapper._vehicle_snapshots() == [{"id": 1, "role": "ego"}]
+
+
+def test_vehicle_snapshots_prefers_tracked_vehicle_list():
+    actor = SimpleNamespace(
+        id=11,
+        type_id="vehicle.test",
+        is_alive=True,
+        bounding_box=None,
+        get_transform=lambda: SimpleNamespace(
+            location=SimpleNamespace(x=0.0, y=0.0, z=0.0),
+            rotation=SimpleNamespace(pitch=0.0, yaw=0.0, roll=0.0),
+        ),
+        get_velocity=lambda: SimpleNamespace(x=0.0, y=0.0, z=0.0),
+        get_acceleration=lambda: SimpleNamespace(x=0.0, y=0.0, z=0.0),
+        get_angular_velocity=lambda: SimpleNamespace(x=0.0, y=0.0, z=0.0),
+        get_control=lambda: SimpleNamespace(
+            throttle=0.0,
+            steer=0.0,
+            brake=0.0,
+            hand_brake=False,
+            reverse=False,
+            manual_gear_shift=False,
+            gear=0,
+        ),
+    )
+
+    class FailingWorld:
+        def get_actors(self):
+            raise AssertionError("world actor scan should not run")
+
+    env = object.__new__(CarlaEnv)
+    env.ego = actor
+    env.vehicle_list = [actor]
+    env.world = FailingWorld()
+
+    snapshots = env._vehicle_snapshots()
+
+    assert snapshots[0]["id"] == 11
+    assert snapshots[0]["role"] == "ego"

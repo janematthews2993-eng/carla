@@ -73,7 +73,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_initial_random_exploration_steps"]
         == train_ego_rl.USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS
     )
-    assert config["formal_initial_random_exploration_steps"] == 5000
+    assert config["formal_initial_random_exploration_steps"] == 1000
     assert config["formal_random_min_normalized_accel"] == pytest.approx(0.45)
     assert config["formal_random_max_normalized_accel"] == pytest.approx(0.85)
     assert config["formal_random_steer_limit"] == pytest.approx(0.30)
