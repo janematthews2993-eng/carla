@@ -73,7 +73,10 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_initial_random_exploration_steps"]
         == train_ego_rl.USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS
     )
-    assert config["formal_initial_random_exploration_steps"] == 1000
+    assert config["formal_initial_random_exploration_steps"] == 5000
+    assert config["formal_random_min_normalized_accel"] == pytest.approx(0.45)
+    assert config["formal_random_max_normalized_accel"] == pytest.approx(0.85)
+    assert config["formal_random_steer_limit"] == pytest.approx(0.30)
     assert (
         config["formal_offline_warmup_updates"]
         == train_ego_rl.USER_FORMAL_OFFLINE_WARMUP_UPDATES
@@ -109,14 +112,15 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     )
     assert config["freeze_latent_during_formal_rl"] is False
     assert config["batch_size_sac"] == 256
+    assert config["lr_sac"] == pytest.approx(5e-5)
     assert config["start_alpha"] == pytest.approx(train_ego_rl.USER_START_ALPHA)
     assert config["start_lagrange"] == pytest.approx(0.0)
     assert config["lr_lagrange"] == pytest.approx(0.0)
     assert config["budget"] == pytest.approx(0.0)
     assert config["cost_training_enabled"] is False
     assert config["total_reward_ema_window"] == 50
-    assert config["train_steps_per_iter"] == 20
-    assert config["env_steps_per_train_step"] == 20
+    assert config["train_steps_per_iter"] == 10
+    assert config["env_steps_per_train_step"] == 40
     assert train_ego_rl.USER_CHECKPOINT_INTERVAL == 0
     assert args.checkpoint_interval == envcfg._resolved_checkpoint_interval(
         train_ego_rl.USER_RUNTIME_CONFIG

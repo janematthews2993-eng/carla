@@ -1865,6 +1865,15 @@ def make_algorithm_config(phase, runtime_config):
                 "formal_initial_random_exploration_steps": _runtime_optional(
                     runtime_config, "formal_initial_random_exploration_steps", 0
                 ),
+                "formal_random_min_normalized_accel": _runtime_optional(
+                    runtime_config, "formal_random_min_normalized_accel", 0.45
+                ),
+                "formal_random_max_normalized_accel": _runtime_optional(
+                    runtime_config, "formal_random_max_normalized_accel", 0.85
+                ),
+                "formal_random_steer_limit": _runtime_optional(
+                    runtime_config, "formal_random_steer_limit", 0.30
+                ),
                 "formal_offline_warmup_updates": _runtime_value(
                     runtime_config, "formal_offline_warmup_updates"
                 ),

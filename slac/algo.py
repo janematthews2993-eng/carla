@@ -1357,6 +1357,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         formal_online_replay_action_prior=False,
         formal_adaptive_action_envelope=False,
         formal_actor_update_interval=1,
+        formal_random_min_normalized_accel=0.45,
+        formal_random_max_normalized_accel=0.85,
+        formal_random_steer_limit=0.30,
     ):
         np.random.seed(seed)
         self.rng = np.random.default_rng(seed)
@@ -1490,6 +1493,22 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.formal_actor_update_interval = max(
             1,
             int(formal_actor_update_interval),
+        )
+        self.formal_random_min_normalized_accel = float(
+            np.clip(float(formal_random_min_normalized_accel), -1.0, 1.0)
+        )
+        self.formal_random_max_normalized_accel = float(
+            np.clip(float(formal_random_max_normalized_accel), -1.0, 1.0)
+        )
+        if (
+            self.formal_random_min_normalized_accel
+            > self.formal_random_max_normalized_accel
+        ):
+            self.formal_random_min_normalized_accel = (
+                self.formal_random_max_normalized_accel
+            )
+        self.formal_random_steer_limit = float(
+            np.clip(abs(float(formal_random_steer_limit)), 0.0, 1.0)
         )
 
         self.epoch_costreturns = []
@@ -1962,10 +1981,26 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         high = np.asarray(env.action_space.high, dtype=np.float32)
         target = self.rng.uniform(low=low, high=high, size=self.action_shape)
         target = np.where(np.isfinite(target), target, 0.0).astype(np.float32)
-        min_accel = float(np.clip(0.25, float(low[0]), float(high[0])))
-        max_accel = float(np.clip(1.50, min_accel, float(high[0])))
+        min_accel = float(
+            np.clip(
+                getattr(self, "formal_random_min_normalized_accel", 0.45),
+                float(low[0]),
+                float(high[0]),
+            )
+        )
+        max_accel = float(
+            np.clip(
+                getattr(self, "formal_random_max_normalized_accel", 0.85),
+                min_accel,
+                float(high[0]),
+            )
+        )
         steer_limit = float(
-            np.clip(0.45, 0.0, max(abs(float(low[1])), abs(float(high[1]))))
+            np.clip(
+                getattr(self, "formal_random_steer_limit", 0.30),
+                0.0,
+                max(abs(float(low[1])), abs(float(high[1]))),
+            )
         )
         if len(target) > 0:
             target[0] = float(self.rng.uniform(min_accel, max_accel))

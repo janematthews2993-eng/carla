@@ -6,8 +6,8 @@ from slac.algo import LatentPolicySafetyCriticSlac, _formal_actor_lr
 
 
 class _ActionSpace:
-    low = np.array([-3.0, -1.0], dtype=np.float32)
-    high = np.array([3.0, 1.0], dtype=np.float32)
+    low = np.array([-1.0, -1.0], dtype=np.float32)
+    high = np.array([1.0, 1.0], dtype=np.float32)
 
 
 class _Env:
@@ -41,6 +41,9 @@ def _formal_algo(
     action_prior_weight=0.0,
     adaptive_action_envelope=False,
     actor_update_interval=1,
+    random_min_accel=0.45,
+    random_max_accel=0.85,
+    random_steer_limit=0.30,
 ):
     algo = object.__new__(LatentPolicySafetyCriticSlac)
     algo.formal_env_step = formal_env_step
@@ -54,6 +57,9 @@ def _formal_algo(
     algo.formal_action_prior_weight = action_prior_weight
     algo.formal_adaptive_action_envelope = adaptive_action_envelope
     algo.formal_actor_update_interval = actor_update_interval
+    algo.formal_random_min_normalized_accel = random_min_accel
+    algo.formal_random_max_normalized_accel = random_max_accel
+    algo.formal_random_steer_limit = random_steer_limit
     algo.last_info = {}
     algo.learning_steps_sac = 0
     algo.action_scale = torch.ones(2)
@@ -214,10 +220,10 @@ def test_formal_random_exploration_is_positive_smooth_and_steer_limited(monkeypa
     assert np.isfinite(actions).all()
     assert np.all(actions >= _ActionSpace.low)
     assert np.all(actions <= _ActionSpace.high)
-    assert float(np.min(actions[:, 0])) >= 0.25 - 1e-6
-    assert float(np.max(actions[:, 0])) <= 1.50 + 1e-6
-    assert float(np.max(np.abs(actions[:, 1]))) <= 0.45 + 1e-6
-    assert float(np.max(np.abs(np.diff(actions[:, 0])))) <= 0.19
-    assert float(np.max(np.abs(np.diff(actions[:, 1])))) <= 0.14
-    assert np.std(actions[:, 0]) > 0.05
+    assert float(np.min(actions[:, 0])) >= 0.45 - 1e-6
+    assert float(np.max(actions[:, 0])) <= 0.85 + 1e-6
+    assert float(np.max(np.abs(actions[:, 1]))) <= 0.30 + 1e-6
+    assert float(np.max(np.abs(np.diff(actions[:, 0])))) <= 0.07
+    assert float(np.max(np.abs(np.diff(actions[:, 1])))) <= 0.10
+    assert np.std(actions[:, 0]) > 0.02
     assert np.std(actions[:, 1]) > 0.03

@@ -53,7 +53,12 @@ USER_CHECKPOINT_KEEP = 5
 USER_FORMAL_ENVMODEL_RESET_WARMUP = False
 
 # 正式 RL 前 1000 环境步只做受限随机探索；之后 ego 动作只来自 RL actor。
-USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 1000
+USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 5000
+
+# 正式 RL 初始随机探索动作分布：只影响随机探索采样，不改变正式 actor 输出。
+USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL = 0.45
+USER_FORMAL_RANDOM_MAX_NORMALIZED_ACCEL = 0.85
+USER_FORMAL_RANDOM_STEER_LIMIT = 0.30
 
 # 正式 RL 禁止先用小 replay 做离线 SAC；该路径会把随机 actor 推向满舵。
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
@@ -153,7 +158,7 @@ USER_BATCH_SIZE_SAC = 256
 # 优化器与安全约束
 # ------------------------------------------------------------------------------
 # SAC 学习率：正式 RL actor/critic/safety critic 优化器使用。
-USER_LR_SAC = 1e-4
+USER_LR_SAC = 5e-5
 
 # latent 学习率：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_LR_LATENT = 1e-4
@@ -177,13 +182,13 @@ USER_GRAD_CLIP_NORM = 10.0
 USER_TAU = 5e-3
 
 # 每轮训练的梯度更新步数：控制每个训练循环内的网络更新次数。
-USER_TRAIN_STEPS_PER_ITER = 20
+USER_TRAIN_STEPS_PER_ITER = 10
 
 # 每轮训练对应的环境步跨度：控制环境交互和训练更新的节奏关系。
-USER_ENV_STEPS_PER_TRAIN_STEP = 20
+USER_ENV_STEPS_PER_TRAIN_STEP = 40
 
 # actor 更新间隔：critic 每次更新，actor 每 N 次 SAC 更新一次。
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 50
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 40
 
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False
@@ -197,6 +202,9 @@ USER_RUNTIME_CONFIG = {
     "formal_initial_random_exploration_steps": (
         USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS
     ),
+    "formal_random_min_normalized_accel": USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL,
+    "formal_random_max_normalized_accel": USER_FORMAL_RANDOM_MAX_NORMALIZED_ACCEL,
+    "formal_random_steer_limit": USER_FORMAL_RANDOM_STEER_LIMIT,
     "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
     "formal_bc_warmup_updates": USER_FORMAL_BC_WARMUP_UPDATES,
     "formal_critic_warmup_updates": USER_FORMAL_CRITIC_WARMUP_UPDATES,
@@ -493,6 +501,36 @@ def _validate_formal_rl_static_locks():
             "runtime.formal_initial_random_exploration_steps_exceeds_num_steps="
             f"{formal_random_steps}>{USER_NUM_STEPS}"
         )
+    try:
+        formal_random_min_accel = float(
+            USER_RUNTIME_CONFIG.get("formal_random_min_normalized_accel", 0.45)
+        )
+        formal_random_max_accel = float(
+            USER_RUNTIME_CONFIG.get("formal_random_max_normalized_accel", 0.85)
+        )
+        formal_random_steer_limit = float(
+            USER_RUNTIME_CONFIG.get("formal_random_steer_limit", 0.30)
+        )
+    except (TypeError, ValueError):
+        errors.append("runtime.formal_random_action_bounds_invalid")
+    else:
+        if not -1.0 <= formal_random_min_accel <= 1.0:
+            errors.append(
+                f"runtime.formal_random_min_normalized_accel={formal_random_min_accel}"
+            )
+        if not -1.0 <= formal_random_max_accel <= 1.0:
+            errors.append(
+                f"runtime.formal_random_max_normalized_accel={formal_random_max_accel}"
+            )
+        if formal_random_min_accel > formal_random_max_accel:
+            errors.append(
+                "runtime.formal_random_min_normalized_accel_gt_max="
+                f"{formal_random_min_accel}>{formal_random_max_accel}"
+            )
+        if not 0.0 <= formal_random_steer_limit <= 1.0:
+            errors.append(
+                f"runtime.formal_random_steer_limit={formal_random_steer_limit}"
+            )
     if int(USER_ALGORITHM_CONFIG.get("initial_collection_steps", -1)) != 0:
         errors.append(
             "algo.initial_collection_steps="
@@ -1172,6 +1210,12 @@ def _print_formal_rl_startup_banner(metadata):
         "FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS="
         f"{USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS}"
     )
+    print(
+        "FORMAL_RANDOM_ACTION="
+        f"min_accel={USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL} "
+        f"max_accel={USER_FORMAL_RANDOM_MAX_NORMALIZED_ACCEL} "
+        f"steer_limit={USER_FORMAL_RANDOM_STEER_LIMIT}"
+    )
     runtime_override = USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY
     print(
         "ENVMODEL_CONTRACT_NPC_VEHICLES="
@@ -1255,6 +1299,11 @@ def _run_formal_rl_preflight(argv=None):
         f"formal_envmodel_reset_warmup={USER_FORMAL_ENVMODEL_RESET_WARMUP} "
         "formal_initial_random_exploration_steps="
         f"{USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS} "
+        "formal_random_min_normalized_accel="
+        f"{USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL} "
+        "formal_random_max_normalized_accel="
+        f"{USER_FORMAL_RANDOM_MAX_NORMALIZED_ACCEL} "
+        f"formal_random_steer_limit={USER_FORMAL_RANDOM_STEER_LIMIT} "
         f"formal_offline_warmup_updates={USER_FORMAL_OFFLINE_WARMUP_UPDATES} "
         f"formal_bc_warmup_updates={USER_FORMAL_BC_WARMUP_UPDATES} "
         f"formal_critic_warmup_updates={USER_FORMAL_CRITIC_WARMUP_UPDATES} "

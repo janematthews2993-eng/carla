@@ -921,6 +921,31 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_initial_random_exploration_steps must be <= num_steps."
             )
+        formal_random_min_accel = float(
+            config.get("formal_random_min_normalized_accel", 0.45)
+        )
+        formal_random_max_accel = float(
+            config.get("formal_random_max_normalized_accel", 0.85)
+        )
+        formal_random_steer_limit = float(
+            config.get("formal_random_steer_limit", 0.30)
+        )
+        if not -1.0 <= formal_random_min_accel <= 1.0:
+            raise ValueError(
+                "train_ego_rl.py formal_random_min_normalized_accel must be in [-1, 1]."
+            )
+        if not -1.0 <= formal_random_max_accel <= 1.0:
+            raise ValueError(
+                "train_ego_rl.py formal_random_max_normalized_accel must be in [-1, 1]."
+            )
+        if formal_random_min_accel > formal_random_max_accel:
+            raise ValueError(
+                "train_ego_rl.py formal_random_min_normalized_accel must be <= formal_random_max_normalized_accel."
+            )
+        if formal_random_steer_limit < 0.0 or formal_random_steer_limit > 1.0:
+            raise ValueError(
+                "train_ego_rl.py formal_random_steer_limit must be in [0, 1]."
+            )
         if int(config.get("formal_offline_warmup_updates", 0)) < 0:
             raise ValueError(
                 "train_ego_rl.py formal_offline_warmup_updates must be >= 0."
@@ -1205,6 +1230,15 @@ def _run_scenario(args, scenario, device):
         ),
         formal_actor_update_interval=int(
             config.get("formal_actor_update_interval", 1)
+        ),
+        formal_random_min_normalized_accel=float(
+            config.get("formal_random_min_normalized_accel", 0.45)
+        ),
+        formal_random_max_normalized_accel=float(
+            config.get("formal_random_max_normalized_accel", 0.85)
+        ),
+        formal_random_steer_limit=float(
+            config.get("formal_random_steer_limit", 0.30)
         ),
     )
 
