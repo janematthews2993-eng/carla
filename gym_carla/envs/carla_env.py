@@ -5004,28 +5004,52 @@ class CarlaEnv(gym.Env):
             self.terminal_reason = "collection_stalled"
             return True
 
-        idle_stuck_threshold = max(1, int(self.stuck_terminal_grace_steps))
-        if (
+        idle_stuck_threshold = max(
+            1, int(getattr(self, "stuck_terminal_grace_steps", 1))
+        )
+        zero_throttle_consecutive_steps = int(
+            getattr(self, "zero_throttle_consecutive_steps", 0)
+        )
+        empty_control_consecutive_steps = int(
+            getattr(self, "empty_control_consecutive_steps", 0)
+        )
+        progress_stall_consecutive_steps = int(
+            getattr(self, "progress_stall_consecutive_steps", 0)
+        )
+        stuck_consecutive_steps = int(getattr(self, "stuck_consecutive_steps", 0))
+        formal_stuck_without_progress = bool(
             formal_mode
-            and not self.formal_emergency_blocked
-            and self.empty_control_consecutive_steps >= idle_stuck_threshold
-            and self.progress_stall_consecutive_steps >= idle_stuck_threshold
-            and self.stuck_consecutive_steps >= idle_stuck_threshold
-        ):
+            and not bool(getattr(self, "formal_emergency_blocked", False))
+            and zero_throttle_consecutive_steps >= idle_stuck_threshold
+            and progress_stall_consecutive_steps >= idle_stuck_threshold
+            and stuck_consecutive_steps >= idle_stuck_threshold
+        )
+        if formal_stuck_without_progress:
+            idle_no_action = (
+                empty_control_consecutive_steps >= idle_stuck_threshold
+            )
+            reason = (
+                "idle_no_action_stuck"
+                if idle_no_action
+                else "actor_brake_no_progress_stuck"
+            )
             print(
-                'Idle no-action stuck! Episode %d cost %d steps '
-                'empty_control %d progress_stall %d stuck %d grace %d .' % (
+                'Formal no-progress stuck! Episode %d cost %d steps '
+                'zero_throttle %d empty_control %d progress_stall %d '
+                'stuck %d grace %d reason %s .' % (
                     self.reset_step,
                     self.time_step,
-                    self.empty_control_consecutive_steps,
-                    self.progress_stall_consecutive_steps,
-                    self.stuck_consecutive_steps,
+                    zero_throttle_consecutive_steps,
+                    empty_control_consecutive_steps,
+                    progress_stall_consecutive_steps,
+                    stuck_consecutive_steps,
                     idle_stuck_threshold,
+                    reason,
                 )
             )
             self.isStuck = True
-            self.isIdleStuck = True
-            self.terminal_reason = "idle_no_action_stuck"
+            self.isIdleStuck = bool(idle_no_action)
+            self.terminal_reason = reason
             return True
 
         #If at destination
@@ -5136,6 +5160,14 @@ class CarlaEnv(gym.Env):
                 "collection_stalled_terminal_grace_steps": int(
                     self.collection_stalled_terminal_grace_steps
                 ),
+                "formal_no_progress_stuck": {
+                    "phase": "formal_rl_only",
+                    "terminal_reason": "actor_brake_no_progress_stuck",
+                    "requires_zero_throttle": True,
+                    "requires_progress_stall": True,
+                    "requires_low_speed_stuck": True,
+                    "grace_steps": int(self.stuck_terminal_grace_steps),
+                },
                 "destination_distance_m": self.destination_success_distance_m,
                 "max_time_episode": int(self.max_time_episode),
             },
@@ -5304,6 +5336,18 @@ class CarlaEnv(gym.Env):
                 formal_static_control_reason = "actor_negative_accel_empty_control"
             else:
                 formal_static_control_reason = "zero_throttle_empty_control"
+        elif (
+            formal_mode
+            and control_throttle <= 1e-5
+            and control_brake > 1e-5
+            and int(getattr(self, "progress_stall_consecutive_steps", 0)) > 0
+        ):
+            if requested_action_accel < 0.0:
+                formal_static_control_reason = (
+                    "actor_negative_accel_braking_no_progress"
+                )
+            else:
+                formal_static_control_reason = "braking_no_progress"
         info = {
             "is_success": bool(self.isSuccess),
             "is_collision": bool(self.isCollided),

@@ -481,6 +481,21 @@ def test_collection_stalled_terminal_is_collection_only():
     assert formal_env.terminal_reason == ""
 
 
+def test_formal_actor_brake_no_progress_stuck_terminates():
+    env = _base_terminal_env(collection_mode=False)
+    env.zero_throttle_consecutive_steps = 41
+    env.empty_control_consecutive_steps = 0
+    env.progress_stall_consecutive_steps = 41
+    env.stuck_consecutive_steps = 41
+    env.stuck_terminal_grace_steps = 40
+    env._refresh_violation_counters = lambda: None
+
+    assert env._terminal() is True
+    assert env.isStuck is True
+    assert env.isIdleStuck is False
+    assert env.terminal_reason == "actor_brake_no_progress_stuck"
+
+
 def test_collection_low_speed_no_progress_latches_route_recovery():
     env = _base_recovery_env(speed=0.0, progress=0.0, deviation=0.0, yaw=0.0)
 
