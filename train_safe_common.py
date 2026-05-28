@@ -745,7 +745,8 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "min_moving_throttle": float(env_params["min_moving_throttle"]),
                 "anti_stall_throttle": float(env_params["anti_stall_throttle"]),
                 "reset_start_speed": float(env_params["reset_start_speed"]),
-                "formal_rl_actor_only": True,
+                "formal_rl_actor_only": False,
+                "formal_rl_policy_with_action_safety": True,
                 "formal_pid_forbidden": bool(
                     env_params.get("formal_pid_forbidden", False)
                 ),
@@ -930,10 +931,6 @@ def _validate_split_training_entrypoint_config(args, config):
             )
         if int(config.get("formal_bc_warmup_updates", 0)) < 0:
             raise ValueError("train_ego_rl.py formal_bc_warmup_updates must be >= 0.")
-        if int(config.get("formal_bc_warmup_updates", 0)) != 0:
-            raise ValueError(
-                "train_ego_rl.py formal_bc_warmup_updates must be 0."
-            )
         if int(config.get("formal_critic_warmup_updates", 0)) < 0:
             raise ValueError(
                 "train_ego_rl.py formal_critic_warmup_updates must be >= 0."
@@ -944,39 +941,21 @@ def _validate_split_training_entrypoint_config(args, config):
             )
         if int(config.get("formal_action_warmup_steps", 0)) < 0:
             raise ValueError("train_ego_rl.py formal_action_warmup_steps must be >= 0.")
-        if int(config.get("formal_action_warmup_steps", 0)) != 0:
-            raise ValueError(
-                "train_ego_rl.py formal_action_warmup_steps must be 0."
-            )
         if int(config.get("formal_min_start_accel_steps", 0)) < 0:
             raise ValueError(
                 "train_ego_rl.py formal_min_start_accel_steps must be >= 0."
-            )
-        if int(config.get("formal_min_start_accel_steps", 0)) != 0:
-            raise ValueError(
-                "train_ego_rl.py formal_min_start_accel_steps must be 0."
             )
         formal_min_start_accel = float(config.get("formal_min_start_accel", 0.0))
         if formal_min_start_accel < 0.0 or formal_min_start_accel > 1.0:
             raise ValueError(
                 "train_ego_rl.py formal_min_start_accel must be in [0, 1]."
             )
-        if formal_min_start_accel != 0.0:
-            raise ValueError("train_ego_rl.py formal_min_start_accel must be 0.")
         formal_action_prior_weight = float(
             config.get("formal_action_prior_weight", 0.0)
         )
         if formal_action_prior_weight < 0.0 or formal_action_prior_weight > 1.0:
             raise ValueError(
                 "train_ego_rl.py formal_action_prior_weight must be in [0, 1]."
-            )
-        if formal_action_prior_weight != 0.0:
-            raise ValueError(
-                "train_ego_rl.py formal_action_prior_weight must be 0."
-            )
-        if bool(config.get("formal_online_replay_action_prior", False)):
-            raise ValueError(
-                "train_ego_rl.py formal_online_replay_action_prior must be False."
             )
         if not isinstance(
             config.get("formal_adaptive_action_envelope", False), bool

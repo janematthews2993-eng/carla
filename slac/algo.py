@@ -861,23 +861,67 @@ class SafetyCriticSlacAlgorithm:
 
     def _apply_formal_action_safety_np(self, raw_action):
         raw = np.asarray(raw_action, dtype=np.float32).copy()
+        unshaped = raw.astype(np.float32, copy=True)
+        fraction = self._formal_warmup_fraction()
+        steer_limit = float(np.clip(self._current_formal_steer_limit(), 0.0, 1.0))
         steer_for_throttle = abs(float(raw[1])) if raw.shape[0] >= 2 else 0.0
+        steer_limited = False
+        throttle_limited = False
+        turn_throttle_cap = 1.0
+        start_accel_cap = None
+        start_accel_floor = float(self._current_formal_min_start_accel())
+        start_accel_floor_raw = (
+            self._formal_env_accel_to_raw_np(start_accel_floor)
+            if start_accel_floor > 0.0
+            else 0.0
+        )
+        start_accel_floor_applied = False
+
+        if raw.shape[0] >= 2:
+            clipped_steer = float(np.clip(float(raw[1]), -steer_limit, steer_limit))
+            steer_limited = not np.isclose(clipped_steer, float(raw[1]))
+            raw[1] = clipped_steer
+            steer_for_throttle = abs(clipped_steer)
+
+            threshold = float(
+                np.clip(self.formal_steer_throttle_threshold, 0.0, 1.0)
+            )
+            if steer_for_throttle > threshold and raw.shape[0] >= 1:
+                turn_throttle_cap = float(
+                    np.clip(self.formal_steer_throttle_cap, -1.0, 1.0)
+                )
+                if raw[0] > turn_throttle_cap:
+                    raw[0] = turn_throttle_cap
+                    throttle_limited = True
+                    start_accel_cap = turn_throttle_cap
+
+        if raw.shape[0] >= 1 and start_accel_floor_raw > 0.0:
+            effective_floor_raw = start_accel_floor_raw
+            if raw.shape[0] >= 2 and steer_for_throttle > float(
+                np.clip(self.formal_steer_throttle_threshold, 0.0, 1.0)
+            ):
+                effective_floor_raw = min(effective_floor_raw, turn_throttle_cap)
+            if raw[0] < effective_floor_raw:
+                raw[0] = effective_floor_raw
+                start_accel_floor_applied = True
+
+        raw = np.clip(raw, -1.0, 1.0).astype(np.float32, copy=False)
         return raw, {
-            "fraction": self._formal_warmup_fraction(),
-            "steer_limit": 1.0,
-            "steer_limited": False,
-            "throttle_limited": False,
-            "unshaped": raw,
+            "fraction": fraction,
+            "steer_limit": steer_limit,
+            "steer_limited": steer_limited,
+            "throttle_limited": throttle_limited,
+            "unshaped": unshaped,
             "steer_for_throttle": steer_for_throttle,
-            "turn_throttle_cap": 1.0,
+            "turn_throttle_cap": turn_throttle_cap,
             "adaptive_envelope_active": False,
             "adaptive_steer_limit": 1.0,
             "adaptive_throttle_cap": 1.0,
             "adaptive_route_error_pressure": 0.0,
-            "start_accel_cap": None,
-            "start_accel_floor": 0.0,
-            "start_accel_floor_raw": 0.0,
-            "start_accel_floor_applied": False,
+            "start_accel_cap": start_accel_cap,
+            "start_accel_floor": start_accel_floor,
+            "start_accel_floor_raw": start_accel_floor_raw,
+            "start_accel_floor_applied": start_accel_floor_applied,
         }
 
     def _formal_action_prior_loss(

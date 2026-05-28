@@ -62,22 +62,22 @@ USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 0
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
 
 # 正式 RL 先用 envmodel replay 初始化 actor，避免未训练策略输出长期负加速度。
-USER_FORMAL_BC_WARMUP_UPDATES = 0
+USER_FORMAL_BC_WARMUP_UPDATES = 800
 
 # 正式 RL 不做额外 critic 预热，避免偏离正式 RL 流程。
 USER_FORMAL_CRITIC_WARMUP_UPDATES = 0
 
-# 正式 RL 不做 actor 输出整形；动作完全来自 SAC actor。
-USER_FORMAL_ACTION_WARMUP_STEPS = 0
-USER_FORMAL_INITIAL_STEER_LIMIT = 1.00
-USER_FORMAL_STEER_LIMIT = 1.00
-USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.0
-USER_FORMAL_STEER_THROTTLE_CAP = 1.0
-USER_FORMAL_MIN_START_ACCEL = 0.0
-USER_FORMAL_MIN_START_ACCEL_STEPS = 0
-USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.0
+# 正式 RL actor 输出只做非 PID 动作安全整形，避免冷启动走停和满舵离路。
+USER_FORMAL_ACTION_WARMUP_STEPS = 30000
+USER_FORMAL_INITIAL_STEER_LIMIT = 0.28
+USER_FORMAL_STEER_LIMIT = 0.60
+USER_FORMAL_STEER_THROTTLE_THRESHOLD = 0.35
+USER_FORMAL_STEER_THROTTLE_CAP = 0.45
+USER_FORMAL_MIN_START_ACCEL = 0.35
+USER_FORMAL_MIN_START_ACCEL_STEPS = 12000
+USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.08
 USER_FORMAL_BC_LOSS_WEIGHT = 1.0
-USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = False
+USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = True
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN = 0.40
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX = 0.50
 USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE = 0.99
@@ -161,9 +161,8 @@ USER_LR_SAC = 1e-4
 # latent 学习率：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_LR_LATENT = 1e-4
 
-# 初始熵系数：控制 SAC 探索熵项初值。保留原熵正则强度，避免 actor 在少量
-# 早期失败样本上快速坍缩到满油门/满舵。
-USER_START_ALPHA = 5e-2
+# 初始熵系数：控制 SAC 探索熵项初值，降低冷启动负加速度抖动。
+USER_START_ALPHA = 1e-2
 
 # 正式 RL 不训练 safety critic / lagrange。
 USER_START_LAGRANGE = 0.0
@@ -186,10 +185,8 @@ USER_TRAIN_STEPS_PER_ITER = 20
 # 每轮训练对应的环境步跨度：控制环境交互和训练更新的节奏关系。
 USER_ENV_STEPS_PER_TRAIN_STEP = 20
 
-# actor 更新间隔：critic 每次更新，actor 每 N 次 SAC 更新一次。近期探测显示
-# 间隔过低会让 actor 初期外推到满油门/满舵；放慢 actor，先让 critic/latent
-# 累积在线数据，再逐步更新策略。
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 400
+# actor 更新间隔：critic 每次更新，actor 每 N 次 SAC 更新一次。
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 50
 
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False
@@ -542,10 +539,6 @@ def _validate_formal_rl_static_locks():
             continue
         if formal_bc_updates < 0:
             errors.append(f"{label}.formal_bc_warmup_updates={formal_bc_updates}")
-        elif formal_bc_updates != 0:
-            errors.append(
-                f"{label}.formal_bc_warmup_updates_must_be_0={formal_bc_updates}"
-            )
         try:
             formal_critic_updates = int(config.get("formal_critic_warmup_updates", 0))
         except (TypeError, ValueError):
@@ -573,10 +566,6 @@ def _validate_formal_rl_static_locks():
             continue
         if action_warmup_steps < 0:
             errors.append(f"{label}.formal_action_warmup_steps={action_warmup_steps}")
-        elif action_warmup_steps != 0:
-            errors.append(
-                f"{label}.formal_action_warmup_steps_must_be_0={action_warmup_steps}"
-            )
         try:
             min_start_steps = int(config.get("formal_min_start_accel_steps", 0))
         except (TypeError, ValueError):
@@ -587,10 +576,6 @@ def _validate_formal_rl_static_locks():
             continue
         if min_start_steps < 0:
             errors.append(f"{label}.formal_min_start_accel_steps={min_start_steps}")
-        elif min_start_steps != 0:
-            errors.append(
-                f"{label}.formal_min_start_accel_steps_must_be_0={min_start_steps}"
-            )
         try:
             min_start_accel = float(config.get("formal_min_start_accel", 0.0))
         except (TypeError, ValueError):
@@ -601,10 +586,6 @@ def _validate_formal_rl_static_locks():
             continue
         if not 0.0 <= min_start_accel <= 1.0:
             errors.append(f"{label}.formal_min_start_accel={min_start_accel}")
-        elif min_start_accel != 0.0:
-            errors.append(
-                f"{label}.formal_min_start_accel_must_be_0={min_start_accel}"
-            )
         try:
             action_prior_weight = float(config.get("formal_action_prior_weight", 0.0))
         except (TypeError, ValueError):
@@ -615,12 +596,6 @@ def _validate_formal_rl_static_locks():
             continue
         if not 0.0 <= action_prior_weight <= 1.0:
             errors.append(f"{label}.formal_action_prior_weight={action_prior_weight}")
-        elif action_prior_weight != 0.0:
-            errors.append(
-                f"{label}.formal_action_prior_weight_must_be_0={action_prior_weight}"
-            )
-        if bool(config.get("formal_online_replay_action_prior", False)):
-            errors.append(f"{label}.formal_online_replay_action_prior=True")
         if bool(config.get("formal_adaptive_action_envelope", False)):
             errors.append(f"{label}.formal_adaptive_action_envelope=True")
         if bool(config.get("freeze_latent_during_formal_rl", False)):
@@ -897,32 +872,13 @@ def _load_envmodel_replay_action_stats(metadata):
 
 
 def _bind_formal_start_action_warmup_to_envmodel(metadata):
-    global USER_FORMAL_INITIAL_STEER_LIMIT
-    global USER_FORMAL_MIN_START_ACCEL
     global USER_FORMAL_REPLAY_ACCEL_STATS
 
     stats = _load_envmodel_replay_action_stats(metadata)
-    if (
-        int(USER_ALGORITHM_CONFIG.get("formal_action_warmup_steps", 0)) <= 0
-        and int(USER_ALGORITHM_CONFIG.get("formal_min_start_accel_steps", 0)) <= 0
-    ):
-        USER_FORMAL_REPLAY_ACCEL_STATS = dict(stats)
-        logger = current_run_logger()
-        if logger is not None:
-            logger.write_event("formal_envmodel_replay_action_stats", stats)
-        return
-    bound_steer_limit = float(stats["bound_initial_steer_limit"])
-    bound_floor = float(stats["bound_min_start_accel"])
     USER_FORMAL_REPLAY_ACCEL_STATS = dict(stats)
-    USER_FORMAL_INITIAL_STEER_LIMIT = bound_steer_limit
-    USER_FORMAL_MIN_START_ACCEL = bound_floor
-    USER_RUNTIME_CONFIG["formal_initial_steer_limit"] = bound_steer_limit
-    USER_RUNTIME_CONFIG["formal_min_start_accel"] = bound_floor
-    USER_ALGORITHM_CONFIG["formal_initial_steer_limit"] = bound_steer_limit
-    USER_ALGORITHM_CONFIG["formal_min_start_accel"] = bound_floor
     logger = current_run_logger()
     if logger is not None:
-        logger.write_event("formal_envmodel_replay_action_bound", stats)
+        logger.write_event("formal_envmodel_replay_action_stats", stats)
 
 
 def _formal_runtime_environment_overrides_for(env_params):
@@ -1099,11 +1055,7 @@ def _validate_formal_runtime_envmodel_binding_for(
     except RuntimeError as exc:
         errors.append(str(exc))
     min_start_accel = float(algo_config.get("formal_min_start_accel", 0.0))
-    if int(algo_config.get("formal_min_start_accel_steps", 0)) > 0 and not (
-        USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN
-        <= min_start_accel
-        <= USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX
-    ):
+    if not 0.0 <= min_start_accel <= 1.0:
         errors.append(f"formal_min_start_accel={min_start_accel}")
     initial_steer_limit = float(
         algo_config.get("formal_initial_steer_limit", 0.0)
@@ -1117,12 +1069,12 @@ def _validate_formal_runtime_envmodel_binding_for(
     steer_throttle_threshold = float(
         algo_config.get("formal_steer_throttle_threshold", 0.0)
     )
-    if abs(steer_throttle_threshold - 1.0) > 1e-6:
+    if not 0.0 <= steer_throttle_threshold <= 1.0:
         errors.append(f"formal_steer_throttle_threshold={steer_throttle_threshold}")
     steer_throttle_cap = float(
         algo_config.get("formal_steer_throttle_cap", 0.0)
     )
-    if abs(steer_throttle_cap - 1.0) > 1e-6:
+    if not 0.0 <= steer_throttle_cap <= 1.0:
         errors.append(f"formal_steer_throttle_cap={steer_throttle_cap}")
     if not bool(env_params.get("formal_terminate_on_offroad", False)):
         errors.append("formal_terminate_on_offroad=False")
@@ -1233,7 +1185,7 @@ def _print_formal_rl_startup_banner(metadata):
     )
     print(
         "FORMAL_RL_CONTROL="
-        "actor_only_no_pid_no_route_guided_no_env_anti_stall_"
+        "policy_action_safety_no_pid_no_route_guided_"
         f"reset_warmup={USER_FORMAL_ENVMODEL_RESET_WARMUP}_"
         f"steer_safety={USER_ENVIRONMENT_PARAMS.get('steer_safety_clamp', False)}_"
         f"adaptive_action_envelope={USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE}_"

@@ -105,7 +105,7 @@ def test_reference_config_keeps_full_contract_action_range():
     assert info["throttle_limited"] is False
 
 
-def test_formal_policy_action_is_not_limited_by_legacy_safety_fields():
+def test_formal_policy_action_limits_steer_and_turn_accel():
     algo = _formal_algo(
         formal_env_step=0,
         warmup_steps=1000,
@@ -113,7 +113,7 @@ def test_formal_policy_action_is_not_limited_by_legacy_safety_fields():
         steer_limit=0.20,
         throttle_threshold=0.10,
         throttle_cap=0.10,
-        min_start_accel=0.80,
+        min_start_accel=0.0,
         min_start_accel_steps=1000,
     )
 
@@ -121,11 +121,48 @@ def test_formal_policy_action_is_not_limited_by_legacy_safety_fields():
         np.array([1.0, -0.95], dtype=np.float32)
     )
 
-    assert shaped[0] == pytest.approx(1.0)
-    assert shaped[1] == pytest.approx(-0.95)
-    assert info["steer_limited"] is False
-    assert info["throttle_limited"] is False
+    assert shaped[0] == pytest.approx(0.10)
+    assert shaped[1] == pytest.approx(-0.20)
+    assert info["steer_limited"] is True
+    assert info["throttle_limited"] is True
     assert info["start_accel_floor_applied"] is False
+
+
+def test_formal_turn_accel_cap_uses_clipped_steer():
+    algo = _formal_algo(
+        formal_env_step=0,
+        warmup_steps=30000,
+        initial_steer_limit=0.28,
+        steer_limit=0.60,
+        throttle_threshold=0.35,
+        throttle_cap=0.45,
+    )
+
+    shaped, info = algo._apply_formal_action_safety_np(
+        np.array([1.0, 0.95], dtype=np.float32)
+    )
+
+    assert shaped[0] == pytest.approx(1.0)
+    assert shaped[1] == pytest.approx(0.28)
+    assert info["steer_limited"] is True
+    assert info["throttle_limited"] is False
+
+
+def test_formal_start_accel_floor_prevents_negative_start_action():
+    algo = _formal_algo(
+        formal_env_step=0,
+        min_start_accel=0.35,
+        min_start_accel_steps=12000,
+    )
+
+    shaped, info = algo._apply_formal_action_safety_np(
+        np.array([-0.5, 0.0], dtype=np.float32)
+    )
+
+    assert shaped[0] == pytest.approx(0.35)
+    assert shaped[1] == pytest.approx(0.0)
+    assert info["start_accel_floor"] == pytest.approx(0.35)
+    assert info["start_accel_floor_applied"] is True
 
 
 def test_formal_adaptive_action_envelope_ignores_env_context_even_if_legacy_flag_true():
