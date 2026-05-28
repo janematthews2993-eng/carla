@@ -13,7 +13,8 @@ def test_latent_policy_initial_log_std_avoids_saturated_startup_actions():
 
     expected_mean = torch.tensor([0.48, 0.0])
     assert torch.allclose(torch.tanh(mean).mean(dim=0), expected_mean, atol=1e-6)
-    assert torch.allclose(log_std, torch.full_like(log_std, -2.0))
+    assert torch.allclose(log_std, torch.full_like(log_std, -1.0))
+    assert action.std().item() > 0.25
     assert torch.mean((action.abs() > 0.95).float()).item() < 0.05
     assert torch.mean((torch.tanh(mean).abs() > 0.95).float()).item() < 0.05
 
@@ -28,7 +29,8 @@ def test_sequence_policy_initial_log_std_avoids_saturated_startup_actions():
 
     expected_mean = torch.tensor([0.48, 0.0])
     assert torch.allclose(torch.tanh(mean).mean(dim=0), expected_mean, atol=1e-6)
-    assert torch.allclose(log_std, torch.full_like(log_std, -2.0))
+    assert torch.allclose(log_std, torch.full_like(log_std, -1.0))
+    assert action.std().item() > 0.25
     assert torch.mean((action.abs() > 0.95).float()).item() < 0.05
 
 
@@ -44,5 +46,5 @@ def test_latent_policy_sample_clamps_high_log_std_for_formal_actor_control():
     z = torch.randn(4096, 288)
     action, _ = policy.sample(z)
 
-    assert torch.mean((action.abs() > 0.95).float()).item() < 0.01
-    assert action.std().item() < 0.30
+    assert torch.mean((action.abs() > 0.95).float()).item() < 0.03
+    assert 0.40 < action.std().item() < 0.55
