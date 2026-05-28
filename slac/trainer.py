@@ -209,6 +209,18 @@ class Trainer:
             self.results_dir,
             "formal_step_debug.csv",
         )
+        self.formal_vehicle_monitor_path = os.path.join(
+            self.results_dir,
+            "formal_vehicle_monitor.csv",
+        )
+        self.formal_vehicle_anomaly_path = os.path.join(
+            self.results_dir,
+            "formal_vehicle_anomalies.csv",
+        )
+        self.formal_vehicle_snapshot_path = os.path.join(
+            self.results_dir,
+            "formal_vehicle_snapshots.ndjson",
+        )
         self.progress_path = os.path.join(self.results_dir, "progress.json")
         self.checkpoint_path = os.path.join(self.checkpoint_dir, "latest.pt")
         self.replay_buffer_path = os.path.join(self.replay_buffer_dir, "latest.pt")
@@ -250,6 +262,46 @@ class Trainer:
         self._formal_action_window = deque(maxlen=500)
         self._formal_reward_window_name = "Formal RL Total Reward"
         self._formal_reward_window_ready = False
+        self._vehicle_monitor_state = {}
+        self._vehicle_static_anomaly_steps = 100
+        self._vehicle_repeat_anomaly_steps = 120
+        self._vehicle_snapshot_interval_env_steps = 1000
+        self._formal_vehicle_monitor_fields = (
+            "formal_env_step",
+            "episode_index",
+            "episode_step",
+            "vehicle_count",
+            "ego_count",
+            "npc_count",
+            "alive_count",
+            "left_count",
+            "right_count",
+            "straight_count",
+            "accelerating_count",
+            "decelerating_count",
+            "braking_count",
+            "stopped_count",
+            "static_vehicle_count",
+            "repeated_control_vehicle_count",
+            "min_front_ttc",
+            "anomaly_count",
+            "anomaly_vehicle_ids",
+        )
+        self._formal_vehicle_anomaly_fields = (
+            "formal_env_step",
+            "episode_index",
+            "episode_step",
+            "vehicle_id",
+            "role",
+            "type_id",
+            "reason",
+            "speed_mps",
+            "turn_state",
+            "speed_state",
+            "static_steps",
+            "repeated_control_steps",
+            "ttc",
+        )
         self.resume_training = settings.resume_training
         self.checkpoint_interval = settings.checkpoint_interval
         self.checkpoint_keep = max(1, settings.checkpoint_keep)
@@ -501,17 +553,8 @@ class Trainer:
         return max(0, int(crossed_intervals)) * train_steps_per_iter
 
     def _formal_random_replay_boundary_update_count(self, previous_step_env, formal_random_active):
-        if formal_random_active:
-            return 0
-        random_steps = max(0, int(self.formal_initial_random_exploration_steps))
-        if random_steps <= 0 or int(previous_step_env) != random_steps:
-            return 0
-        if int(getattr(self.algo, "learning_steps_sac", 0) or 0) > 0:
-            return 0
-        interval = max(1, int(self.env_steps_per_train_step))
-        train_steps_per_iter = max(1, int(self.train_steps_per_iter))
-        crossed_intervals = int(random_steps) // interval
-        return max(0, int(crossed_intervals)) * train_steps_per_iter
+        del previous_step_env, formal_random_active
+        return 0
 
     def _run_formal_training_updates(self, t, updates, update_actor=True):
         updates = max(0, int(updates))
@@ -2426,6 +2469,239 @@ class Trainer:
             if value is not None:
                 self.writer.add_scalar(tag, float(value), collection_step)
 
+    @staticmethod
+    def _monitor_float(value, default=0.0):
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            return float(default)
+        if not np.isfinite(value):
+            return float(default)
+        return float(value)
+
+    @classmethod
+    def _monitor_vector_xy(cls, payload):
+        payload = payload or {}
+        return np.array(
+            [
+                cls._monitor_float(payload.get("x", 0.0)),
+                cls._monitor_float(payload.get("y", 0.0)),
+            ],
+            dtype=np.float32,
+        )
+
+    @classmethod
+    def _monitor_control_signature(cls, snapshot):
+        control = snapshot.get("control") or {}
+        return (
+            round(cls._monitor_float(control.get("throttle", 0.0)), 2),
+            round(cls._monitor_float(control.get("brake", 0.0)), 2),
+            round(cls._monitor_float(control.get("steer", 0.0)), 2),
+            bool(control.get("reverse", False)),
+        )
+
+    @classmethod
+    def _monitor_front_ttc(cls, snapshots):
+        ego = next((item for item in snapshots if item.get("role") == "ego"), None)
+        if not ego:
+            return None
+        transform = ego.get("transform") or {}
+        location = cls._monitor_vector_xy(transform.get("location") or {})
+        rotation = transform.get("rotation") or {}
+        yaw = np.deg2rad(cls._monitor_float(rotation.get("yaw", 0.0)))
+        forward = np.array([np.cos(yaw), np.sin(yaw)], dtype=np.float32)
+        lateral = np.array([-forward[1], forward[0]], dtype=np.float32)
+        ego_speed = float(np.dot(cls._monitor_vector_xy(ego.get("velocity")), forward))
+        min_ttc = None
+        for snapshot in snapshots:
+            if snapshot.get("role") == "ego":
+                continue
+            other_transform = snapshot.get("transform") or {}
+            rel = cls._monitor_vector_xy(other_transform.get("location")) - location
+            longitudinal = float(np.dot(rel, forward))
+            lateral_distance = abs(float(np.dot(rel, lateral)))
+            if longitudinal <= 0.0 or lateral_distance > 3.5:
+                continue
+            other_speed = float(
+                np.dot(cls._monitor_vector_xy(snapshot.get("velocity")), forward)
+            )
+            closing_speed = ego_speed - other_speed
+            if closing_speed <= 0.1:
+                continue
+            ttc = longitudinal / closing_speed
+            min_ttc = ttc if min_ttc is None else min(min_ttc, ttc)
+        return min_ttc
+
+    def _append_csv_row(self, path, fields, row):
+        write_header = not os.path.exists(path) or os.path.getsize(path) == 0
+        with open(path, "a", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=fields)
+            if write_header:
+                writer.writeheader()
+            writer.writerow({field: row.get(field, "") for field in fields})
+
+    def _record_formal_vehicle_snapshot(self, step_env, snapshots, summary):
+        interval = max(1, int(self._vehicle_snapshot_interval_env_steps))
+        if int(step_env) % interval != 0:
+            return
+        payload = {
+            "formal_env_step": int(step_env),
+            "summary": summary,
+            "vehicles": snapshots,
+        }
+        with open(self.formal_vehicle_snapshot_path, "a", encoding="utf-8") as f:
+            f.write(
+                json.dumps(
+                    payload,
+                    default=str,
+                    ensure_ascii=False,
+                    sort_keys=True,
+                )
+            )
+            f.write("\n")
+
+    def _record_formal_vehicle_monitor(self, step_env, info):
+        if self.training_phase != "formal_rl":
+            return None
+        vehicle_snapshots = getattr(self.env, "_vehicle_snapshots", None)
+        if vehicle_snapshots is None:
+            return None
+        try:
+            snapshots = list(vehicle_snapshots())
+        except Exception as exc:
+            self._runtime_event(
+                "formal_vehicle_monitor_failed",
+                {"formal_rl_env_step": int(step_env), "error": str(exc)},
+            )
+            return None
+
+        current_ids = set()
+        counts = {
+            "left": 0,
+            "right": 0,
+            "straight": 0,
+            "accelerating": 0,
+            "decelerating": 0,
+            "braking": 0,
+            "stopped": 0,
+        }
+        anomalies = []
+        min_ttc = self._monitor_front_ttc(snapshots)
+        for snapshot in snapshots:
+            vehicle_id = int(snapshot.get("id", -1))
+            if vehicle_id < 0:
+                continue
+            current_ids.add(vehicle_id)
+            motion = snapshot.get("motion") or {}
+            turn_state = str(motion.get("turn_state", ""))
+            speed_state = str(motion.get("speed_state", ""))
+            if turn_state in ("left", "right", "straight"):
+                counts[turn_state] += 1
+            if speed_state in ("accelerating", "decelerating", "braking", "stopped"):
+                counts[speed_state] += 1
+
+            speed_mps = self._monitor_float(snapshot.get("speed_mps", 0.0))
+            signature = self._monitor_control_signature(snapshot)
+            state = self._vehicle_monitor_state.setdefault(
+                vehicle_id,
+                {
+                    "static_steps": 0,
+                    "repeated_control_steps": 0,
+                    "last_control_signature": None,
+                },
+            )
+            state["static_steps"] = (
+                int(state["static_steps"]) + 1 if speed_mps < 0.05 else 0
+            )
+            state["repeated_control_steps"] = (
+                int(state["repeated_control_steps"]) + 1
+                if state["last_control_signature"] == signature
+                else 0
+            )
+            state["last_control_signature"] = signature
+
+            reasons = []
+            if not bool(snapshot.get("is_alive", True)):
+                reasons.append("not_alive")
+            if "snapshot_error" in snapshot:
+                reasons.append("snapshot_error")
+            if int(state["static_steps"]) >= int(self._vehicle_static_anomaly_steps):
+                reasons.append("static_too_long")
+            if int(state["repeated_control_steps"]) >= int(
+                self._vehicle_repeat_anomaly_steps
+            ):
+                reasons.append("repeated_control_too_long")
+            if min_ttc is not None and min_ttc < 1.0 and snapshot.get("role") == "ego":
+                reasons.append("front_ttc_below_1s")
+            if reasons:
+                anomalies.append(
+                    {
+                        "formal_env_step": int(step_env),
+                        "episode_index": info.get("episode_index", ""),
+                        "episode_step": info.get("episode_step", ""),
+                        "vehicle_id": vehicle_id,
+                        "role": snapshot.get("role", ""),
+                        "type_id": snapshot.get("type_id", ""),
+                        "reason": "|".join(reasons),
+                        "speed_mps": speed_mps,
+                        "turn_state": turn_state,
+                        "speed_state": speed_state,
+                        "static_steps": int(state["static_steps"]),
+                        "repeated_control_steps": int(state["repeated_control_steps"]),
+                        "ttc": "" if min_ttc is None else float(min_ttc),
+                    }
+                )
+
+        for stale_id in set(self._vehicle_monitor_state) - current_ids:
+            self._vehicle_monitor_state.pop(stale_id, None)
+
+        summary = {
+            "formal_env_step": int(step_env),
+            "episode_index": info.get("episode_index", ""),
+            "episode_step": info.get("episode_step", ""),
+            "vehicle_count": len(snapshots),
+            "ego_count": sum(1 for item in snapshots if item.get("role") == "ego"),
+            "npc_count": sum(1 for item in snapshots if item.get("role") != "ego"),
+            "alive_count": sum(1 for item in snapshots if item.get("is_alive", True)),
+            "left_count": counts["left"],
+            "right_count": counts["right"],
+            "straight_count": counts["straight"],
+            "accelerating_count": counts["accelerating"],
+            "decelerating_count": counts["decelerating"],
+            "braking_count": counts["braking"],
+            "stopped_count": counts["stopped"],
+            "static_vehicle_count": sum(
+                1
+                for state in self._vehicle_monitor_state.values()
+                if int(state.get("static_steps", 0))
+                >= int(self._vehicle_static_anomaly_steps)
+            ),
+            "repeated_control_vehicle_count": sum(
+                1
+                for state in self._vehicle_monitor_state.values()
+                if int(state.get("repeated_control_steps", 0))
+                >= int(self._vehicle_repeat_anomaly_steps)
+            ),
+            "min_front_ttc": "" if min_ttc is None else float(min_ttc),
+            "anomaly_count": len(anomalies),
+            "anomaly_vehicle_ids": "|".join(
+                str(item["vehicle_id"]) for item in anomalies
+            ),
+        }
+        self._append_csv_row(
+            self.formal_vehicle_monitor_path,
+            self._formal_vehicle_monitor_fields,
+            summary,
+        )
+        for anomaly in anomalies:
+            self._append_csv_row(
+                self.formal_vehicle_anomaly_path,
+                self._formal_vehicle_anomaly_fields,
+                anomaly,
+            )
+        self._record_formal_vehicle_snapshot(step_env, snapshots, summary)
+        return summary
+
     def _write_formal_step_debug(self, step_env, info):
         if not info:
             return
@@ -2479,6 +2755,7 @@ class Trainer:
     def _record_train_step_info(self, step_env):
         info = getattr(self.algo, "last_info", {}) or {}
         self._write_formal_step_debug(step_env, info)
+        vehicle_summary = self._record_formal_vehicle_monitor(step_env, info)
         now = time()
         elapsed = max(1e-9, now - self._last_env_speed_time)
         step_delta = max(0, int(step_env) - int(self._last_env_speed_step))
@@ -2645,6 +2922,22 @@ class Trainer:
         for tag, value in scalars.items():
             if value is not None:
                 self.writer.add_scalar(tag, float(value), step_env)
+        if vehicle_summary:
+            self.writer.add_scalar(
+                "vehicle_monitor/anomaly_count",
+                float(vehicle_summary["anomaly_count"]),
+                step_env,
+            )
+            self.writer.add_scalar(
+                "vehicle_monitor/static_vehicle_count",
+                float(vehicle_summary["static_vehicle_count"]),
+                step_env,
+            )
+            self.writer.add_scalar(
+                "vehicle_monitor/repeated_control_vehicle_count",
+                float(vehicle_summary["repeated_control_vehicle_count"]),
+                step_env,
+            )
         episode_summary = getattr(self.algo, "last_episode_summary", None)
         if not episode_summary:
             return

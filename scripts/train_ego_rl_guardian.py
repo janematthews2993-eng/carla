@@ -276,6 +276,7 @@ def _select_next_run(
     target_steps: int,
     restart_from_random_boundary: bool,
     random_boundary_env_steps: int,
+    fresh_start: bool = False,
 ) -> tuple[str, str]:
     if restart_from_random_boundary:
         raise RuntimeError(
@@ -283,6 +284,9 @@ def _select_next_run(
             "old replay/checkpoints under a new reward-cost contract. Retrain "
             "envmodel, then start formal RL with --training-start-mode restart_formal_rl."
         )
+
+    if fresh_start:
+        return run_prefix, "restart_formal_rl"
 
     run_name = _latest_unfinished_run(output_root, run_prefix, target_steps)
     return run_name or run_prefix, "resume_latest" if run_name else "restart_formal_rl"
@@ -418,6 +422,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-restarts", type=int, default=0)
     parser.add_argument("--restart-sleep", type=float, default=5.0)
     parser.add_argument(
+        "--fresh-start",
+        action="store_true",
+        help=(
+            "Ignore existing unfinished formal RL checkpoints for the first "
+            "attempt, then resume the newly created run after recoverable failures."
+        ),
+    )
+    parser.add_argument(
         "--restart-from-random-boundary",
         action="store_true",
         help=argparse.SUPPRESS,
@@ -443,21 +455,23 @@ def main(argv: list[str] | None = None) -> int:
     if preflight_code != 0:
         return preflight_code
 
+    fresh_start_pending = bool(args.fresh_start)
     while True:
         completion_prefix = (
             _boundary_run_name(args.run_name, args.random_boundary_env_steps)
             if args.restart_from_random_boundary
             else args.run_name
         )
-        completed_run = _latest_completed_run(
-            args.output_root,
-            completion_prefix,
-            args.target_steps,
-        )
-        if completed_run:
-            run_dir = _latest_run_dir(args.output_root, completed_run)
-            print(f"FORMAL_RL_GUARDIAN=COMPLETE run={run_dir}")
-            return 0
+        if not fresh_start_pending:
+            completed_run = _latest_completed_run(
+                args.output_root,
+                completion_prefix,
+                args.target_steps,
+            )
+            if completed_run:
+                run_dir = _latest_run_dir(args.output_root, completed_run)
+                print(f"FORMAL_RL_GUARDIAN=COMPLETE run={run_dir}")
+                return 0
 
         run_name, start_mode = _select_next_run(
             args.output_root,
@@ -465,8 +479,10 @@ def main(argv: list[str] | None = None) -> int:
             args.target_steps,
             args.restart_from_random_boundary,
             args.random_boundary_env_steps,
+            fresh_start=fresh_start_pending,
         )
         run_dir = _latest_run_dir(args.output_root, run_name)
+        fresh_start_pending = False
 
         attempt += 1
         log_path = guardian_log_dir / (

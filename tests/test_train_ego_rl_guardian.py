@@ -79,6 +79,27 @@ def test_select_next_run_resumes_latest_unfinished_checkpoint(tmp_path):
     assert start_mode == "resume_latest"
 
 
+def test_select_next_run_fresh_start_ignores_latest_unfinished_checkpoint(tmp_path):
+    output_root = tmp_path / "training_runs"
+    run_dir = output_root / "roundabout" / "active-formal-20260529-010000"
+    checkpoint = run_dir / "checkpoints" / "latest.pt"
+    checkpoint.parent.mkdir(parents=True, exist_ok=True)
+    checkpoint.write_text("checkpoint", encoding="utf-8")
+    _write_progress(run_dir, 12000)
+
+    run_name, start_mode = guardian._select_next_run(
+        output_root,
+        "active",
+        300000,
+        restart_from_random_boundary=False,
+        random_boundary_env_steps=1000,
+        fresh_start=True,
+    )
+
+    assert run_name == "active"
+    assert start_mode == "restart_formal_rl"
+
+
 def test_random_boundary_materialization_is_disabled(monkeypatch, tmp_path):
     output_root = tmp_path / "training_runs"
     _, too_new_checkpoint, _ = _make_archive_run(

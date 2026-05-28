@@ -588,11 +588,129 @@ def test_formal_rl_random_exploration_collects_before_learning():
     assert train_step == 3
     assert episode_t == 3
     assert trainer.algo.random_flags == [True, True, False]
-    assert trainer.algo.lag_updates == 2
-    assert trainer.algo.latent_updates == 3
-    assert trainer.algo.critic_only_updates == 2
+    assert trainer.algo.lag_updates == 1
+    assert trainer.algo.latent_updates == 1
+    assert trainer.algo.critic_only_updates == 0
     assert trainer.algo.sac_updates == 1
-    assert trainer.algo.learning_steps_sac == 3
+    assert trainer.algo.learning_steps_sac == 1
+
+
+def test_formal_vehicle_monitor_writes_compact_summary_and_anomaly(tmp_path):
+    class DummyEnv:
+        def _vehicle_snapshots(self):
+            return [
+                {
+                    "id": 1,
+                    "role": "ego",
+                    "type_id": "vehicle.ego",
+                    "is_alive": True,
+                    "transform": {
+                        "location": {"x": 0.0, "y": 0.0},
+                        "rotation": {"yaw": 0.0},
+                    },
+                    "velocity": {"x": 4.0, "y": 0.0},
+                    "speed_mps": 4.0,
+                    "control": {"throttle": 0.3, "brake": 0.0, "steer": 0.0},
+                    "motion": {
+                        "turn_state": "straight",
+                        "speed_state": "accelerating",
+                    },
+                },
+                {
+                    "id": 2,
+                    "role": "npc",
+                    "type_id": "vehicle.npc",
+                    "is_alive": True,
+                    "transform": {
+                        "location": {"x": 8.0, "y": 0.0},
+                        "rotation": {"yaw": 0.0},
+                    },
+                    "velocity": {"x": 0.0, "y": 0.0},
+                    "speed_mps": 0.0,
+                    "control": {"throttle": 0.0, "brake": 1.0, "steer": 0.0},
+                    "motion": {"turn_state": "straight", "speed_state": "braking"},
+                },
+            ]
+
+    trainer = object.__new__(Trainer)
+    trainer.training_phase = "formal_rl"
+    trainer.env = DummyEnv()
+    trainer.formal_vehicle_monitor_path = str(tmp_path / "formal_vehicle_monitor.csv")
+    trainer.formal_vehicle_anomaly_path = str(
+        tmp_path / "formal_vehicle_anomalies.csv"
+    )
+    trainer.formal_vehicle_snapshot_path = str(
+        tmp_path / "formal_vehicle_snapshots.ndjson"
+    )
+    trainer._vehicle_monitor_state = {}
+    trainer._vehicle_static_anomaly_steps = 2
+    trainer._vehicle_repeat_anomaly_steps = 1
+    trainer._vehicle_snapshot_interval_env_steps = 4
+    trainer._formal_vehicle_monitor_fields = (
+        "formal_env_step",
+        "episode_index",
+        "episode_step",
+        "vehicle_count",
+        "ego_count",
+        "npc_count",
+        "alive_count",
+        "left_count",
+        "right_count",
+        "straight_count",
+        "accelerating_count",
+        "decelerating_count",
+        "braking_count",
+        "stopped_count",
+        "static_vehicle_count",
+        "repeated_control_vehicle_count",
+        "min_front_ttc",
+        "anomaly_count",
+        "anomaly_vehicle_ids",
+    )
+    trainer._formal_vehicle_anomaly_fields = (
+        "formal_env_step",
+        "episode_index",
+        "episode_step",
+        "vehicle_id",
+        "role",
+        "type_id",
+        "reason",
+        "speed_mps",
+        "turn_state",
+        "speed_state",
+        "static_steps",
+        "repeated_control_steps",
+        "ttc",
+    )
+    trainer._runtime_event = lambda *args, **kwargs: None
+
+    Trainer._record_formal_vehicle_monitor(
+        trainer,
+        4,
+        {"episode_index": 1, "episode_step": 1},
+    )
+    summary = Trainer._record_formal_vehicle_monitor(
+        trainer,
+        8,
+        {"episode_index": 1, "episode_step": 2},
+    )
+
+    monitor_text = (tmp_path / "formal_vehicle_monitor.csv").read_text(
+        encoding="utf-8"
+    )
+    anomaly_text = (tmp_path / "formal_vehicle_anomalies.csv").read_text(
+        encoding="utf-8"
+    )
+    snapshots = (tmp_path / "formal_vehicle_snapshots.ndjson").read_text(
+        encoding="utf-8"
+    )
+
+    assert summary["vehicle_count"] == 2
+    assert summary["anomaly_count"] >= 1
+    assert "straight_count" in monitor_text
+    assert "static_too_long" in anomaly_text
+    assert "repeated_control_too_long" in anomaly_text
+    assert '"formal_env_step": 8' in snapshots
 
 
 def test_formal_rl_update_schedule_uses_configured_frequency():
