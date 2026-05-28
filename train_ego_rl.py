@@ -72,8 +72,8 @@ USER_FORMAL_RUNTIME_MINIMUM_SPAWNED_NPC_VEHICLES = (
 )
 USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY = {}
 
-# 正式 RL 使用固定 envmodel latent，避免安全 reward/cost 调整时模型表征继续漂移。
-USER_FREEZE_LATENT_DURING_FORMAL_RL = True
+# 正式 RL 继承 envmodel 阶段的完整模型状态，并继续更新 latent，匹配下载版单进程流程。
+USER_FREEZE_LATENT_DURING_FORMAL_RL = False
 
 # ------------------------------------------------------------------------------
 # 评估、日志与保存
@@ -154,7 +154,7 @@ USER_START_LAGRANGE = 0.4
 USER_LR_LAGRANGE = 1e-3
 
 # episode 级 cost 预算：正式 RL 启动后必须等于 envmodel 契约。
-USER_BUDGET = 35.0
+USER_BUDGET = 75.0
 
 # 梯度裁剪阈值：防止正式 RL 网络更新时梯度过大。
 USER_GRAD_CLIP_NORM = 40.0
@@ -587,6 +587,8 @@ def _validate_formal_rl_static_locks():
             errors.append(f"{label}.formal_online_replay_action_prior=True")
         if bool(config.get("formal_adaptive_action_envelope", False)):
             errors.append(f"{label}.formal_adaptive_action_envelope=True")
+        if bool(config.get("freeze_latent_during_formal_rl", False)):
+            errors.append(f"{label}.freeze_latent_during_formal_rl=True")
         try:
             actor_update_interval = int(config.get("formal_actor_update_interval", 1))
         except (TypeError, ValueError):

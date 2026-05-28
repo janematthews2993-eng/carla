@@ -983,9 +983,9 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_actor_update_interval must be >= 1."
             )
-        if not bool(config.get("freeze_latent_during_formal_rl", False)):
+        if bool(config.get("freeze_latent_during_formal_rl", False)):
             raise ValueError(
-                "train_ego_rl.py formal SAC must freeze latent/envmodel."
+                "train_ego_rl.py formal SAC must continue updating latent/envmodel."
             )
 
 

@@ -78,12 +78,12 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["formal_online_replay_action_prior"] is False
     assert config["formal_adaptive_action_envelope"] is False
     assert config["formal_actor_update_interval"] == 2
-    assert config["freeze_latent_during_formal_rl"] is True
+    assert config["freeze_latent_during_formal_rl"] is False
     assert config["batch_size_sac"] == 256
     assert config["start_alpha"] == pytest.approx(2e-3)
     assert config["start_lagrange"] == pytest.approx(0.4)
     assert config["lr_lagrange"] == pytest.approx(1e-3)
-    assert config["budget"] == pytest.approx(35.0)
+    assert config["budget"] == pytest.approx(75.0)
     assert config["train_steps_per_iter"] == 20
     assert config["env_steps_per_train_step"] == 20
     assert args.console_progress_only is False

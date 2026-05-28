@@ -17,6 +17,12 @@ import pandas as pd
 from tensorboardX import SummaryWriter
 from tqdm import tqdm
 from runtime_logging import current_run_logger
+from slac.algo import (
+    ACTOR_MODEL_FILE,
+    CRITIC_MODEL_FILE,
+    LATENT_MODEL_FILE,
+    SAFETY_CRITIC_MODEL_FILE,
+)
 from slac.utils import sample_reproduction_sensors
 
 
@@ -1550,12 +1556,25 @@ class Trainer:
         return progress
 
     def _environment_model_paths(self, model_dir=None):
-        model_name = "latent.pth"
+        model_name = LATENT_MODEL_FILE
         model_dir = os.path.abspath(model_dir or self.env_model_dir)
         model_path = os.path.join(model_dir, model_name)
         replay_buffer_path = os.path.join(model_dir, "replay_buffer.pt")
         metadata_path = os.path.join(model_dir, "metadata.json")
         return model_name, model_dir, model_path, replay_buffer_path, metadata_path
+
+    def _environment_model_component_paths(self, model_dir=None):
+        _, model_dir, _, _, _ = self._environment_model_paths(model_dir)
+        return {
+            "latent": os.path.join(model_dir, LATENT_MODEL_FILE),
+            "actor": os.path.join(model_dir, ACTOR_MODEL_FILE),
+            "critic": os.path.join(model_dir, CRITIC_MODEL_FILE),
+            "safety_critic": os.path.join(model_dir, SAFETY_CRITIC_MODEL_FILE),
+        }
+
+    def _environment_model_handoff_path(self, model_dir=None):
+        _, model_dir, _, _, _ = self._environment_model_paths(model_dir)
+        return os.path.join(model_dir, "handoff_checkpoint.pt")
 
     def _metadata_positive_int(self, metadata, key):
         try:
@@ -1694,7 +1713,12 @@ class Trainer:
             metadata_path,
         ) = self._environment_model_paths()
         os.makedirs(model_dir, exist_ok=True)
-        torch.save(self.algo.latent.state_dict(), model_path)
+        component_paths = self._environment_model_component_paths(model_dir)
+        for component_name, component_path in component_paths.items():
+            self._atomic_torch_save(
+                getattr(self.algo, component_name).state_dict(),
+                component_path,
+            )
         replay_samples = self._current_replay_samples()
         replay_payload = {
             "version": 1,
@@ -1707,12 +1731,32 @@ class Trainer:
             "buffer": self.algo.buffer,
         }
         self._atomic_torch_save(replay_payload, replay_buffer_path)
+        handoff_path = self._environment_model_handoff_path(model_dir)
+        handoff_payload = {
+            "version": 1,
+            "phase": phase,
+            "collection_step": int(collection_step),
+            "latent_pretrain_step": int(latent_pretrain_step),
+            "train_step": int(train_step),
+            "training_contract_hash": self.training_contract_hash,
+            "training_context": self.training_context,
+            "replay_samples": replay_samples,
+            "algo": self._algo_checkpoint_state(),
+            "np_random_state": np.random.get_state(),
+            "torch_random_state": torch.get_rng_state(),
+            "torch_cuda_random_state_all": torch.cuda.get_rng_state_all()
+            if torch.cuda.is_available()
+            else None,
+        }
+        self._atomic_torch_save(handoff_payload, handoff_path)
         metadata = {
             "phase": phase,
             "model_name": model_name,
             "model_dir": model_dir,
             "model_path": model_path,
             "replay_buffer_path": replay_buffer_path,
+            "handoff_checkpoint_path": handoff_path,
+            "component_paths": component_paths,
             "replay_samples": replay_samples,
             "collection_step": int(collection_step),
             "latent_pretrain_step": int(latent_pretrain_step),
@@ -1725,11 +1769,17 @@ class Trainer:
                 else None
             ),
             "trained_components": ["latent"],
-            "checkpoint_extra_components": [
-                "actor_untrained_in_env_model_phase",
-                "critic_untrained_in_env_model_phase",
-                "safety_critic_untrained_in_env_model_phase",
+            "transferred_components": [
+                "latent",
+                "actor",
+                "critic",
+                "safety_critic",
+                "critic_target",
+                "safety_critic_target",
+                "optimizers",
+                "schedulers",
             ],
+            "parameter_handoff": "full_algo_state_matches_single_process_flow",
         }
         self._atomic_json_save(metadata, metadata_path)
         print(
@@ -1743,6 +1793,8 @@ class Trainer:
                 "model_dir": model_dir,
                 "model_path": model_path,
                 "replay_buffer_path": replay_buffer_path,
+                "handoff_checkpoint_path": handoff_path,
+                "component_paths": component_paths,
                 "metadata_path": metadata_path,
                 "replay_samples": replay_samples,
                 "collection_step": int(collection_step),
@@ -1769,9 +1821,16 @@ class Trainer:
             replay_buffer_path,
             metadata_path,
         ) = self._environment_model_paths(self.env_model_source_dir)
+        component_paths = self._environment_model_component_paths(self.env_model_source_dir)
+        handoff_path = self._environment_model_handoff_path(self.env_model_source_dir)
         missing = [
             path
-            for path in (model_path, replay_buffer_path, metadata_path)
+            for path in (
+                *component_paths.values(),
+                replay_buffer_path,
+                handoff_path,
+                metadata_path,
+            )
             if not os.path.exists(path)
         ]
         if missing:
@@ -1788,10 +1847,6 @@ class Trainer:
         )
         metadata_hash = self._validate_env_model_semantic_contract(metadata, metadata_path)
 
-        latent_state = self._torch_load_env_model_path(model_path, model_dir)
-        self.algo.latent.load_state_dict(latent_state)
-        self._freeze_formal_rl_latent_model()
-
         replay_payload = self._torch_load_env_model_path(replay_buffer_path, model_dir)
         replay_samples = self._validate_formal_env_model_replay_payload(
             replay_payload,
@@ -1799,6 +1854,25 @@ class Trainer:
             metadata_hash,
             replay_buffer_path,
         )
+        handoff_payload = self._torch_load_env_model_path(handoff_path, model_dir)
+        if not isinstance(handoff_payload, dict):
+            raise RuntimeError(
+                f"Formal RL handoff checkpoint must be a dict: {handoff_path}"
+            )
+        handoff_hash = handoff_payload.get("training_contract_hash")
+        if metadata_hash and handoff_hash != metadata_hash:
+            raise RuntimeError(
+                "Formal RL handoff checkpoint contract differs from envmodel metadata; "
+                f"source={handoff_path} handoff_hash={handoff_hash} "
+                f"metadata_hash={metadata_hash}"
+            )
+        handoff_algo = handoff_payload.get("algo")
+        if not isinstance(handoff_algo, dict):
+            raise RuntimeError(
+                f"Formal RL handoff checkpoint has no algo state: {handoff_path}"
+            )
+        self._restore_algo_state(handoff_algo)
+        self._restore_random_state(handoff_payload)
         self.algo.buffer = replay_payload["buffer"]
         self._move_buffer_to_device()
         self._reset_latent_state()
@@ -1815,6 +1889,8 @@ class Trainer:
                 "model_dir": model_dir,
                 "model_path": model_path,
                 "replay_buffer_path": replay_buffer_path,
+                "handoff_checkpoint_path": handoff_path,
+                "component_paths": component_paths,
                 "metadata_path": metadata_path,
                 "replay_samples": replay_samples,
                 "collection_step": collection_step,

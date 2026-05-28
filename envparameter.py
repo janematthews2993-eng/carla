@@ -2076,7 +2076,11 @@ def resolve_formal_run_defaults(runtime_config):
 def environment_model_required_paths():
     return [
         os.path.join(USER_ENV_MODEL_DIR, "latent.pth"),
+        os.path.join(USER_ENV_MODEL_DIR, "actor.pth"),
+        os.path.join(USER_ENV_MODEL_DIR, "critic.pth"),
+        os.path.join(USER_ENV_MODEL_DIR, "safety_critic.pth"),
         os.path.join(USER_ENV_MODEL_DIR, "replay_buffer.pt"),
+        os.path.join(USER_ENV_MODEL_DIR, "handoff_checkpoint.pt"),
         os.path.join(USER_ENV_MODEL_DIR, "metadata.json"),
     ]
 
