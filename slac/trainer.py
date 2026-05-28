@@ -1048,6 +1048,34 @@ class Trainer:
             return checkpoint_contract.get("sha256") or self._contract_hash(checkpoint_contract)
         return None
 
+    def _checkpoint_env_step(self, payload):
+        progress = payload.get("progress", {}) if isinstance(payload, dict) else {}
+        if isinstance(progress, dict):
+            if "formal_rl_env_step" in progress:
+                return int(progress["formal_rl_env_step"])
+            if "train_env_step" in progress:
+                return int(progress["train_env_step"])
+            action_repeat = int(progress.get("action_repeat", self.action_repeat))
+        else:
+            action_repeat = int(self.action_repeat)
+        return int(payload.get("train_step", 0)) * action_repeat
+
+    def _allow_boundary_contract_migration(self, payload):
+        if self.training_phase != "formal_rl":
+            return False
+        if os.environ.get("SAFE_E2E_ALLOW_BOUNDARY_CONTRACT_MIGRATION") != "1":
+            return False
+        try:
+            boundary_env_steps = int(
+                os.environ.get("SAFE_E2E_RANDOM_BOUNDARY_ENV_STEPS", "0")
+            )
+        except ValueError:
+            return False
+        return (
+            boundary_env_steps > 0
+            and self._checkpoint_env_step(payload) == boundary_env_steps
+        )
+
     def _validate_checkpoint_contract(self, payload, path):
         checkpoint_hash = self._checkpoint_contract_hash(payload)
         if not checkpoint_hash:
@@ -1065,6 +1093,19 @@ class Trainer:
                     f"saved_hash={checkpoint_hash} current_hash={self.training_contract_hash}"
                 )
             else:
+                if self._allow_boundary_contract_migration(payload):
+                    print(
+                        "Formal RL checkpoint contract migrated at random boundary; "
+                        f"checkpoint={path} saved_hash={checkpoint_hash} "
+                        f"current_hash={self.training_contract_hash} "
+                        f"boundary_env_step={self._checkpoint_env_step(payload)}"
+                    )
+                    checkpoint_phase = str(payload.get("phase", ""))
+                    if self.training_phase == "formal_rl" and (
+                        "formal" in checkpoint_phase or "rl" in checkpoint_phase
+                    ):
+                        self._validate_formal_env_model_snapshot(payload, path)
+                    return
                 raise RuntimeError(self._contract_mismatch_message(path, checkpoint_hash))
         checkpoint_phase = str(payload.get("phase", ""))
         if self.training_phase == "formal_rl" and (

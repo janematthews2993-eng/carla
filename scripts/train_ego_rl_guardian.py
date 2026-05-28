@@ -430,6 +430,11 @@ def main(argv: list[str] | None = None) -> int:
         raise FileNotFoundError(f"training python not found: {ENV_PYTHON}")
 
     env = _base_env()
+    if args.restart_from_random_boundary:
+        env["SAFE_E2E_ALLOW_BOUNDARY_CONTRACT_MIGRATION"] = "1"
+        env["SAFE_E2E_RANDOM_BOUNDARY_ENV_STEPS"] = str(
+            int(args.random_boundary_env_steps)
+        )
     guardian_log_dir = args.output_root / "guardian_logs"
     attempt = 0
 
