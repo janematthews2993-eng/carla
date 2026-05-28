@@ -845,6 +845,7 @@ class SafetyCriticSlacAlgorithm:
                 "active": False,
                 "steer_limit": float(base_steer_limit),
                 "throttle_cap": float(base_throttle_cap),
+                "route_error_pressure": 0.0,
             }
         info = getattr(self, "last_info", {}) or {}
         if not any(
@@ -861,6 +862,7 @@ class SafetyCriticSlacAlgorithm:
                 "active": False,
                 "steer_limit": float(base_steer_limit),
                 "throttle_cap": float(base_throttle_cap),
+                "route_error_pressure": 0.0,
             }
         try:
             adaptive_steer_limit = abs(
@@ -893,6 +895,42 @@ class SafetyCriticSlacAlgorithm:
         )
         if front_blocked:
             adaptive_throttle_cap = min(adaptive_throttle_cap, 0.18)
+        try:
+            lateral_distance = abs(float(info.get("lateral_distance", 0.0)))
+        except (TypeError, ValueError):
+            lateral_distance = 0.0
+        try:
+            route_deviation = abs(float(info.get("route_deviation_distance", 0.0)))
+        except (TypeError, ValueError):
+            route_deviation = 0.0
+        try:
+            yaw_error = abs(float(info.get("yaw_error", 0.0)))
+        except (TypeError, ValueError):
+            yaw_error = 0.0
+        try:
+            speed_mps = max(0.0, float(info.get("speed_mps", 0.0)))
+        except (TypeError, ValueError):
+            speed_mps = 0.0
+        deviation_pressure = float(
+            np.clip((max(lateral_distance, route_deviation) - 1.0) / 1.0, 0.0, 1.0)
+        )
+        yaw_pressure = float(np.clip((yaw_error - 0.35) / 0.45, 0.0, 1.0))
+        route_error_pressure = max(deviation_pressure, yaw_pressure)
+        if route_error_pressure > 0.0:
+            route_throttle_cap = 0.62 - 0.32 * route_error_pressure
+            if speed_mps > 3.0:
+                route_throttle_cap = min(
+                    route_throttle_cap,
+                    0.45 - 0.15 * route_error_pressure,
+                )
+            adaptive_throttle_cap = min(adaptive_throttle_cap, route_throttle_cap)
+            route_steer_cap = 0.78 - 0.22 * route_error_pressure
+            if speed_mps > 3.0:
+                route_steer_cap = min(route_steer_cap, 0.65)
+            adaptive_steer_limit = min(
+                adaptive_steer_limit,
+                max(0.35, route_steer_cap),
+            )
         adaptive_throttle_cap = float(
             np.clip(adaptive_throttle_cap, -1.0, float(base_throttle_cap))
         )
@@ -900,6 +938,7 @@ class SafetyCriticSlacAlgorithm:
             "active": True,
             "steer_limit": adaptive_steer_limit,
             "throttle_cap": adaptive_throttle_cap,
+            "route_error_pressure": route_error_pressure,
         }
 
     def _apply_formal_action_safety_np(self, raw_action):
@@ -974,6 +1013,9 @@ class SafetyCriticSlacAlgorithm:
             "adaptive_envelope_active": bool(adaptive_envelope["active"]),
             "adaptive_steer_limit": float(adaptive_envelope["steer_limit"]),
             "adaptive_throttle_cap": float(adaptive_envelope["throttle_cap"]),
+            "adaptive_route_error_pressure": float(
+                adaptive_envelope["route_error_pressure"]
+            ),
             "start_accel_cap": start_accel_cap,
             "start_accel_floor": start_accel_floor,
             "start_accel_floor_raw": start_accel_floor_raw,
@@ -1065,6 +1107,9 @@ class SafetyCriticSlacAlgorithm:
                 "last_policy_adaptive_throttle_cap",
                 self.formal_steer_throttle_cap,
             )
+        )
+        info["policy_adaptive_route_error_pressure"] = float(
+            getattr(self, "last_policy_adaptive_route_error_pressure", 0.0)
         )
         start_accel_cap = getattr(self, "last_policy_start_accel_cap", None)
         if start_accel_cap is not None:
@@ -1640,6 +1685,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
                 self.formal_steer_throttle_cap,
             )
         )
+        info["policy_adaptive_route_error_pressure"] = float(
+            getattr(self, "last_policy_adaptive_route_error_pressure", 0.0)
+        )
         start_accel_cap = getattr(self, "last_policy_start_accel_cap", None)
         if start_accel_cap is not None:
             info["policy_start_accel_cap"] = float(start_accel_cap)
@@ -2061,6 +2109,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_policy_adaptive_envelope_active = False
         self.last_policy_adaptive_steer_limit = 1.0
         self.last_policy_adaptive_throttle_cap = 1.0
+        self.last_policy_adaptive_route_error_pressure = 0.0
         self.last_policy_start_accel_cap = None
         self.last_policy_start_accel_floor = 0.0
         self.last_policy_start_accel_floor_raw = 0.0
@@ -2114,6 +2163,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_policy_adaptive_throttle_cap = safety_info[
             "adaptive_throttle_cap"
         ]
+        self.last_policy_adaptive_route_error_pressure = safety_info[
+            "adaptive_route_error_pressure"
+        ]
         self.last_policy_start_accel_cap = safety_info["start_accel_cap"]
         self.last_policy_start_accel_floor = safety_info["start_accel_floor"]
         self.last_policy_start_accel_floor_raw = safety_info["start_accel_floor_raw"]
@@ -2142,6 +2194,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_policy_adaptive_steer_limit = safety_info["adaptive_steer_limit"]
         self.last_policy_adaptive_throttle_cap = safety_info[
             "adaptive_throttle_cap"
+        ]
+        self.last_policy_adaptive_route_error_pressure = safety_info[
+            "adaptive_route_error_pressure"
         ]
         self.last_policy_start_accel_cap = safety_info["start_accel_cap"]
         self.last_policy_start_accel_floor = safety_info["start_accel_floor"]

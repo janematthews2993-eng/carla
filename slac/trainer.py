@@ -301,6 +301,7 @@ class Trainer:
             "policy_adaptive_envelope_active",
             "policy_adaptive_steer_limit",
             "policy_adaptive_throttle_cap",
+            "policy_adaptive_route_error_pressure",
             "formal_static_control_reason",
             "ego_turn_state",
             "ego_speed_state",
