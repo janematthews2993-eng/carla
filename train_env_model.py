@@ -28,10 +28,10 @@ USER_RUN_NAME = "envmodel"
 # envmodel 采集与 latent 训练步数
 # ------------------------------------------------------------------------------
 # 初始环境采集步数：只采集真实 CARLA 交互数据，不更新策略。
-USER_INITIAL_COLLECTION_STEPS = 1000
+USER_INITIAL_COLLECTION_STEPS = 10000
 
 # 初始 latent/envmodel 学习步数：使用已采集 replay 预训练环境模型。
-USER_INITIAL_LEARNING_STEPS = 80000
+USER_INITIAL_LEARNING_STEPS = 20000
 
 # ------------------------------------------------------------------------------
 # 评估、日志与保存
@@ -250,6 +250,15 @@ def _print_env_model_startup_banner():
         f"opencv={USER_ENVIRONMENT_PARAMS['show_opencv_display']} "
         f"reward_cost={USER_ENVIRONMENT_PARAMS['show_formal_reward_window']}"
     )
+    print(
+        "BOUNDARY_TERMINAL="
+        f"solid_or_offroad={USER_ENVIRONMENT_PARAMS['formal_terminate_on_solid_or_offroad']} "
+        f"route_deviation={USER_ENVIRONMENT_PARAMS['terminate_on_route_deviation']} "
+        "formal_route_deviation="
+        f"{USER_ENVIRONMENT_PARAMS['formal_terminate_on_route_deviation']} "
+        "route_deviation_distance_m="
+        f"{USER_ENVIRONMENT_PARAMS['route_deviation_terminal_distance']}"
+    )
     print("=" * 72)
 
 
@@ -262,6 +271,9 @@ def _run(argv=None):
         ENV_MODEL_TRAINING_PHASE,
     )
     reject_envmodel_step_cli_overrides(cli_args)
+    envcfg.validate_shared_boundary_terminal_contract(
+        USER_ENVIRONMENT_PARAMS, "train_env_model.runtime_environment"
+    )
     if not _is_help_requested(cli_args):
         _print_env_model_startup_banner()
     cli(

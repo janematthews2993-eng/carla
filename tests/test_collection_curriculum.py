@@ -526,6 +526,14 @@ def test_envmodel_and_formal_rl_share_carla_signature_and_download_speed():
     assert envmodel_params["tm_target_speed_mps"] is None
     assert envmodel_params["tm_npc_ignore_lights_percentage"] == pytest.approx(80.0)
     assert envmodel_params["tm_distance"] == pytest.approx(2.0)
+    assert envmodel_params["formal_terminate_on_solid_or_offroad"] is False
+    assert envmodel_params["formal_terminate_on_route_deviation"] is True
+    assert envmodel_params["terminate_on_route_deviation"] is True
+    assert envmodel_params["route_deviation_terminal_distance"] == pytest.approx(6.0)
+    envcfg.validate_shared_boundary_terminal_contract(
+        envmodel_params, "envmodel_params"
+    )
+    envcfg.validate_shared_boundary_terminal_contract(formal_params, "formal_params")
     assert envcfg.carla_environment_signature(envmodel_params) == (
         envcfg.carla_environment_signature(formal_params)
     )
@@ -548,6 +556,22 @@ def test_environment_model_context_binds_formal_params_to_envmodel_signature():
     )
 
     assert envcfg.carla_environment_signature(params) == expected_signature
+
+
+def test_environment_model_context_rejects_stale_boundary_terminal_contract():
+    import train_env_model
+
+    params = envcfg.clone_config_value(train_env_model.USER_ENVIRONMENT_PARAMS)
+    stale_signature = envcfg.carla_environment_signature(params)
+    stale_signature["formal_terminate_on_solid_or_offroad"] = True
+    stale_signature["formal_terminate_on_route_deviation"] = False
+    stale_signature["route_deviation_terminal_distance"] = 10.0
+
+    with pytest.raises(RuntimeError, match="边界终止配置必须统一来自 envparameter.py"):
+        envcfg.apply_environment_model_training_context(
+            params,
+            {"carla_environment_signature": stale_signature},
+        )
 
 
 def test_collection_curriculum_weights_grow_and_actions_stay_bounded():

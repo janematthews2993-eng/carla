@@ -215,7 +215,7 @@ USER_DOWNLOAD_NPC_TM_DISTANCE_M = 2.0
 # ------------------------------------------------------------------------------
 # 交通流参数：按下载目录基线对齐。
 # NPC 目标车辆数：不包含 ego 车，影响环境交通密度。
-USER_NPC_VEHICLES = 25
+USER_NPC_VEHICLES = 35
 
 # NPC 最少成功生成数：目标 50 NPC 时至少生成 30 辆，避免静默采集空交通。
 USER_MINIMUM_SPAWNED_NPC_VEHICLES = min(30, USER_NPC_VEHICLES)
@@ -468,7 +468,7 @@ USER_SCENARIO_OVERRIDES = {
 # 车轮碰实线/边界只记 cost/日志，不终止；离开可驾驶道路和偏离全局规划路线超过 6m 均终止。
 USER_FORMAL_TERMINATE_ON_OFFROAD = True
 USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = False
-USER_FORMAL_TERMINATE_ON_ROUTE_DEVIATION = False
+USER_FORMAL_TERMINATE_ON_ROUTE_DEVIATION = True
 
 # 压实线/离路终止宽限步数：0 表示无宽限。
 USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 0
@@ -483,7 +483,7 @@ USER_TERMINATE_ON_OFFROAD = True
 USER_TERMINATE_ON_ROUTE_DEVIATION = True
 
 # 路线偏离终止距离阈值：超过该距离立即终止当前回合，单位米。
-USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M = 10.0
+USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M = 6.0
 
 # 路线偏离终止宽限步数：0 表示超过阈值的同一个 env step 立即 done。
 USER_ROUTE_DEVIATION_GRACE_STEPS = 0
@@ -1200,11 +1200,6 @@ FORMAL_RL_SIGNATURE_RUNTIME_OVERRIDE_KEYS = frozenset(
         "spectator",
         "carla_no_rendering_mode",
         "steer_safety_clamp",
-        "formal_terminate_on_offroad",
-        "formal_terminate_on_solid_or_offroad",
-        "formal_terminate_on_route_deviation",
-        "terminate_on_route_deviation",
-        "route_deviation_terminal_distance",
     }
 )
 
@@ -1658,6 +1653,9 @@ def make_environment_params(phase, runtime_config=None):
     validate_phase_visualization_params(
         environment_params, phase, f"{phase}.environment_params"
     )
+    validate_shared_boundary_terminal_contract(
+        environment_params, f"{phase}.environment_params"
+    )
     return environment_params
 
 
@@ -2035,11 +2033,17 @@ def apply_environment_model_training_context(env_params, context):
         raise RuntimeError(
             "环境模型训练上下文缺少 carla_environment_signature，禁止进入正式 RL。"
         )
+    validate_shared_boundary_terminal_contract(
+        expected_signature, "envmodel.carla_environment_signature"
+    )
     for key, value in expected_signature.items():
         env_params[key] = clone_config_value(value)
     apply_phase_visualization_params(env_params, "formal_rl")
     validate_phase_visualization_params(
         env_params, "formal_rl", "formal_rl.environment_params"
+    )
+    validate_shared_boundary_terminal_contract(
+        env_params, "formal_rl.environment_params"
     )
 
 
@@ -2054,6 +2058,36 @@ def _same_value(left, right):
 def _compare_key(mismatches, key, actual, expected):
     if not _same_value(actual, expected):
         mismatches.append(f"{key}: formal={actual!r} envmodel={expected!r}")
+
+
+def shared_boundary_terminal_contract():
+    """统一的 envmodel/formal RL 边界终止配置。"""
+    return {
+        "formal_terminate_on_solid_or_offroad": (
+            USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD
+        ),
+        "formal_terminate_on_route_deviation": (
+            USER_FORMAL_TERMINATE_ON_ROUTE_DEVIATION
+        ),
+        "terminate_on_route_deviation": USER_TERMINATE_ON_ROUTE_DEVIATION,
+        "route_deviation_terminal_distance": (USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M),
+        "route_deviation_grace_steps": USER_ROUTE_DEVIATION_GRACE_STEPS,
+        "solid_or_offroad_terminal_grace_steps": (
+            USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS
+        ),
+    }
+
+
+def validate_shared_boundary_terminal_contract(params, label):
+    """拒绝入口脚本或旧 envmodel 合同静默覆盖统一边界终止条件。"""
+    mismatches = []
+    for key, expected in shared_boundary_terminal_contract().items():
+        _compare_key(mismatches, f"{label}.{key}", params.get(key), expected)
+    if mismatches:
+        raise RuntimeError(
+            "边界终止配置必须统一来自 envparameter.py；请用当前配置重新运行 "
+            "train_env_model.py 后再启动 train_ego_rl.py。" + "; ".join(mismatches)
+        )
 
 
 def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, context):
@@ -2250,12 +2284,8 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
         "formal_curriculum_enabled": False,
         "formal_npc_curriculum_enabled": False,
         "formal_terminate_on_offroad": True,
-        "formal_terminate_on_solid_or_offroad": True,
-        "formal_terminate_on_route_deviation": False,
-        "terminate_on_route_deviation": True,
-        "route_deviation_terminal_distance": 6.0,
-        "solid_or_offroad_terminal_grace_steps": 0,
     }
+    expected_actor_only.update(shared_boundary_terminal_contract())
     for key, expected in expected_actor_only.items():
         _compare_key(mismatches, key, env_params.get(key), expected)
 
