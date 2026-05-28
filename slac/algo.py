@@ -1357,9 +1357,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         formal_online_replay_action_prior=False,
         formal_adaptive_action_envelope=False,
         formal_actor_update_interval=1,
-        formal_random_min_normalized_accel=0.45,
-        formal_random_max_normalized_accel=0.85,
-        formal_random_steer_limit=0.30,
+        formal_random_min_normalized_accel=0.25,
+        formal_random_max_normalized_accel=0.60,
+        formal_random_steer_limit=0.45,
     ):
         np.random.seed(seed)
         self.rng = np.random.default_rng(seed)
@@ -1983,21 +1983,21 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         target = np.where(np.isfinite(target), target, 0.0).astype(np.float32)
         min_accel = float(
             np.clip(
-                getattr(self, "formal_random_min_normalized_accel", 0.45),
+                getattr(self, "formal_random_min_normalized_accel", 0.25),
                 float(low[0]),
                 float(high[0]),
             )
         )
         max_accel = float(
             np.clip(
-                getattr(self, "formal_random_max_normalized_accel", 0.85),
+                getattr(self, "formal_random_max_normalized_accel", 0.60),
                 min_accel,
                 float(high[0]),
             )
         )
         steer_limit = float(
             np.clip(
-                getattr(self, "formal_random_steer_limit", 0.30),
+                getattr(self, "formal_random_steer_limit", 0.45),
                 0.0,
                 max(abs(float(low[1])), abs(float(high[1]))),
             )
@@ -2012,13 +2012,13 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             high,
         )
         if len(previous) > 0:
-            previous[0] = max(float(previous[0]), min_accel)
+            previous[0] = float(np.clip(previous[0], min_accel, max_accel))
         if len(previous) > 1:
             previous[1] = float(np.clip(previous[1], -steer_limit, steer_limit))
         action = 0.85 * previous + 0.15 * target
         action = np.clip(action, low, high).astype(np.float32)
         if len(action) > 0:
-            action[0] = max(float(action[0]), min_accel)
+            action[0] = float(np.clip(action[0], min_accel, max_accel))
         if len(action) > 1:
             action[1] = float(np.clip(action[1], -steer_limit, steer_limit))
         self.random_action = action.astype(np.float32, copy=True)

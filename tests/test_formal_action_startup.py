@@ -41,9 +41,9 @@ def _formal_algo(
     action_prior_weight=0.0,
     adaptive_action_envelope=False,
     actor_update_interval=1,
-    random_min_accel=0.45,
-    random_max_accel=0.85,
-    random_steer_limit=0.30,
+    random_min_accel=0.25,
+    random_max_accel=0.60,
+    random_steer_limit=0.45,
 ):
     algo = object.__new__(LatentPolicySafetyCriticSlac)
     algo.formal_env_step = formal_env_step
@@ -220,10 +220,10 @@ def test_formal_random_exploration_is_positive_smooth_and_steer_limited(monkeypa
     assert np.isfinite(actions).all()
     assert np.all(actions >= _ActionSpace.low)
     assert np.all(actions <= _ActionSpace.high)
-    assert float(np.min(actions[:, 0])) >= 0.45 - 1e-6
-    assert float(np.max(actions[:, 0])) <= 0.85 + 1e-6
-    assert float(np.max(np.abs(actions[:, 1]))) <= 0.30 + 1e-6
+    assert float(np.min(actions[:, 0])) >= 0.25 - 1e-6
+    assert float(np.max(actions[:, 0])) <= 0.60 + 1e-6
+    assert float(np.max(np.abs(actions[:, 1]))) <= 0.45 + 1e-6
     assert float(np.max(np.abs(np.diff(actions[:, 0])))) <= 0.07
-    assert float(np.max(np.abs(np.diff(actions[:, 1])))) <= 0.10
+    assert float(np.max(np.abs(np.diff(actions[:, 1])))) <= 0.15 * 2 * 0.45 + 1e-6
     assert np.std(actions[:, 0]) > 0.02
     assert np.std(actions[:, 1]) > 0.03
