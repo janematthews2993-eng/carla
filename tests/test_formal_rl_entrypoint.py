@@ -14,6 +14,7 @@ import envparameter as envcfg
 import train_ego_rl
 import train_env_model
 import train_safe_common
+import slac.trainer as trainer_module
 from slac.algo import LatentPolicySafetyCriticSlac
 from slac.trainer import Trainer
 
@@ -587,6 +588,42 @@ def test_cost_training_disabled_skips_safety_critic_update():
 
     assert calls["critic"] == 1
     assert algo.last_actor_update_applied is False
+
+
+def test_formal_reward_window_draws_only_total_reward(monkeypatch):
+    trainer = object.__new__(Trainer)
+    trainer.show_formal_reward_window = True
+    trainer._formal_total_reward_history = []
+    trainer._formal_reward_window_name = "Formal RL Total Reward"
+    trainer._formal_reward_window_ready = False
+    calls = []
+
+    def draw_curve(self, canvas, values, **kwargs):
+        del self, canvas
+        calls.append(
+            {
+                "values": values.tolist(),
+                "label": kwargs["label"],
+                "last_value": kwargs["last_value"],
+            }
+        )
+
+    monkeypatch.setattr(Trainer, "_draw_episode_curve", draw_curve)
+    monkeypatch.setattr(trainer_module.cv2, "namedWindow", lambda *args, **kwargs: None)
+    monkeypatch.setattr(trainer_module.cv2, "imshow", lambda *args, **kwargs: None)
+    monkeypatch.setattr(trainer_module.cv2, "waitKey", lambda *args, **kwargs: None)
+
+    trainer._update_formal_reward_window(100, reward_return=12.5, cost_return=99.0)
+
+    assert trainer._formal_reward_window_ready is True
+    assert trainer._formal_total_reward_history == [(100, 12.5)]
+    assert calls == [
+        {
+            "values": [12.5],
+            "label": "Total reward return",
+            "last_value": 12.5,
+        }
+    ]
 
 
 def test_formal_step_debug_rotates_legacy_header(tmp_path):

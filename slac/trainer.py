@@ -243,12 +243,12 @@ class Trainer:
         self.show_opencv_display = settings.show_opencv_display
         self.show_formal_reward_window = settings.show_formal_reward_window
         self._require_display_for_requested_windows()
-        self._formal_reward_history = []
+        self._formal_total_reward_history = []
         self.total_reward_ema_window = max(1, int(settings.total_reward_ema_window))
         self._formal_episode_window = deque(maxlen=self.total_reward_ema_window)
         self._total_reward_ema = None
         self._formal_action_window = deque(maxlen=500)
-        self._formal_reward_window_name = "Formal RL Reward Cost"
+        self._formal_reward_window_name = "Formal RL Total Reward"
         self._formal_reward_window_ready = False
         self.resume_training = settings.resume_training
         self.checkpoint_interval = settings.checkpoint_interval
@@ -441,7 +441,7 @@ class Trainer:
             if self.show_opencv_display:
                 requested.append("OpenCV Playback")
             if self.show_formal_reward_window:
-                requested.append("Formal RL Reward Cost")
+                requested.append("Formal RL Total Reward")
             if requested:
                 raise RuntimeError(
                     "窗口显示已在 envparameter.py 开启，但当前进程没有 DISPLAY/WAYLAND_DISPLAY："
@@ -2761,31 +2761,30 @@ class Trainer:
                         f"terminal_reason_counts_30={terminal_reason_counts}. "
                         f"Continue training; debug={debug_path}"
                     )
-        if reward_return is not None or cost_return is not None:
+        if reward_return is not None:
             self._update_formal_reward_window(step_env, reward_return, cost_return)
 
     def _update_formal_reward_window(self, step_env, reward_return, cost_return=None):
+        del cost_return
         if not self.show_formal_reward_window:
             return
         try:
-            reward_value = float(reward_return)
-            cost_value = float(0.0 if cost_return is None else cost_return)
+            total_reward_value = float(reward_return)
         except (TypeError, ValueError):
             return
-        if not (np.isfinite(reward_value) and np.isfinite(cost_value)):
+        if not np.isfinite(total_reward_value):
             return
-        self._formal_reward_history.append((int(step_env), reward_value, cost_value))
-        history = self._formal_reward_history[-500:]
-        rewards = np.array([reward for _, reward, _ in history], dtype=np.float32)
-        costs = np.array([cost for _, _, cost in history], dtype=np.float32)
+        self._formal_total_reward_history.append((int(step_env), total_reward_value))
+        history = self._formal_total_reward_history[-500:]
+        total_rewards = np.array([reward for _, reward in history], dtype=np.float32)
 
-        width, height = 920, 560
+        width, height = 920, 360
         left, right = 78, width - 34
         canvas = np.full((height, width, 3), 255, dtype=np.uint8)
 
         cv2.putText(
             canvas,
-            "Formal RL Episode Total Reward / Cost Diagnostic",
+            "Formal RL Episode Total Reward",
             (left, 28),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.70,
@@ -2794,28 +2793,16 @@ class Trainer:
             cv2.LINE_AA,
         )
 
-        # 中文说明：每个子图单独按当前历史值自适应 y 轴，避免 reward 和 cost 量纲互相压扁。
         self._draw_episode_curve(
             canvas,
-            values=rewards,
+            values=total_rewards,
             left=left,
             right=right,
             top=58,
-            bottom=258,
+            bottom=318,
             color=(30, 110, 220),
             label="Total reward return",
-            last_value=reward_value,
-        )
-        self._draw_episode_curve(
-            canvas,
-            values=costs,
-            left=left,
-            right=right,
-            top=318,
-            bottom=518,
-            color=(40, 145, 70),
-            label="Cost diagnostic return",
-            last_value=cost_value,
+            last_value=total_reward_value,
         )
 
         try:
@@ -2826,7 +2813,7 @@ class Trainer:
             cv2.waitKey(1)
         except cv2.error as exc:
             raise RuntimeError(
-                "Formal RL reward/cost 窗口已在 envparameter.py 开启，但 OpenCV 无法创建窗口。"
+                "Formal RL total_reward 窗口已在 envparameter.py 开启，但 OpenCV 无法创建窗口。"
             ) from exc
 
     @staticmethod
