@@ -34,7 +34,7 @@ USER_FORMAL_ENVMODEL_RESET_WARMUP = False
 
 # 正式 RL 初始随机探索步数：对应论文/参考实现的随机策略交互采样，
 # 只用于在线探索，不做 BC、不做动作先验、不改变 envmodel 合约路线。
-USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 1000
+USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 5000
 
 # 正式 RL 禁止先用小 replay 做离线 SAC；该路径会把随机 actor 推向满舵。
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
@@ -88,8 +88,8 @@ USER_RECORD_INTERVAL = 10**3
 # 每次评估的回合数：控制一次评估跑多少个 episode。
 USER_NUM_EVAL_EPISODES = 10
 
-# 自动保存间隔；0 表示按总步数自动推导。
-USER_CHECKPOINT_INTERVAL = 0
+# 自动保存间隔；正式 RL 固定 1000 env steps，保证早期中断可恢复。
+USER_CHECKPOINT_INTERVAL = 1000
 
 # 每阶段最多保留的 checkpoint 数。
 USER_CHECKPOINT_KEEP = 5
@@ -277,7 +277,7 @@ USER_CLI_DEFAULTS = envcfg.make_cli_defaults(
 )
 
 FORMAL_RL_PREFLIGHT_FLAG = "--formal-rl-preflight"
-FORMAL_RL_ALLOWED_START_MODES = frozenset({"restart_formal_rl"})
+FORMAL_RL_ALLOWED_START_MODES = frozenset({"restart_formal_rl", "resume_latest"})
 FORMAL_RL_FORBIDDEN_COLLECTION_ENTRY_VALUES = frozenset(
     {"env_model", "restart_from_collection", "train_env_model.py"}
 )
@@ -398,7 +398,7 @@ def _reject_wrong_training_start_mode_cli_override(argv):
         if arg == "--training-start-mode":
             if index + 1 >= len(cli_args) or cli_args[index + 1].startswith("--"):
                 raise RuntimeError(
-                    "--training-start-mode 必须是 restart_formal_rl。"
+                    "--training-start-mode 必须是 restart_formal_rl 或 resume_latest。"
                 )
             value = cli_args[index + 1]
             index += 2

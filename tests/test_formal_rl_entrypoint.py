@@ -69,7 +69,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["initial_collection_steps"] == 0
     assert config["initial_learning_steps"] == 0
     assert config["collect_with_policy"] is False
-    assert config["formal_initial_random_exploration_steps"] == 1000
+    assert config["formal_initial_random_exploration_steps"] == 5000
     assert (
         config["formal_offline_warmup_updates"]
         == train_ego_rl.USER_FORMAL_OFFLINE_WARMUP_UPDATES
@@ -105,6 +105,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["total_reward_ema_window"] == 50
     assert config["train_steps_per_iter"] == 20
     assert config["env_steps_per_train_step"] == 20
+    assert args.checkpoint_interval == 1000
     assert args.console_progress_only is False
     assert os.path.realpath(args.env_model_dir) == os.path.realpath(
         os.path.join(ROOT_DIR, "envmodel")
@@ -338,13 +339,16 @@ def test_train_ego_rl_rejects_collection_start_mode():
         _formal_args(["--training-start-mode", "restart_from_collection"])
 
 
-def test_train_ego_rl_rejects_resume_latest_start_mode():
-    with pytest.raises(SystemExit):
-        _formal_args(["--training-start-mode", "resume_latest"])
-    with pytest.raises(RuntimeError, match="只能进入正式 RL"):
-        train_ego_rl._reject_formal_rl_dangerous_cli_overrides(
-            ["--training-start-mode", "resume_latest"]
-        )
+def test_train_ego_rl_accepts_resume_latest_start_mode():
+    args = _formal_args(["--training-start-mode", "resume_latest"])
+
+    train_safe_common._apply_training_start_mode(args)
+    train_ego_rl._reject_formal_rl_dangerous_cli_overrides(
+        ["--training-start-mode", "resume_latest"]
+    )
+
+    assert args.training_start_mode == "resume_latest"
+    assert args.resume_training is True
 
 
 def test_train_ego_rl_rejects_env_model_phase_override():

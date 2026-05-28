@@ -847,14 +847,15 @@ def _apply_training_start_mode(args):
                 "formal_rl 入口禁止 restart_from_collection；"
                 "正式训练必须使用 restart_formal_rl 或 resume_latest。"
             )
+        if args.training_start_mode == "resume_latest":
+            args.resume_training = True
+            return
         if args.resume_training is not None:
             args.training_start_mode = (
                 "resume_latest" if args.resume_training else "restart_formal_rl"
             )
             return
-        if args.training_start_mode == "resume_latest":
-            args.resume_training = True
-        elif args.training_start_mode in ("restart_formal_rl", "restart_from_collection"):
+        if args.training_start_mode in ("restart_formal_rl", "restart_from_collection"):
             args.training_start_mode = "restart_formal_rl"
             args.resume_training = False
         else:
@@ -1346,8 +1347,11 @@ def build_parser(default_overrides=None):
         "restart_formal_rl starts formal RL from envmodel"
     )
     if entrypoint_phase == "formal_rl":
-        training_start_mode_choices = ["restart_formal_rl"]
-        training_start_mode_help = "restart_formal_rl starts formal RL from envmodel"
+        training_start_mode_choices = ["restart_formal_rl", "resume_latest"]
+        training_start_mode_help = (
+            "restart_formal_rl starts formal RL from envmodel; "
+            "resume_latest resumes an unfinished formal RL checkpoint"
+        )
     elif entrypoint_phase == "env_model":
         training_start_mode_choices = ["restart_from_collection"]
         training_start_mode_help = "restart_from_collection starts envmodel collection"
