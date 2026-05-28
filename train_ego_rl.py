@@ -34,7 +34,7 @@ USER_FORMAL_ENVMODEL_RESET_WARMUP = False
 
 # 正式 RL 初始随机探索步数：对应论文/参考实现的随机策略交互采样，
 # 只用于在线探索，不做 BC、不做动作先验、不改变 envmodel 合约路线。
-USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 1000
+USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 10000
 
 # 正式 RL 禁止先用小 replay 做离线 SAC；该路径会把随机 actor 推向满舵。
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
@@ -146,7 +146,7 @@ USER_LR_SAC = 1e-4
 USER_LR_LATENT = 1e-4
 
 # 初始熵系数：控制 SAC 探索熵项初值。
-USER_START_ALPHA = 2e-3
+USER_START_ALPHA = 5e-2
 
 # 正式 RL 不训练 safety critic / lagrange。
 USER_START_LAGRANGE = 0.0
@@ -158,7 +158,7 @@ USER_LR_LAGRANGE = 0.0
 USER_BUDGET = 0.0
 
 # 梯度裁剪阈值：防止正式 RL 网络更新时梯度过大。
-USER_GRAD_CLIP_NORM = 40.0
+USER_GRAD_CLIP_NORM = 10.0
 
 # 目标网络软更新系数：控制 critic 目标网络更新速度。
 USER_TAU = 5e-3
@@ -171,7 +171,7 @@ USER_ENV_STEPS_PER_TRAIN_STEP = 20
 
 # actor 更新间隔：critic/safety critic 每次更新，actor 每 N 次 SAC 更新一次，避免正式 RL
 # 冷启动后 actor 在少量失败样本上外推到满舵或满刹边界。
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 2
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 20
 
 # ------------------------------------------------------------------------------
 # 启动模式

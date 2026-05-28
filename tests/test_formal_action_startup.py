@@ -158,7 +158,7 @@ def test_formal_adaptive_action_envelope_ignores_env_context_even_if_legacy_flag
     assert info["throttle_limited"] is False
 
 
-def test_formal_random_exploration_uses_forward_compatible_truncated_gaussian(monkeypatch):
+def test_formal_random_exploration_uses_full_action_space_uniform(monkeypatch):
     algo = _formal_algo()
     algo.rng = np.random.default_rng(7)
     algo.random_action = np.array([0.65, 0.99], dtype=np.float32)
@@ -177,13 +177,11 @@ def test_formal_random_exploration_uses_forward_compatible_truncated_gaussian(mo
     assert np.isfinite(actions).all()
     assert np.all(actions >= _ActionSpace.low)
     assert np.all(actions <= _ActionSpace.high)
-    assert 0.28 < float(actions[:, 0].mean()) < 0.52
+    assert abs(float(actions[:, 0].mean())) < 0.15
     assert abs(float(actions[:, 1].mean())) < 0.08
-    assert np.mean(actions[:, 0] <= -0.02) < 0.05
-    assert np.mean(actions[:, 0] > 0.25) > 0.60
-    assert np.max(actions[:, 0]) <= 0.75
-    assert np.max(np.abs(actions[:, 1])) <= 0.95
-    assert np.mean(np.abs(actions[:, 1]) > 0.30) > 0.20
-    assert np.mean(np.abs(actions[:, 1]) > 0.50) > 0.08
-    assert np.max(np.abs(np.diff(actions[:, 0]))) < 0.55
-    assert np.max(np.abs(np.diff(actions[:, 1]))) < 1.50
+    assert np.mean(actions[:, 0] < -2.0) > 0.12
+    assert np.mean(actions[:, 0] > 2.0) > 0.12
+    assert np.min(actions[:, 0]) < -2.85
+    assert np.max(actions[:, 0]) > 2.85
+    assert np.max(np.abs(actions[:, 1])) > 0.95
+    assert np.mean(np.abs(actions[:, 1]) > 0.80) > 0.15

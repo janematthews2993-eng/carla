@@ -69,7 +69,10 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["initial_collection_steps"] == 0
     assert config["initial_learning_steps"] == 0
     assert config["collect_with_policy"] is False
-    assert config["formal_initial_random_exploration_steps"] == 1000
+    assert (
+        config["formal_initial_random_exploration_steps"]
+        == train_ego_rl.USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS
+    )
     assert (
         config["formal_offline_warmup_updates"]
         == train_ego_rl.USER_FORMAL_OFFLINE_WARMUP_UPDATES
@@ -94,10 +97,13 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["formal_action_prior_weight"] == pytest.approx(0.0)
     assert config["formal_online_replay_action_prior"] is False
     assert config["formal_adaptive_action_envelope"] is False
-    assert config["formal_actor_update_interval"] == 2
+    assert (
+        config["formal_actor_update_interval"]
+        == train_ego_rl.USER_FORMAL_ACTOR_UPDATE_INTERVAL
+    )
     assert config["freeze_latent_during_formal_rl"] is False
     assert config["batch_size_sac"] == 256
-    assert config["start_alpha"] == pytest.approx(2e-3)
+    assert config["start_alpha"] == pytest.approx(train_ego_rl.USER_START_ALPHA)
     assert config["start_lagrange"] == pytest.approx(0.0)
     assert config["lr_lagrange"] == pytest.approx(0.0)
     assert config["budget"] == pytest.approx(0.0)

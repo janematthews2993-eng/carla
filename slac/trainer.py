@@ -571,6 +571,24 @@ class Trainer:
                 },
             )
 
+    def _reset_formal_entropy_temperature_for_restart(self):
+        if self.training_phase != "formal_rl":
+            return
+        start_alpha = getattr(self.algo, "start_alpha", None)
+        if start_alpha is None or not hasattr(self.algo, "log_alpha"):
+            return
+        start_alpha = max(1e-8, float(start_alpha))
+        with torch.no_grad():
+            self.algo.log_alpha.data.fill_(float(np.log(start_alpha)))
+            self.algo.alpha = self.algo.log_alpha.exp()
+        optim_alpha = getattr(self.algo, "optim_alpha", None)
+        if optim_alpha is not None:
+            optim_alpha.state.clear()
+        self._runtime_event(
+            "formal_entropy_temperature_reset",
+            {"start_alpha": float(start_alpha)},
+        )
+
     def _annotate_formal_learning_info(self, info, updates_this_step):
         if not isinstance(info, dict):
             return {}
@@ -1888,6 +1906,7 @@ class Trainer:
                 f"Formal RL handoff checkpoint has no algo state: {handoff_path}"
             )
         self._restore_algo_state(handoff_algo)
+        self._reset_formal_entropy_temperature_for_restart()
         self._restore_random_state(handoff_payload)
         self.algo.buffer = replay_payload["buffer"]
         self._move_buffer_to_device()

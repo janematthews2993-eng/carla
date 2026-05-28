@@ -689,7 +689,8 @@ class SafetyCriticSlacAlgorithm:
         # Target entropy is -|A|.
         self.target_entropy = -np.prod(action_shape)
         # We optimize log(alpha) because alpha is always bigger than 0.
-        self.log_alpha = torch.tensor([np.log(start_alpha)], requires_grad=True, device=device, dtype=torch.float32)
+        self.start_alpha = float(start_alpha)
+        self.log_alpha = torch.tensor([np.log(self.start_alpha)], requires_grad=True, device=device, dtype=torch.float32)
         with torch.no_grad():
             self.alpha = self.log_alpha.exp()
         
@@ -1398,7 +1399,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         # Target entropy is -|A|.
         self.target_entropy = -np.prod(action_shape)*1.0
         # We optimize log(alpha) because alpha is always bigger than 0.
-        self.log_alpha = torch.tensor([np.log(start_alpha)], requires_grad=True, device=device, dtype=torch.float32)
+        self.start_alpha = float(start_alpha)
+        self.log_alpha = torch.tensor([np.log(self.start_alpha)], requires_grad=True, device=device, dtype=torch.float32)
         with torch.no_grad():
             self.alpha = self.log_alpha.exp()
         
@@ -1957,32 +1959,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
     def _sample_formal_random_action(self, env):
         low = np.asarray(env.action_space.low, dtype=np.float32)
         high = np.asarray(env.action_space.high, dtype=np.float32)
-        loc = np.zeros(self.action_shape, dtype=np.float32)
-        scale = np.full(self.action_shape, 0.30, dtype=np.float32)
-        sample_low = low.astype(np.float32, copy=True)
-        sample_high = high.astype(np.float32, copy=True)
-        if len(loc) > 0:
-            loc[0] = 0.48
-            scale[0] = 0.18
-            sample_low[0] = max(float(sample_low[0]), -0.12)
-            sample_high[0] = min(float(sample_high[0]), 0.75)
-        if len(loc) > 1:
-            loc[1] = 0.0
-            scale[1] = 0.60
-            sample_low[1] = max(float(sample_low[1]), -0.95)
-            sample_high[1] = min(float(sample_high[1]), 0.95)
-        target = self.rng.normal(loc=loc, scale=scale, size=self.action_shape)
-        target = np.clip(target.astype(np.float32), sample_low, sample_high)
-        prior = np.clip(
-            np.asarray(self.random_action, dtype=np.float32),
-            sample_low,
-            sample_high,
-        )
-        action = 0.45 * prior + 0.55 * target
-        if len(action) >= 2:
-            turn = min(1.0, abs(float(action[1])))
-            turn_accel_cap = max(0.20, 0.68 - 0.45 * turn)
-            action[0] = min(float(action[0]), turn_accel_cap)
+        action = self.rng.uniform(low=low, high=high, size=self.action_shape)
         action = np.where(np.isfinite(action), action, 0.0).astype(np.float32)
         action = np.clip(action, low, high).astype(np.float32)
         self.random_action = action.astype(np.float32, copy=True)
