@@ -2208,6 +2208,7 @@ class Trainer:
     def _write_formal_step_debug(self, step_env, info):
         if not info:
             return
+        self._ensure_formal_step_debug_schema()
         row = {}
         for field in self._formal_step_debug_fields:
             if field == "formal_env_step":
@@ -2230,6 +2231,29 @@ class Trainer:
             if write_header:
                 writer.writeheader()
             writer.writerow(row)
+
+    def _ensure_formal_step_debug_schema(self):
+        if (
+            not os.path.exists(self.formal_step_debug_path)
+            or os.path.getsize(self.formal_step_debug_path) == 0
+        ):
+            return
+        try:
+            with open(self.formal_step_debug_path, newline="", encoding="utf-8") as f:
+                header = next(csv.reader(f), [])
+        except (OSError, StopIteration, csv.Error):
+            header = []
+        if tuple(header) == tuple(self._formal_step_debug_fields):
+            return
+        archive_path = f"{self.formal_step_debug_path}.schema-{int(time())}.bak"
+        os.replace(self.formal_step_debug_path, archive_path)
+        self._runtime_event(
+            "formal_step_debug_schema_rotated",
+            {
+                "old_path": archive_path,
+                "new_path": self.formal_step_debug_path,
+            },
+        )
 
     def _record_train_step_info(self, step_env):
         info = getattr(self.algo, "last_info", {}) or {}

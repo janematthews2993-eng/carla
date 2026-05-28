@@ -434,6 +434,22 @@ def test_formal_resume_enforces_configured_actor_lr_from_legacy_checkpoint():
     assert scheduler.base_lrs == pytest.approx([1e-4])
 
 
+def test_formal_step_debug_rotates_legacy_header(tmp_path):
+    path = tmp_path / "formal_step_debug.csv"
+    path.write_text("formal_env_step\\n10832\\n", encoding="utf-8")
+
+    trainer = object.__new__(Trainer)
+    trainer.formal_step_debug_path = str(path)
+    trainer._formal_step_debug_fields = ("formal_env_step", "actor_lr")
+    trainer._runtime_event = lambda *args, **kwargs: None
+
+    trainer._ensure_formal_step_debug_schema()
+
+    backups = list(tmp_path.glob("formal_step_debug.csv.schema-*.bak"))
+    assert backups
+    assert not path.exists()
+
+
 def test_vscode_default_launch_is_formal_only():
     with open(os.path.join(ROOT_DIR, ".vscode", "launch.json"), encoding="utf-8") as f:
         launch = json.load(f)
