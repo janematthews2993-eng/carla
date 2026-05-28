@@ -1061,8 +1061,8 @@ class CarlaEnv(gym.Env):
                 "formal_action_assist_applied": info.get(
                     "formal_action_assist_applied"
                 ),
-                "reward_components": info.get("reward_components"),
-                "cost_components": info.get("cost_components"),
+                "reward_breakdown": info.get("reward_breakdown"),
+                "cost_breakdown": info.get("cost_breakdown"),
             }
         if error is not None:
             payload["error"] = str(error)
@@ -5756,8 +5756,8 @@ class CarlaEnv(gym.Env):
             "carla_timeout_count": int(self.carla_timeout_count),
             "episode_reward_return": float(self.episode_reward_return),
             "episode_cost_return": float(self.episode_cost_return),
-            "reward_components": dict(getattr(self, "_last_reward_components", {})),
-            "cost_components": dict(getattr(self, "_last_cost_components", {})),
+            "reward_breakdown": dict(getattr(self, "_last_reward_components", {})),
+            "cost_breakdown": dict(getattr(self, "_last_cost_components", {})),
             "route_progress_delta": float(self._last_route_progress_delta),
             "route_progress": float(self._last_route_progress),
             "collection_progress_step": int(self.collection_progress_step),
