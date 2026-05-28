@@ -1767,6 +1767,9 @@ def make_algorithm_config(phase, runtime_config):
                 "formal_online_replay_action_prior": _runtime_optional(
                     runtime_config, "formal_online_replay_action_prior", False
                 ),
+                "formal_adaptive_action_envelope": _runtime_optional(
+                    runtime_config, "formal_adaptive_action_envelope", False
+                ),
                 "formal_actor_update_interval": _runtime_optional(
                     runtime_config, "formal_actor_update_interval", 1
                 ),

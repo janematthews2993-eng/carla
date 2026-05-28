@@ -962,6 +962,12 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_online_replay_action_prior must be False."
             )
+        if not isinstance(
+            config.get("formal_adaptive_action_envelope", False), bool
+        ):
+            raise ValueError(
+                "train_ego_rl.py formal_adaptive_action_envelope must be bool."
+            )
         if int(config.get("formal_actor_update_interval", 1)) < 1:
             raise ValueError(
                 "train_ego_rl.py formal_actor_update_interval must be >= 1."
@@ -1174,6 +1180,9 @@ def _run_scenario(args, scenario, device):
         formal_bc_loss_weight=float(config.get("formal_bc_loss_weight", 1.0)),
         formal_online_replay_action_prior=bool(
             config.get("formal_online_replay_action_prior", False)
+        ),
+        formal_adaptive_action_envelope=bool(
+            config.get("formal_adaptive_action_envelope", False)
         ),
         formal_actor_update_interval=int(
             config.get("formal_actor_update_interval", 1)

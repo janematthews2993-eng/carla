@@ -39,6 +39,7 @@ def _formal_algo(
     min_start_accel=0.0,
     min_start_accel_steps=0,
     action_prior_weight=0.0,
+    adaptive_action_envelope=False,
     actor_update_interval=1,
 ):
     algo = object.__new__(LatentPolicySafetyCriticSlac)
@@ -51,7 +52,9 @@ def _formal_algo(
     algo.formal_min_start_accel = min_start_accel
     algo.formal_min_start_accel_steps = min_start_accel_steps
     algo.formal_action_prior_weight = action_prior_weight
+    algo.formal_adaptive_action_envelope = adaptive_action_envelope
     algo.formal_actor_update_interval = actor_update_interval
+    algo.last_info = {}
     algo.learning_steps_sac = 0
     algo.action_scale = torch.ones(2)
     algo.action_bias = torch.zeros(2)
@@ -100,6 +103,35 @@ def test_reference_config_keeps_full_contract_action_range():
     assert shaped[1] == pytest.approx(0.95)
     assert info["steer_limited"] is False
     assert info["throttle_limited"] is False
+
+
+def test_formal_adaptive_action_envelope_uses_previous_env_context():
+    algo = _formal_algo(
+        initial_steer_limit=1.0,
+        steer_limit=1.0,
+        throttle_cap=1.0,
+        adaptive_action_envelope=True,
+    )
+    algo.last_info = {
+        "adaptive_steer_limit": 0.35,
+        "adaptive_throttle_cap": 0.42,
+        "adaptive_safety_distance": 6.0,
+        "front_vehicle_distance": 999.0,
+        "traffic_pressure": 0.7,
+        "route_curvature": 0.4,
+    }
+
+    shaped, info = algo._apply_formal_action_safety_np(
+        np.array([0.9, -0.8], dtype=np.float32)
+    )
+
+    assert shaped[0] == pytest.approx(0.42)
+    assert shaped[1] == pytest.approx(-0.35)
+    assert info["adaptive_envelope_active"] is True
+    assert info["adaptive_steer_limit"] == pytest.approx(0.35)
+    assert info["adaptive_throttle_cap"] == pytest.approx(0.42)
+    assert info["steer_limited"] is True
+    assert info["throttle_limited"] is True
 
 
 def test_formal_random_exploration_uses_forward_compatible_truncated_gaussian(monkeypatch):

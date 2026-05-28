@@ -62,6 +62,10 @@ USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN = 0.20
 USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.30
 USER_FORMAL_REPLAY_ACCEL_STATS = {}
 
+# 正式 RL actor-only 自适应动作包络：算法侧读取环境日志中的道路曲率、
+# NPC 距离/密度和车速信号调整 actor 输出范围；不改变 envmodel 合约。
+USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE = True
+
 # 正式 RL 运行态交通量必须等于 envmodel 契约。
 USER_FORMAL_RUNTIME_NPC_VEHICLES = envcfg.USER_NPC_VEHICLES
 USER_FORMAL_RUNTIME_MINIMUM_SPAWNED_NPC_VEHICLES = (
@@ -203,6 +207,7 @@ USER_RUNTIME_CONFIG = {
     "formal_action_prior_weight": USER_FORMAL_ACTION_PRIOR_WEIGHT,
     "formal_bc_loss_weight": USER_FORMAL_BC_LOSS_WEIGHT,
     "formal_online_replay_action_prior": USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR,
+    "formal_adaptive_action_envelope": USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE,
     "freeze_latent_during_formal_rl": USER_FREEZE_LATENT_DURING_FORMAL_RL,
     "eval_interval": USER_EVAL_INTERVAL,
     "record_interval": USER_RECORD_INTERVAL,
@@ -252,6 +257,8 @@ USER_ALGORITHM_CONFIG = envcfg.make_algorithm_config(
 USER_ENVIRONMENT_PARAMS = envcfg.make_environment_params(
     FORMAL_RL_TRAINING_PHASE, USER_RUNTIME_CONFIG
 )
+USER_ENVIRONMENT_PARAMS["adaptive_control_enabled"] = False
+USER_ENVIRONMENT_PARAMS["steer_safety_clamp"] = envcfg.USER_FORMAL_STEER_SAFETY_CLAMP
 
 # CLI 默认值派生值：保证 train_ego_rl.py 固定以 formal_rl 阶段启动。
 USER_CLI_DEFAULTS = envcfg.make_cli_defaults(
@@ -1007,7 +1014,9 @@ def _print_formal_rl_startup_banner(metadata):
         "FORMAL_RL_CONTROL="
         "actor_only_no_pid_no_route_guided_no_env_anti_stall_"
         f"reset_warmup={USER_FORMAL_ENVMODEL_RESET_WARMUP}_"
-        f"steer_safety={USER_ENVIRONMENT_PARAMS.get('steer_safety_clamp', False)}"
+        f"steer_safety={USER_ENVIRONMENT_PARAMS.get('steer_safety_clamp', False)}_"
+        f"adaptive_action_envelope={USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE}_"
+        "env_adaptive_control=False"
     )
     print(f"FORMAL_OFFLINE_WARMUP_UPDATES={USER_FORMAL_OFFLINE_WARMUP_UPDATES}")
     print(f"FORMAL_BC_WARMUP_UPDATES={USER_FORMAL_BC_WARMUP_UPDATES}")
@@ -1063,6 +1072,7 @@ def _run_formal_rl_preflight(argv=None):
         f"formal_min_start_accel_steps={USER_FORMAL_MIN_START_ACCEL_STEPS} "
         f"formal_action_prior_weight={USER_FORMAL_ACTION_PRIOR_WEIGHT} "
         f"formal_actor_update_interval={USER_FORMAL_ACTOR_UPDATE_INTERVAL} "
+        f"formal_adaptive_action_envelope={USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE} "
         f"freeze_latent_during_formal_rl={USER_FREEZE_LATENT_DURING_FORMAL_RL} "
         "envmodel_contract_npc_vehicles="
         f"{USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY.get('contract_number_of_vehicles')} "
@@ -1088,6 +1098,8 @@ def _run_formal_rl_preflight(argv=None):
         f"{USER_ENVIRONMENT_PARAMS.get('formal_envmodel_reset_warmup', False)} "
         "runtime_steer_safety_clamp="
         f"{USER_ENVIRONMENT_PARAMS.get('steer_safety_clamp', False)} "
+        "runtime_adaptive_control_enabled="
+        f"{USER_ENVIRONMENT_PARAMS.get('adaptive_control_enabled', False)} "
         f"formal_online_replay_action_prior={USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR} "
         "direct_formal_rl_training=1 "
         f"env_model_dir={USER_ENV_MODEL_DIR} "

@@ -640,6 +640,7 @@ class SafetyCriticSlacAlgorithm:
         formal_action_prior_weight=0.0,
         formal_bc_loss_weight=1.0,
         formal_online_replay_action_prior=False,
+        formal_adaptive_action_envelope=False,
         formal_actor_update_interval=1,
     ):
         np.random.seed(seed)
@@ -761,6 +762,9 @@ class SafetyCriticSlacAlgorithm:
         self.formal_online_replay_action_prior = bool(
             formal_online_replay_action_prior
         )
+        self.formal_adaptive_action_envelope = bool(
+            formal_adaptive_action_envelope
+        )
         self.formal_actor_update_interval = max(
             1,
             int(formal_actor_update_interval),
@@ -835,11 +839,80 @@ class SafetyCriticSlacAlgorithm:
             return 0.0
         return float(np.clip((float(env_accel) - bias) / scale, -1.0, 1.0))
 
+    def _formal_adaptive_action_envelope(self, base_steer_limit, base_throttle_cap):
+        if not bool(getattr(self, "formal_adaptive_action_envelope", False)):
+            return {
+                "active": False,
+                "steer_limit": float(base_steer_limit),
+                "throttle_cap": float(base_throttle_cap),
+            }
+        info = getattr(self, "last_info", {}) or {}
+        if not any(
+            key in info
+            for key in (
+                "adaptive_steer_limit",
+                "adaptive_throttle_cap",
+                "front_vehicle_distance",
+                "traffic_pressure",
+                "route_curvature",
+            )
+        ):
+            return {
+                "active": False,
+                "steer_limit": float(base_steer_limit),
+                "throttle_cap": float(base_throttle_cap),
+            }
+        try:
+            adaptive_steer_limit = abs(
+                float(info.get("adaptive_steer_limit", base_steer_limit))
+            )
+        except (TypeError, ValueError):
+            adaptive_steer_limit = float(base_steer_limit)
+        adaptive_steer_limit = float(
+            np.clip(adaptive_steer_limit, 0.05, abs(float(base_steer_limit)))
+        )
+
+        try:
+            adaptive_throttle_cap = float(
+                info.get("adaptive_throttle_cap", base_throttle_cap)
+            )
+        except (TypeError, ValueError):
+            adaptive_throttle_cap = float(base_throttle_cap)
+        try:
+            front_distance = float(info.get("front_vehicle_distance", float("inf")))
+        except (TypeError, ValueError):
+            front_distance = float("inf")
+        try:
+            safety_distance = float(info.get("adaptive_safety_distance", 0.0))
+        except (TypeError, ValueError):
+            safety_distance = 0.0
+        front_blocked = bool(info.get("formal_emergency_blocked", False)) or (
+            np.isfinite(front_distance)
+            and safety_distance > 0.0
+            and front_distance <= safety_distance
+        )
+        if front_blocked:
+            adaptive_throttle_cap = min(adaptive_throttle_cap, 0.18)
+        adaptive_throttle_cap = float(
+            np.clip(adaptive_throttle_cap, -1.0, float(base_throttle_cap))
+        )
+        return {
+            "active": True,
+            "steer_limit": adaptive_steer_limit,
+            "throttle_cap": adaptive_throttle_cap,
+        }
+
     def _apply_formal_action_safety_np(self, raw_action):
         raw = np.asarray(raw_action, dtype=np.float32).copy()
         shaped = raw.copy()
         fraction = self._formal_warmup_fraction()
         steer_limit = self._current_formal_steer_limit()
+        adaptive_envelope = self._formal_adaptive_action_envelope(
+            steer_limit,
+            self.formal_steer_throttle_cap,
+        )
+        if adaptive_envelope["active"]:
+            steer_limit = min(steer_limit, adaptive_envelope["steer_limit"])
         steer_limited = False
         throttle_limited = False
         if shaped.shape[0] >= 2:
@@ -859,6 +932,11 @@ class SafetyCriticSlacAlgorithm:
             0.35 + 0.20 * fraction,
         )
         throttle_cap = early_turn_cap if fraction < 0.50 else self.formal_steer_throttle_cap
+        if adaptive_envelope["active"]:
+            throttle_cap = min(throttle_cap, adaptive_envelope["throttle_cap"])
+            if shaped.shape[0] >= 1 and shaped[0] > throttle_cap:
+                shaped[0] = throttle_cap
+                throttle_limited = True
         if shaped.shape[0] >= 1 and fraction < 0.15:
             start_cap_floor = float(
                 np.clip(self.formal_steer_throttle_cap, 0.30, 0.55)
@@ -893,6 +971,9 @@ class SafetyCriticSlacAlgorithm:
             "unshaped": raw,
             "steer_for_throttle": steer_for_throttle,
             "turn_throttle_cap": throttle_cap,
+            "adaptive_envelope_active": bool(adaptive_envelope["active"]),
+            "adaptive_steer_limit": float(adaptive_envelope["steer_limit"]),
+            "adaptive_throttle_cap": float(adaptive_envelope["throttle_cap"]),
             "start_accel_cap": start_accel_cap,
             "start_accel_floor": start_accel_floor,
             "start_accel_floor_raw": start_accel_floor_raw,
@@ -969,6 +1050,19 @@ class SafetyCriticSlacAlgorithm:
             getattr(
                 self,
                 "last_policy_turn_throttle_cap",
+                self.formal_steer_throttle_cap,
+            )
+        )
+        info["policy_adaptive_envelope_active"] = bool(
+            getattr(self, "last_policy_adaptive_envelope_active", False)
+        )
+        info["policy_adaptive_steer_limit"] = float(
+            getattr(self, "last_policy_adaptive_steer_limit", self.formal_steer_limit)
+        )
+        info["policy_adaptive_throttle_cap"] = float(
+            getattr(
+                self,
+                "last_policy_adaptive_throttle_cap",
                 self.formal_steer_throttle_cap,
             )
         )
@@ -1336,6 +1430,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         formal_action_prior_weight=0.0,
         formal_bc_loss_weight=1.0,
         formal_online_replay_action_prior=False,
+        formal_adaptive_action_envelope=False,
         formal_actor_update_interval=1,
     ):
         np.random.seed(seed)
@@ -1456,6 +1551,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.formal_online_replay_action_prior = bool(
             formal_online_replay_action_prior
         )
+        self.formal_adaptive_action_envelope = bool(
+            formal_adaptive_action_envelope
+        )
         self.formal_actor_update_interval = max(
             1,
             int(formal_actor_update_interval),
@@ -1526,6 +1624,19 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             getattr(
                 self,
                 "last_policy_turn_throttle_cap",
+                self.formal_steer_throttle_cap,
+            )
+        )
+        info["policy_adaptive_envelope_active"] = bool(
+            getattr(self, "last_policy_adaptive_envelope_active", False)
+        )
+        info["policy_adaptive_steer_limit"] = float(
+            getattr(self, "last_policy_adaptive_steer_limit", self.formal_steer_limit)
+        )
+        info["policy_adaptive_throttle_cap"] = float(
+            getattr(
+                self,
+                "last_policy_adaptive_throttle_cap",
                 self.formal_steer_throttle_cap,
             )
         )
@@ -1947,6 +2058,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             abs(float(action[1])) if len(action) >= 2 else 0.0
         )
         self.last_policy_turn_throttle_cap = 1.0
+        self.last_policy_adaptive_envelope_active = False
+        self.last_policy_adaptive_steer_limit = 1.0
+        self.last_policy_adaptive_throttle_cap = 1.0
         self.last_policy_start_accel_cap = None
         self.last_policy_start_accel_floor = 0.0
         self.last_policy_start_accel_floor_raw = 0.0
@@ -1993,6 +2107,13 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_policy_throttle_limited = safety_info["throttle_limited"]
         self.last_policy_steer_for_throttle = safety_info["steer_for_throttle"]
         self.last_policy_turn_throttle_cap = safety_info["turn_throttle_cap"]
+        self.last_policy_adaptive_envelope_active = safety_info[
+            "adaptive_envelope_active"
+        ]
+        self.last_policy_adaptive_steer_limit = safety_info["adaptive_steer_limit"]
+        self.last_policy_adaptive_throttle_cap = safety_info[
+            "adaptive_throttle_cap"
+        ]
         self.last_policy_start_accel_cap = safety_info["start_accel_cap"]
         self.last_policy_start_accel_floor = safety_info["start_accel_floor"]
         self.last_policy_start_accel_floor_raw = safety_info["start_accel_floor_raw"]
@@ -2015,6 +2136,13 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_policy_throttle_limited = safety_info["throttle_limited"]
         self.last_policy_steer_for_throttle = safety_info["steer_for_throttle"]
         self.last_policy_turn_throttle_cap = safety_info["turn_throttle_cap"]
+        self.last_policy_adaptive_envelope_active = safety_info[
+            "adaptive_envelope_active"
+        ]
+        self.last_policy_adaptive_steer_limit = safety_info["adaptive_steer_limit"]
+        self.last_policy_adaptive_throttle_cap = safety_info[
+            "adaptive_throttle_cap"
+        ]
         self.last_policy_start_accel_cap = safety_info["start_accel_cap"]
         self.last_policy_start_accel_floor = safety_info["start_accel_floor"]
         self.last_policy_start_accel_floor_raw = safety_info["start_accel_floor_raw"]
