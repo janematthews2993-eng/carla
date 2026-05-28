@@ -37,7 +37,15 @@ CARLA_TIMEOUT_EXCEPTION_TYPES = tuple(
 
 def _is_carla_timeout_exception(exc):
     text = f"{exc.__class__.__name__}: {exc}".lower()
-    return isinstance(exc, CARLA_TIMEOUT_EXCEPTION_TYPES) or "timeout" in text
+    timeout_markers = (
+        "timeout",
+        "time-out",
+        "timed out",
+        "waiting for the simulator",
+    )
+    return isinstance(exc, CARLA_TIMEOUT_EXCEPTION_TYPES) or any(
+        marker in text for marker in timeout_markers
+    )
 
 
 from gym import spaces

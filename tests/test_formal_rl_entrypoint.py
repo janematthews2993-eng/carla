@@ -358,6 +358,8 @@ def test_formal_rl_random_exploration_collects_before_learning():
     trainer.console_progress_only = True
     trainer.freeze_latent_during_formal_rl = False
     trainer.action_repeat = 4
+    trainer.env_steps_per_train_step = 4
+    trainer.train_steps_per_iter = 1
     trainer.formal_initial_random_exploration_steps = 8
     trainer.algo = DummyAlgo()
     trainer.env = object()
@@ -391,6 +393,19 @@ def test_formal_rl_random_exploration_collects_before_learning():
     assert trainer.algo.latent_updates == 1
     assert trainer.algo.sac_updates == 1
     assert trainer.algo.learning_steps_sac == 1
+
+
+def test_formal_rl_update_schedule_uses_configured_frequency():
+    trainer = object.__new__(Trainer)
+    trainer.env_steps_per_train_step = 8
+    trainer.train_steps_per_iter = 3
+    trainer.formal_initial_random_exploration_steps = 0
+
+    assert trainer._formal_train_update_count(0, 4, False) == 0
+    assert trainer._formal_train_update_count(4, 8, False) == 3
+    assert trainer._formal_train_update_count(8, 12, False) == 0
+    assert trainer._formal_train_update_count(12, 16, False) == 3
+    assert trainer._formal_train_update_count(16, 24, True) == 0
 
 
 def test_vscode_default_launch_is_formal_only():

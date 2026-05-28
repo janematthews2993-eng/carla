@@ -14,8 +14,8 @@ class _Env:
     action_space = _ActionSpace()
 
 
-def test_formal_actor_lr_is_conservative_during_critic_bootstrap():
-    assert _formal_actor_lr(1e-4) == pytest.approx(1e-6)
+def test_formal_actor_lr_matches_configured_sac_lr():
+    assert _formal_actor_lr(1e-4) == pytest.approx(1e-4)
 
 
 def _formal_algo(

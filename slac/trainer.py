@@ -129,7 +129,7 @@ class Trainer:
 
         # Env to collect samples.
         self.env = env
-        self.train_steps_per_iter = settings.train_steps_per_iter
+        self.train_steps_per_iter = max(1, int(settings.train_steps_per_iter))
         # Env for evaluation.
         self.env_test = env_test
 
@@ -231,7 +231,7 @@ class Trainer:
         self.initial_learning_steps = settings.initial_learning_steps
         self.eval_interval = settings.eval_interval
         self.num_eval_episodes = settings.num_eval_episodes
-        self.env_steps_per_train_step = settings.env_steps_per_train_step
+        self.env_steps_per_train_step = max(1, int(settings.env_steps_per_train_step))
         self.collect_with_policy = settings.collect_with_policy
         self.show_opencv_display = settings.show_opencv_display
         self.show_formal_reward_window = settings.show_formal_reward_window
@@ -355,6 +355,16 @@ class Trainer:
             "solid_line_touch_margin_m",
             "lane_invasion_solid_active",
             "replay_buffer_samples",
+            "formal_updates_this_step",
+            "formal_train_steps_per_iter",
+            "formal_update_interval_env_steps",
+            "learning_steps_sac",
+            "learning_steps_latent",
+            "actor_lr",
+            "critic_lr",
+            "safety_critic_lr",
+            "alpha_lr",
+            "latent_lr",
         )
         self._validate_training_phase_boundaries()
 
@@ -440,6 +450,47 @@ class Trainer:
             self.env.set_formal_curriculum_step(total_steps)
         if self.env_test is not self.env and hasattr(self.env_test, "set_formal_curriculum_step"):
             self.env_test.set_formal_curriculum_step(total_steps)
+
+    def _formal_train_update_count(self, previous_step_env, step_env, formal_random_active):
+        if formal_random_active:
+            return 0
+        interval = max(1, int(self.env_steps_per_train_step))
+        train_steps_per_iter = max(1, int(self.train_steps_per_iter))
+        random_steps = max(0, int(self.formal_initial_random_exploration_steps))
+        previous_post_random = max(0, int(previous_step_env) - random_steps)
+        current_post_random = max(0, int(step_env) - random_steps)
+        crossed_intervals = (current_post_random // interval) - (
+            previous_post_random // interval
+        )
+        return max(0, int(crossed_intervals)) * train_steps_per_iter
+
+    def _optimizer_lr(self, optimizer_name):
+        optimizer = getattr(self.algo, optimizer_name, None)
+        try:
+            return float(optimizer.param_groups[0]["lr"])
+        except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+            return None
+
+    def _annotate_formal_learning_info(self, info, updates_this_step):
+        if not isinstance(info, dict):
+            return {}
+        info["formal_updates_this_step"] = int(updates_this_step)
+        info["formal_train_steps_per_iter"] = int(self.train_steps_per_iter)
+        info["formal_update_interval_env_steps"] = int(self.env_steps_per_train_step)
+        info["learning_steps_sac"] = int(getattr(self.algo, "learning_steps_sac", 0))
+        info["learning_steps_latent"] = int(getattr(self.algo, "learning_steps_latent", 0))
+        lr_fields = {
+            "actor_lr": "optim_actor",
+            "critic_lr": "optim_critic",
+            "safety_critic_lr": "optim_safety_critic",
+            "alpha_lr": "optim_alpha",
+            "latent_lr": "optim_latent",
+        }
+        for field, optimizer_name in lr_fields.items():
+            lr = self._optimizer_lr(optimizer_name)
+            if lr is not None:
+                info[field] = lr
+        return info
 
     def _runtime_event(self, event, payload=None):
         logger = current_run_logger() or self.runtime_logger
@@ -2256,6 +2307,18 @@ class Trainer:
                 self.algo, "lagrange_observed_cost_rate", None
             ),
             "train/target_cost_rate": getattr(self.algo, "target_cost_rate", None),
+            "train/formal_updates_this_step": info.get("formal_updates_this_step"),
+            "train/formal_train_steps_per_iter": info.get("formal_train_steps_per_iter"),
+            "train/formal_update_interval_env_steps": info.get(
+                "formal_update_interval_env_steps"
+            ),
+            "train/learning_steps_sac": info.get("learning_steps_sac"),
+            "train/learning_steps_latent": info.get("learning_steps_latent"),
+            "train/actor_lr": info.get("actor_lr"),
+            "train/critic_lr": info.get("critic_lr"),
+            "train/safety_critic_lr": info.get("safety_critic_lr"),
+            "train/alpha_lr": info.get("alpha_lr"),
+            "train/latent_lr": info.get("latent_lr"),
         }
         steer_limit = float(info.get("formal_max_steer", 1.0) or 1.0)
         scalars["action/steer_saturation_rate"] = float(
@@ -2833,9 +2896,15 @@ class Trainer:
             if hasattr(self.algo, "set_formal_env_step"):
                 self.algo.set_formal_env_step((step - 1) * self.action_repeat)
             step_env = step * self.action_repeat
+            previous_step_env = (step - 1) * self.action_repeat
             formal_random_active = (
-                (step - 1) * self.action_repeat
+                previous_step_env
                 < self.formal_initial_random_exploration_steps
+            )
+            updates_this_step = self._formal_train_update_count(
+                previous_step_env,
+                step_env,
+                formal_random_active,
             )
             set_formal_random = getattr(
                 self.algo,
@@ -2853,6 +2922,11 @@ class Trainer:
                     {
                         "formal_rl_step": int(step),
                         "formal_rl_env_step": int(step_env),
+                        "formal_updates_this_step": int(updates_this_step),
+                        "formal_train_steps_per_iter": int(self.train_steps_per_iter),
+                        "formal_update_interval_env_steps": int(
+                            self.env_steps_per_train_step
+                        ),
                         "collection_step": int(collection_step),
                         "latent_pretrain_step": int(latent_pretrain_step),
                         "episode_t": int(t),
@@ -2874,13 +2948,20 @@ class Trainer:
             finally:
                 if set_formal_random is not None:
                     set_formal_random(False)
-            if not formal_random_active:
+            if updates_this_step > 0:
                 self.algo.update_lag(t, self.writer)
-                if not self.freeze_latent_during_formal_rl:
-                    self.algo.update_latent(self.writer)
-                self.algo.update_sac(self.writer)
+                for _ in range(updates_this_step):
+                    if not self.freeze_latent_during_formal_rl:
+                        self.algo.update_latent(self.writer)
+                    self.algo.update_sac(self.writer)
 
             train_step = step
+            info = self._annotate_formal_learning_info(
+                getattr(self.algo, "last_info", {}) or {},
+                updates_this_step,
+            )
+            if isinstance(info, dict):
+                self.algo.last_info = info
             self._remember_progress(
                 "formal_rl_training",
                 collection_step,
@@ -2901,7 +2982,12 @@ class Trainer:
                     "learning_steps_latent": int(
                         getattr(self.algo, "learning_steps_latent", 0)
                     ),
-                    "info": getattr(self.algo, "last_info", {}) or {},
+                    "formal_updates_this_step": int(updates_this_step),
+                    "formal_train_steps_per_iter": int(self.train_steps_per_iter),
+                    "formal_update_interval_env_steps": int(
+                        self.env_steps_per_train_step
+                    ),
+                    "info": info,
                     "episode_summary": getattr(
                         self.algo, "last_episode_summary", None
                     ),

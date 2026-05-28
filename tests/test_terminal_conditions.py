@@ -11,7 +11,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
-from gym_carla.envs.carla_env import CarlaEnv
+from gym_carla.envs.carla_env import CarlaEnv, _is_carla_timeout_exception
 
 
 def _base_terminal_env(collection_mode=True):
@@ -58,6 +58,15 @@ def _base_terminal_env(collection_mode=True):
     env.steer_safety_clamped = False
     env._get_state = lambda: np.array([0.0, 0.0, 0.0], dtype=np.float32)
     return env
+
+
+def test_carla_time_out_text_is_recoverable_timeout():
+    exc = RuntimeError(
+        "time-out of 60000ms while waiting for the simulator, "
+        "make sure the simulator is ready and connected to localhost:2000"
+    )
+
+    assert _is_carla_timeout_exception(exc)
 
 
 def _base_control_env(collection_mode=True, speed=0.0):
