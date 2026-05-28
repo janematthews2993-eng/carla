@@ -53,10 +53,10 @@ USER_CHECKPOINT_KEEP = 5
 # True 更稳定；False 更纯粹，但冷启动更容易停死或偏航。
 USER_FORMAL_ENVMODEL_RESET_WARMUP = False
 
-# 正式 RL 初始随机探索步数：只用于在线探索，不做 BC、不做动作先验、
-# 不改变 envmodel 合约路线。近期正式日志显示全动作随机阶段 stopped_rate 过高，
-# 因此缩短纯随机期，让 SAC 更早用在线回放纠正负加速度/刹车振荡。
-USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 500
+# 正式 RL 初始随机探索步数：0 表示不执行全动作均匀随机阶段。
+# 近期日志显示均匀随机 accel 会把 ego 反复映射到 brake/stopped；正式 RL 已有
+# envmodel replay 与已加载 actor，因此从 actor 交互开始，仍然执行在线 SAC 更新。
+USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 0
 
 # 正式 RL 禁止先用小 replay 做离线 SAC；该路径会把随机 actor 推向满舵。
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
@@ -161,9 +161,9 @@ USER_LR_SAC = 1e-4
 # latent 学习率：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_LR_LATENT = 1e-4
 
-# 初始熵系数：控制 SAC 探索熵项初值。ego 走停振荡来自高熵策略频繁采样
-# 负加速度，降低初值但保留 SAC 自动温度更新。
-USER_START_ALPHA = 1e-2
+# 初始熵系数：控制 SAC 探索熵项初值。保留原熵正则强度，避免 actor 在少量
+# 早期失败样本上快速坍缩到满油门/满舵。
+USER_START_ALPHA = 5e-2
 
 # 正式 RL 不训练 safety critic / lagrange。
 USER_START_LAGRANGE = 0.0
@@ -186,9 +186,10 @@ USER_TRAIN_STEPS_PER_ITER = 20
 # 每轮训练对应的环境步跨度：控制环境交互和训练更新的节奏关系。
 USER_ENV_STEPS_PER_TRAIN_STEP = 20
 
-# actor 更新间隔：critic 每次更新，actor 每 N 次 SAC 更新一次。近期日志显示
-# 边界补课移除后没有长卡顿，因此稍微提高 actor 更新频率，加快纠正走停动作。
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 10
+# actor 更新间隔：critic 每次更新，actor 每 N 次 SAC 更新一次。近期探测显示
+# 间隔过低会让 actor 初期外推到满油门/满舵；放慢 actor，先让 critic/latent
+# 累积在线数据，再逐步更新策略。
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 100
 
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False
