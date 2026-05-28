@@ -541,6 +541,36 @@ def test_formal_no_progress_stuck_does_not_change_reward():
     assert env._get_reward() == pytest.approx(-0.1)
 
 
+def test_formal_reward_uses_route_goal_and_alignment_components():
+    env = object.__new__(CarlaEnv)
+    env.update_target = False
+    env.reward_waypoint_update = 1.0
+    env.reward_step = -0.01
+    env.collection_mode = False
+    env.terminal_reason = ""
+    env.isSuccess = False
+    env._last_route_progress_delta = 0.5
+    env._last_route_deviation = 0.2
+    env.target_speed_mps = 5.0
+    env.target_waypoint = SimpleNamespace(lane_width=4.0)
+    env.ego = SimpleNamespace(
+        get_velocity=lambda: SimpleNamespace(x=2.5, y=0.0, z=0.0)
+    )
+    env._get_state = lambda: np.array([0.0, 0.1, 2.5], dtype=np.float32)
+
+    reward = env._get_reward()
+
+    assert reward > 1.0
+    assert env._last_reward_components["reward_route_progress"] == pytest.approx(1.5)
+    assert env._last_reward_components["reward_speed_alive"] == pytest.approx(0.1)
+
+    env.isSuccess = True
+    env.terminal_reason = "success"
+
+    assert env._get_reward() == pytest.approx(99.99)
+    assert env._last_reward_components["reward_goal_success"] == pytest.approx(100.0)
+
+
 def test_formal_offroad_terminal_adds_safety_cost(monkeypatch):
     env = object.__new__(CarlaEnv)
     env.collection_mode = False
@@ -573,6 +603,55 @@ def test_formal_offroad_terminal_adds_safety_cost(monkeypatch):
 
     assert cost["cost_terminal_out"] == pytest.approx(100.0)
     assert cost["cost"] == pytest.approx(100.0)
+
+
+def test_formal_cost_adds_near_collision_and_unsafe_control(monkeypatch):
+    env = object.__new__(CarlaEnv)
+    env.collection_mode = False
+    env.terminal_reason = ""
+    env.cost_collision_value = 100.0
+    env.cost_out_value = 1.0
+    env.cost_out_lane_width_multiplier = 1.5
+    env.cost_fast_value = 10.0
+    env.cost_desired_speed_mps = 5.55
+    env.cost_lat_value = 1.0
+    env.cost_lat_accel_threshold = 4.0
+    env.cost_steer_value = 1.0
+    env.cost_steer_squared_threshold = 0.1
+    env.collision_sensor = SimpleNamespace(history=[])
+    env.local_waypoints = []
+    env.target_waypoint = SimpleNamespace(lane_width=3.5)
+    env._last_solid_or_offroad_active = False
+    env._last_route_deviation = 1.0
+    env._last_wheel_offroad_active = False
+    env._last_solid_boundary_active = False
+    env._last_solid_line_touch_active = False
+    env.current_action = np.array([2.0, 0.8], dtype=np.float32)
+    env.last_action = np.array([0.0, -0.2], dtype=np.float32)
+    env.ego = SimpleNamespace(
+        get_velocity=lambda: SimpleNamespace(x=2.0, y=0.0, z=0.0),
+        get_control=lambda: SimpleNamespace(steer=0.0),
+    )
+    env._get_state = lambda: np.array([0.0, 0.3, 2.0], dtype=np.float32)
+    env._adaptive_control_context = lambda speed: {
+        "front_vehicle_distance": 2.0,
+        "safety_distance": 4.0,
+    }
+    monkeypatch.setattr(carla_env_module, "get_pos", lambda ego: (0.0, 0.0))
+    monkeypatch.setattr(
+        carla_env_module,
+        "get_lane_dis",
+        lambda waypoints, ego_x, ego_y: (2.0, np.array([1.0, 0.0])),
+    )
+
+    cost = env._get_cost()
+
+    assert cost["cost_route_tracking"] == pytest.approx(3.0)
+    assert cost["cost_lane_margin"] == pytest.approx(5.0)
+    assert cost["cost_yaw_error"] == pytest.approx(1.5)
+    assert cost["cost_near_collision"] == pytest.approx(15.0)
+    assert cost["cost_unsafe_control"] == pytest.approx(0.9)
+    assert env._last_cost_components["cost"] == pytest.approx(cost["cost"])
 
 
 def test_collection_low_speed_no_progress_latches_route_recovery():
@@ -662,6 +741,35 @@ def test_formal_actor_only_high_steer_does_not_limit_throttle():
     assert control.brake == 0.0
     assert env.formal_actor_only_envelope_active is False
     assert env.formal_actor_only_throttle_cap == pytest.approx(1.0)
+
+
+def test_formal_direct_action_ignores_legacy_control_assists():
+    env = _base_control_env(collection_mode=False, speed=8.0)
+    env.adaptive_control_enabled = True
+    env.steer_safety_clamp = True
+    env.formal_speed_limit_control_enabled = True
+    env.max_allowed_speed_mps = 1.0
+    env.formal_max_steer = 0.20
+    env._adaptive_control_context = lambda speed: {
+        "front_vehicle_blocked": True,
+        "route_error_active": True,
+        "route_error_severity": 3.0,
+        "adaptive_steer_limit": 0.20,
+        "adaptive_throttle_cap": 0.10,
+        "adaptive_target_speed": 1.0,
+    }
+    env._formal_steer_safety_limit = lambda steer, adaptive_context=None: 0.0
+
+    control = env._action_to_control(np.array([3.0, 0.95], dtype=np.float32))
+
+    assert control.throttle == pytest.approx(1.0)
+    assert control.brake == 0.0
+    assert control.steer == pytest.approx(0.95)
+    assert env.formal_action_assist_applied is False
+    assert env.formal_action_assist_reason == ""
+    assert env.formal_throttle_cap == pytest.approx(1.0)
+    assert env.steer_safety_clamped is False
+    assert env.steer_safety_speed_limited is False
 
 
 def test_formal_actor_only_route_error_does_not_apply_hard_envelope():

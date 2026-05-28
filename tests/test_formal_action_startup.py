@@ -105,6 +105,29 @@ def test_reference_config_keeps_full_contract_action_range():
     assert info["throttle_limited"] is False
 
 
+def test_formal_policy_action_is_not_limited_by_legacy_safety_fields():
+    algo = _formal_algo(
+        formal_env_step=0,
+        warmup_steps=1000,
+        initial_steer_limit=0.20,
+        steer_limit=0.20,
+        throttle_threshold=0.10,
+        throttle_cap=0.10,
+        min_start_accel=0.80,
+        min_start_accel_steps=1000,
+    )
+
+    shaped, info = algo._apply_formal_action_safety_np(
+        np.array([1.0, -0.95], dtype=np.float32)
+    )
+
+    assert shaped[0] == pytest.approx(1.0)
+    assert shaped[1] == pytest.approx(-0.95)
+    assert info["steer_limited"] is False
+    assert info["throttle_limited"] is False
+    assert info["start_accel_floor_applied"] is False
+
+
 def test_formal_adaptive_action_envelope_ignores_env_context_even_if_legacy_flag_true():
     algo = _formal_algo(
         initial_steer_limit=1.0,

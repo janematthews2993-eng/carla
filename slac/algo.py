@@ -849,83 +849,23 @@ class SafetyCriticSlacAlgorithm:
 
     def _apply_formal_action_safety_np(self, raw_action):
         raw = np.asarray(raw_action, dtype=np.float32).copy()
-        shaped = raw.copy()
-        fraction = self._formal_warmup_fraction()
-        steer_limit = self._current_formal_steer_limit()
-        adaptive_envelope = self._formal_adaptive_action_envelope(
-            steer_limit,
-            self.formal_steer_throttle_cap,
-        )
-        if adaptive_envelope["active"]:
-            steer_limit = min(steer_limit, adaptive_envelope["steer_limit"])
-        steer_limited = False
-        throttle_limited = False
-        if shaped.shape[0] >= 2:
-            before = float(shaped[1])
-            shaped[1] = float(np.clip(shaped[1], -steer_limit, steer_limit))
-            steer_limited = abs(before - float(shaped[1])) > 1e-6
-            steer_for_throttle = abs(float(shaped[1]))
-        else:
-            steer_for_throttle = 0.0
-        throttle_threshold = max(0.12, self.formal_steer_throttle_threshold)
-        start_accel_cap = None
-        start_accel_floor = self._current_formal_min_start_accel()
-        start_accel_floor_raw = self._formal_env_accel_to_raw_np(start_accel_floor)
-        accel_floor_applied = False
-        early_turn_cap = min(
-            self.formal_steer_throttle_cap,
-            0.35 + 0.20 * fraction,
-        )
-        throttle_cap = early_turn_cap if fraction < 0.50 else self.formal_steer_throttle_cap
-        if adaptive_envelope["active"]:
-            throttle_cap = min(throttle_cap, adaptive_envelope["throttle_cap"])
-            if shaped.shape[0] >= 1 and shaped[0] > throttle_cap:
-                shaped[0] = throttle_cap
-                throttle_limited = True
-        if shaped.shape[0] >= 1 and fraction < 0.15:
-            start_cap_floor = float(
-                np.clip(self.formal_steer_throttle_cap, 0.30, 0.55)
-            )
-            start_accel_cap = start_cap_floor + (
-                0.65 - start_cap_floor
-            ) * (fraction / 0.15)
-            if shaped[0] > start_accel_cap:
-                shaped[0] = start_accel_cap
-                throttle_limited = True
-        if (
-            shaped.shape[0] >= 2
-            and steer_for_throttle >= throttle_threshold
-            and shaped[0] > throttle_cap
-        ):
-            shaped[0] = throttle_cap
-            throttle_limited = True
-        if shaped.shape[0] >= 1 and start_accel_floor > 0.0:
-            effective_floor = start_accel_floor_raw
-            if start_accel_cap is not None:
-                effective_floor = min(effective_floor, start_accel_cap)
-            if shaped.shape[0] >= 2 and steer_for_throttle >= throttle_threshold:
-                effective_floor = min(effective_floor, throttle_cap)
-            if shaped[0] < effective_floor:
-                shaped[0] = effective_floor
-                accel_floor_applied = True
-        return shaped, {
-            "fraction": fraction,
-            "steer_limit": steer_limit,
-            "steer_limited": steer_limited,
-            "throttle_limited": throttle_limited,
+        steer_for_throttle = abs(float(raw[1])) if raw.shape[0] >= 2 else 0.0
+        return raw, {
+            "fraction": self._formal_warmup_fraction(),
+            "steer_limit": 1.0,
+            "steer_limited": False,
+            "throttle_limited": False,
             "unshaped": raw,
             "steer_for_throttle": steer_for_throttle,
-            "turn_throttle_cap": throttle_cap,
-            "adaptive_envelope_active": bool(adaptive_envelope["active"]),
-            "adaptive_steer_limit": float(adaptive_envelope["steer_limit"]),
-            "adaptive_throttle_cap": float(adaptive_envelope["throttle_cap"]),
-            "adaptive_route_error_pressure": float(
-                adaptive_envelope["route_error_pressure"]
-            ),
-            "start_accel_cap": start_accel_cap,
-            "start_accel_floor": start_accel_floor,
-            "start_accel_floor_raw": start_accel_floor_raw,
-            "start_accel_floor_applied": accel_floor_applied,
+            "turn_throttle_cap": 1.0,
+            "adaptive_envelope_active": False,
+            "adaptive_steer_limit": 1.0,
+            "adaptive_throttle_cap": 1.0,
+            "adaptive_route_error_pressure": 0.0,
+            "start_accel_cap": None,
+            "start_accel_floor": 0.0,
+            "start_accel_floor_raw": 0.0,
+            "start_accel_floor_applied": False,
         }
 
     def _formal_action_prior_loss(
