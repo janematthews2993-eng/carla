@@ -48,3 +48,19 @@ def test_latent_policy_sample_clamps_high_log_std_for_formal_actor_control():
 
     assert torch.mean((action.abs() > 0.95).float()).item() < 0.03
     assert 0.40 < action.std().item() < 0.55
+
+
+def test_latent_policy_sample_clamps_low_log_std_for_formal_exploration():
+    torch.manual_seed(0)
+    policy = LatentGaussianPolicy((2,), 32, 256, (256, 256))
+    last = policy.net._modules["last_linear"]
+    with torch.no_grad():
+        last.weight.zero_()
+        last.bias.zero_()
+        last.bias[2:].fill_(-4.0)
+
+    z = torch.randn(4096, 288)
+    action, _ = policy.sample(z)
+
+    assert action.std().item() > 0.25
+    assert torch.mean((action.abs() > 0.95).float()).item() < 0.05
