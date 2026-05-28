@@ -175,13 +175,10 @@ USER_FORMAL_ACTOR_UPDATE_INTERVAL = 2
 # ------------------------------------------------------------------------------
 # 启动模式
 # ------------------------------------------------------------------------------
-# 正式 RL 启动按钮：1 基于已完成 envmodel 新开正式 RL；2 自动续训最近未完成正式 RL。
+# 正式 RL 启动按钮：固定从已完成 envmodel 新开正式 RL，禁止续训绕过 envmodel 载入。
 USER_RL_TRAINING_START_BUTTON = 1
 USER_RL_TRAINING_START_BUTTON_OPTIONS = {
-    # 选项 1：从已完成 envmodel 新建一个正式 RL 运行。
     1: "restart_formal_rl",
-    # 选项 2：自动查找最近未完成的正式 RL checkpoint 并续训。
-    2: "resume_latest_unfinished",
 }
 
 # 是否只在控制台输出简洁进度。
@@ -269,7 +266,7 @@ USER_CLI_DEFAULTS = envcfg.make_cli_defaults(
 )
 
 FORMAL_RL_PREFLIGHT_FLAG = "--formal-rl-preflight"
-FORMAL_RL_ALLOWED_START_MODES = frozenset({"restart_formal_rl", "resume_latest"})
+FORMAL_RL_ALLOWED_START_MODES = frozenset({"restart_formal_rl"})
 FORMAL_RL_FORBIDDEN_COLLECTION_ENTRY_VALUES = frozenset(
     {"env_model", "restart_from_collection", "train_env_model.py"}
 )
@@ -371,7 +368,7 @@ def _reject_wrong_training_start_mode_cli_override(argv):
         if arg == "--training-start-mode":
             if index + 1 >= len(cli_args) or cli_args[index + 1].startswith("--"):
                 raise RuntimeError(
-                    "--training-start-mode 必须是 restart_formal_rl 或 resume_latest。"
+                    "--training-start-mode 必须是 restart_formal_rl。"
                 )
             value = cli_args[index + 1]
             index += 2

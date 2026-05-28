@@ -293,6 +293,15 @@ def test_train_ego_rl_rejects_collection_start_mode():
         _formal_args(["--training-start-mode", "restart_from_collection"])
 
 
+def test_train_ego_rl_rejects_resume_latest_start_mode():
+    with pytest.raises(SystemExit):
+        _formal_args(["--training-start-mode", "resume_latest"])
+    with pytest.raises(RuntimeError, match="只能进入正式 RL"):
+        train_ego_rl._reject_formal_rl_dangerous_cli_overrides(
+            ["--training-start-mode", "resume_latest"]
+        )
+
+
 def test_train_ego_rl_rejects_env_model_phase_override():
     with pytest.raises(RuntimeError, match="禁止环境采集入口"):
         train_ego_rl._reject_formal_rl_dangerous_cli_overrides(
