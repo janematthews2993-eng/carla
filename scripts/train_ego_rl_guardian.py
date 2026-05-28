@@ -68,7 +68,7 @@ def _latest_unfinished_run(output_root: Path, run_prefix: str, target_steps: int
     scenario_root = output_root / DEFAULT_SCENARIO
     if not scenario_root.is_dir():
         return None
-    candidates: list[tuple[float, str]] = []
+    candidates: list[tuple[int, float, str]] = []
     for run_dir in scenario_root.iterdir():
         if not run_dir.is_dir():
             continue
@@ -80,13 +80,14 @@ def _latest_unfinished_run(output_root: Path, run_prefix: str, target_steps: int
         progress = _load_progress(run_dir)
         if not _is_formal_progress(progress):
             continue
-        if _progress_env_step(progress) >= int(target_steps):
+        progress_step = _progress_env_step(progress)
+        if progress_step >= int(target_steps):
             continue
-        candidates.append((checkpoint.stat().st_mtime, run_dir.name))
+        candidates.append((progress_step, checkpoint.stat().st_mtime, run_dir.name))
     if not candidates:
         return None
     candidates.sort(reverse=True)
-    return candidates[0][1]
+    return candidates[0][2]
 
 
 def _latest_completed_run(output_root: Path, run_prefix: str, target_steps: int) -> str | None:
