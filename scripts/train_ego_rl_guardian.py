@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -117,6 +118,174 @@ def _latest_run_dir(output_root: Path, run_name: str) -> Path:
     return output_root / DEFAULT_SCENARIO / run_name
 
 
+def _boundary_run_name(run_name: str, boundary_env_steps: int) -> str:
+    return f"{run_name}-from-random-{int(boundary_env_steps)}"
+
+
+def _run_name_matches_prefix(run_name: str, run_prefix: str) -> bool:
+    return run_name == run_prefix or run_name.startswith(f"{run_prefix}-")
+
+
+def _checkpoint_env_step(payload: dict) -> int:
+    progress = payload.get("progress", {}) if isinstance(payload, dict) else {}
+    if isinstance(progress, dict):
+        if "formal_rl_env_step" in progress:
+            return int(progress["formal_rl_env_step"])
+        if "train_env_step" in progress:
+            return int(progress["train_env_step"])
+        action_repeat = int(progress.get("action_repeat", 1))
+    else:
+        action_repeat = 1
+    return int(payload.get("train_step", 0)) * action_repeat
+
+
+def _checkpoint_replay_samples(payload: dict) -> int:
+    try:
+        return int(payload.get("replay_buffer_samples", 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _load_checkpoint_payload(path: Path) -> dict:
+    import torch  # noqa: PLC0415
+
+    try:
+        return torch.load(path, map_location="cpu", weights_only=False)  # noqa: S614
+    except TypeError:
+        return torch.load(path, map_location="cpu")  # noqa: S614
+
+
+def _candidate_checkpoint_paths(run_dir: Path, boundary_env_steps: int) -> list[Path]:
+    boundary_name = f"formal_rl_training_step_{int(boundary_env_steps):08d}.pt"
+    paths: list[Path] = []
+    latest = run_dir / "checkpoints" / "latest.pt"
+    progress = _load_progress(run_dir)
+    if latest.exists() and _progress_env_step(progress) == int(boundary_env_steps):
+        paths.append(latest)
+    archive = run_dir / "checkpoints" / "archive" / boundary_name
+    if archive.exists():
+        paths.append(archive)
+    return paths
+
+
+def _matching_replay_buffer_path(run_dir: Path, checkpoint_path: Path) -> Path:
+    if checkpoint_path.name == "latest.pt":
+        return run_dir / "replay_buffer" / "latest.pt"
+    return run_dir / "replay_buffer" / "archive" / checkpoint_path.name
+
+
+def _find_random_boundary_checkpoint(
+    output_root: Path,
+    run_prefix: str,
+    boundary_env_steps: int,
+    target_run_name: str,
+) -> tuple[Path, Path, Path, dict]:
+    scenario_root = output_root / DEFAULT_SCENARIO
+    if not scenario_root.is_dir():
+        raise FileNotFoundError(f"training scenario root not found: {scenario_root}")
+
+    candidates: list[tuple[float, Path, Path, Path, dict]] = []
+    for run_dir in scenario_root.iterdir():
+        if not run_dir.is_dir() or run_dir.name == target_run_name:
+            continue
+        if not _run_name_matches_prefix(run_dir.name, run_prefix):
+            continue
+        for checkpoint_path in _candidate_checkpoint_paths(
+            run_dir,
+            boundary_env_steps,
+        ):
+            replay_path = _matching_replay_buffer_path(run_dir, checkpoint_path)
+            if not replay_path.exists():
+                continue
+            payload = _load_checkpoint_payload(checkpoint_path)
+            if not isinstance(payload, dict):
+                continue
+            if "formal" not in str(payload.get("phase", "")):
+                continue
+            if _checkpoint_env_step(payload) != int(boundary_env_steps):
+                continue
+            if _checkpoint_replay_samples(payload) <= 0:
+                continue
+            score = max(checkpoint_path.stat().st_mtime, replay_path.stat().st_mtime)
+            candidates.append((score, run_dir, checkpoint_path, replay_path, payload))
+
+    if not candidates:
+        raise RuntimeError(
+            "No verified formal RL random-boundary checkpoint was found: "
+            f"run_prefix={run_prefix} boundary_env_steps={boundary_env_steps}"
+        )
+    candidates.sort(reverse=True, key=lambda item: item[0])
+    _, run_dir, checkpoint_path, replay_path, payload = candidates[0]
+    return run_dir, checkpoint_path, replay_path, payload
+
+
+def _materialize_random_boundary_run(
+    output_root: Path,
+    run_prefix: str,
+    boundary_env_steps: int,
+) -> str:
+    target_run_name = _boundary_run_name(run_prefix, boundary_env_steps)
+    target_run_dir = _latest_run_dir(output_root, target_run_name)
+    target_checkpoint = target_run_dir / "checkpoints" / "latest.pt"
+    if target_checkpoint.exists():
+        return target_run_name
+
+    source_run_dir, source_checkpoint, source_replay, payload = (
+        _find_random_boundary_checkpoint(
+            output_root,
+            run_prefix,
+            boundary_env_steps,
+            target_run_name,
+        )
+    )
+    target_replay = target_run_dir / "replay_buffer" / "latest.pt"
+    target_checkpoint.parent.mkdir(parents=True, exist_ok=True)
+    target_replay.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source_checkpoint, target_checkpoint)
+    shutil.copy2(source_replay, target_replay)
+    boundary_start = {
+        "version": 1,
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "target_run_name": target_run_name,
+        "boundary_env_steps": int(boundary_env_steps),
+        "source_run_dir": str(source_run_dir),
+        "source_checkpoint": str(source_checkpoint),
+        "source_replay_buffer": str(source_replay),
+        "source_phase": str(payload.get("phase", "")),
+        "source_train_step": int(payload.get("train_step", 0)),
+        "source_formal_rl_env_step": _checkpoint_env_step(payload),
+        "source_replay_buffer_samples": _checkpoint_replay_samples(payload),
+    }
+    with (target_run_dir / "boundary_start.json").open("w", encoding="utf-8") as f:
+        json.dump(boundary_start, f, ensure_ascii=False, indent=2, sort_keys=True)
+        f.write("\n")
+    print(
+        "FORMAL_RL_BOUNDARY_RUN=READY "
+        f"run={target_run_dir} boundary_env_steps={int(boundary_env_steps)} "
+        f"source_checkpoint={source_checkpoint}"
+    )
+    return target_run_name
+
+
+def _select_next_run(
+    output_root: Path,
+    run_prefix: str,
+    target_steps: int,
+    restart_from_random_boundary: bool,
+    random_boundary_env_steps: int,
+) -> tuple[str, str]:
+    if restart_from_random_boundary:
+        run_name = _materialize_random_boundary_run(
+            output_root,
+            run_prefix,
+            random_boundary_env_steps,
+        )
+        return run_name, "resume_latest"
+
+    run_name = _latest_unfinished_run(output_root, run_prefix, target_steps)
+    return run_name or run_prefix, "resume_latest" if run_name else "restart_formal_rl"
+
+
 def _tail_text(path: Path, max_bytes: int = 20000) -> str:
     try:
         with path.open("rb") as f:
@@ -202,6 +371,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output-root", type=Path, default=DEFAULT_OUTPUT_ROOT)
     parser.add_argument("--max-restarts", type=int, default=0)
     parser.add_argument("--restart-sleep", type=float, default=5.0)
+    parser.add_argument(
+        "--restart-from-random-boundary",
+        action="store_true",
+        help="Create/resume <run-name>-from-random-N from the verified N-step random boundary.",
+    )
+    parser.add_argument("--random-boundary-env-steps", type=int, default=5000)
     args = parser.parse_args(argv)
 
     if not ENV_PYTHON.is_file():
@@ -218,9 +393,14 @@ def main(argv: list[str] | None = None) -> int:
         return preflight_code
 
     while True:
+        completion_prefix = (
+            _boundary_run_name(args.run_name, args.random_boundary_env_steps)
+            if args.restart_from_random_boundary
+            else args.run_name
+        )
         completed_run = _latest_completed_run(
             args.output_root,
-            args.run_name,
+            completion_prefix,
             args.target_steps,
         )
         if completed_run:
@@ -228,9 +408,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FORMAL_RL_GUARDIAN=COMPLETE run={run_dir}")
             return 0
 
-        run_name = _latest_unfinished_run(args.output_root, args.run_name, args.target_steps)
-        start_mode = "resume_latest" if run_name else "restart_formal_rl"
-        run_name = run_name or args.run_name
+        run_name, start_mode = _select_next_run(
+            args.output_root,
+            args.run_name,
+            args.target_steps,
+            args.restart_from_random_boundary,
+            args.random_boundary_env_steps,
+        )
         run_dir = _latest_run_dir(args.output_root, run_name)
 
         attempt += 1
@@ -240,7 +424,7 @@ def main(argv: list[str] | None = None) -> int:
         code = _run_streamed(_train_command(run_name, start_mode), log_path, env)
         completed_run = _latest_completed_run(
             args.output_root,
-            args.run_name,
+            completion_prefix,
             args.target_steps,
         )
         if completed_run:
