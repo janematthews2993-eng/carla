@@ -51,7 +51,7 @@ USER_CHECKPOINT_KEEP = 5
 
 # 正式 RL 每回合 reset 前是否用 envmodel 同分布 route-guided PID 做短暂预热。
 # True 更稳定；False 更纯粹，但冷启动更容易停死或偏航。
-USER_FORMAL_ENVMODEL_RESET_WARMUP = False
+USER_FORMAL_ENVMODEL_RESET_WARMUP = True
 
 # 正式 RL 初始随机探索步数：0 表示不执行全动作均匀随机阶段。
 # 近期日志显示均匀随机 accel 会把 ego 反复映射到 brake/stopped；正式 RL 已有
@@ -189,7 +189,7 @@ USER_ENV_STEPS_PER_TRAIN_STEP = 20
 # actor 更新间隔：critic 每次更新，actor 每 N 次 SAC 更新一次。近期探测显示
 # 间隔过低会让 actor 初期外推到满油门/满舵；放慢 actor，先让 critic/latent
 # 累积在线数据，再逐步更新策略。
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 100
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 400
 
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False
