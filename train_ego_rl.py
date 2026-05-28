@@ -62,9 +62,8 @@ USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN = 0.20
 USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.30
 USER_FORMAL_REPLAY_ACCEL_STATS = {}
 
-# 正式 RL actor-only 自适应动作包络：算法侧读取环境日志中的道路曲率、
-# NPC 距离/密度和车速信号调整 actor 输出范围；不改变 envmodel 合约。
-USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE = True
+# 正式 RL 不根据道路、NPC 或环境状态自适应收紧 actor 输出范围。
+USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE = False
 
 # 正式 RL 运行态交通量必须等于 envmodel 契约。
 USER_FORMAL_RUNTIME_NPC_VEHICLES = envcfg.USER_NPC_VEHICLES
@@ -582,6 +581,8 @@ def _validate_formal_rl_static_locks():
             )
         if bool(config.get("formal_online_replay_action_prior", False)):
             errors.append(f"{label}.formal_online_replay_action_prior=True")
+        if bool(config.get("formal_adaptive_action_envelope", False)):
+            errors.append(f"{label}.formal_adaptive_action_envelope=True")
         try:
             actor_update_interval = int(config.get("formal_actor_update_interval", 1))
         except (TypeError, ValueError):
@@ -600,6 +601,10 @@ def _validate_formal_rl_static_locks():
         errors.append(
             f"env_model_dir={USER_ENV_MODEL_DIR} expected={envcfg.USER_ENV_MODEL_DIR}"
         )
+    if bool(USER_ENVIRONMENT_PARAMS.get("adaptive_control_enabled", False)):
+        errors.append("env.adaptive_control_enabled=True")
+    if bool(USER_ENVIRONMENT_PARAMS.get("steer_safety_clamp", False)):
+        errors.append("env.steer_safety_clamp=True")
     if errors:
         raise RuntimeError("FORMAL_RL_STATIC_LOCK=FAIL " + "; ".join(errors))
 
@@ -886,6 +891,10 @@ def _validate_formal_runtime_envmodel_binding():
         )
     if bool(USER_ENVIRONMENT_PARAMS.get("adaptive_control_enabled", True)):
         errors.append("adaptive_control_enabled=True")
+    if bool(USER_ENVIRONMENT_PARAMS.get("steer_safety_clamp", False)):
+        errors.append("steer_safety_clamp=True")
+    if bool(USER_ALGORITHM_CONFIG.get("formal_adaptive_action_envelope", False)):
+        errors.append("formal_adaptive_action_envelope=True")
     try:
         envcfg.validate_shared_boundary_terminal_contract(
             USER_ENVIRONMENT_PARAMS, "formal_rl.runtime_environment"

@@ -76,7 +76,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["formal_min_start_accel_steps"] == 0
     assert config["formal_action_prior_weight"] == pytest.approx(0.0)
     assert config["formal_online_replay_action_prior"] is False
-    assert config["formal_adaptive_action_envelope"] is True
+    assert config["formal_adaptive_action_envelope"] is False
     assert config["formal_actor_update_interval"] == 500
     assert config["freeze_latent_during_formal_rl"] is False
     assert args.console_progress_only is False
@@ -84,7 +84,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         os.path.join(ROOT_DIR, "envmodel")
     )
     assert args.environment_params_overrides["adaptive_control_enabled"] is False
-    assert args.environment_params_overrides["steer_safety_clamp"] is True
+    assert args.environment_params_overrides["steer_safety_clamp"] is False
 
 
 def test_formal_rl_static_lock_accepts_neutral_actor_controls():
@@ -173,6 +173,30 @@ def test_formal_rl_static_lock_rejects_envmodel_bc_init(monkeypatch):
     monkeypatch.setattr(train_ego_rl, "USER_ALGORITHM_CONFIG", algo_config)
 
     with pytest.raises(RuntimeError, match="formal_bc_warmup_updates_must_be_0"):
+        train_ego_rl._validate_formal_rl_static_locks()
+
+
+def test_formal_rl_static_lock_rejects_adaptive_action_envelope(monkeypatch):
+    runtime_config = dict(
+        train_ego_rl.USER_RUNTIME_CONFIG,
+        formal_adaptive_action_envelope=True,
+    )
+    algo_config = dict(
+        train_ego_rl.USER_ALGORITHM_CONFIG,
+        formal_adaptive_action_envelope=True,
+    )
+    monkeypatch.setattr(train_ego_rl, "USER_RUNTIME_CONFIG", runtime_config)
+    monkeypatch.setattr(train_ego_rl, "USER_ALGORITHM_CONFIG", algo_config)
+
+    with pytest.raises(RuntimeError, match="formal_adaptive_action_envelope=True"):
+        train_ego_rl._validate_formal_rl_static_locks()
+
+
+def test_formal_rl_static_lock_rejects_steer_safety_clamp(monkeypatch):
+    env_params = dict(train_ego_rl.USER_ENVIRONMENT_PARAMS, steer_safety_clamp=True)
+    monkeypatch.setattr(train_ego_rl, "USER_ENVIRONMENT_PARAMS", env_params)
+
+    with pytest.raises(RuntimeError, match="steer_safety_clamp=True"):
         train_ego_rl._validate_formal_rl_static_locks()
 
 

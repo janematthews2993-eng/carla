@@ -840,108 +840,11 @@ class SafetyCriticSlacAlgorithm:
         return float(np.clip((float(env_accel) - bias) / scale, -1.0, 1.0))
 
     def _formal_adaptive_action_envelope(self, base_steer_limit, base_throttle_cap):
-        if not bool(getattr(self, "formal_adaptive_action_envelope", False)):
-            return {
-                "active": False,
-                "steer_limit": float(base_steer_limit),
-                "throttle_cap": float(base_throttle_cap),
-                "route_error_pressure": 0.0,
-            }
-        info = getattr(self, "last_info", {}) or {}
-        if not any(
-            key in info
-            for key in (
-                "adaptive_steer_limit",
-                "adaptive_throttle_cap",
-                "front_vehicle_distance",
-                "traffic_pressure",
-                "route_curvature",
-            )
-        ):
-            return {
-                "active": False,
-                "steer_limit": float(base_steer_limit),
-                "throttle_cap": float(base_throttle_cap),
-                "route_error_pressure": 0.0,
-            }
-        try:
-            adaptive_steer_limit = abs(
-                float(info.get("adaptive_steer_limit", base_steer_limit))
-            )
-        except (TypeError, ValueError):
-            adaptive_steer_limit = float(base_steer_limit)
-        adaptive_steer_limit = float(
-            np.clip(adaptive_steer_limit, 0.05, abs(float(base_steer_limit)))
-        )
-
-        try:
-            adaptive_throttle_cap = float(
-                info.get("adaptive_throttle_cap", base_throttle_cap)
-            )
-        except (TypeError, ValueError):
-            adaptive_throttle_cap = float(base_throttle_cap)
-        try:
-            front_distance = float(info.get("front_vehicle_distance", float("inf")))
-        except (TypeError, ValueError):
-            front_distance = float("inf")
-        try:
-            safety_distance = float(info.get("adaptive_safety_distance", 0.0))
-        except (TypeError, ValueError):
-            safety_distance = 0.0
-        front_blocked = bool(info.get("formal_emergency_blocked", False)) or (
-            np.isfinite(front_distance)
-            and safety_distance > 0.0
-            and front_distance <= safety_distance
-        )
-        if front_blocked:
-            adaptive_throttle_cap = min(adaptive_throttle_cap, 0.18)
-        try:
-            lateral_distance = abs(float(info.get("lateral_distance", 0.0)))
-        except (TypeError, ValueError):
-            lateral_distance = 0.0
-        try:
-            route_deviation = abs(float(info.get("route_deviation_distance", 0.0)))
-        except (TypeError, ValueError):
-            route_deviation = 0.0
-        try:
-            yaw_error = abs(float(info.get("yaw_error", 0.0)))
-        except (TypeError, ValueError):
-            yaw_error = 0.0
-        try:
-            speed_mps = max(0.0, float(info.get("speed_mps", 0.0)))
-        except (TypeError, ValueError):
-            speed_mps = 0.0
-        deviation_pressure = float(
-            np.clip((max(lateral_distance, route_deviation) - 0.45) / 1.35, 0.0, 1.0)
-        )
-        yaw_pressure = float(np.clip((yaw_error - 0.22) / 0.48, 0.0, 1.0))
-        route_error_pressure = max(deviation_pressure, yaw_pressure)
-        if route_error_pressure > 0.0:
-            route_throttle_cap = 0.50 - 0.36 * route_error_pressure
-            if speed_mps > 2.0:
-                route_throttle_cap = min(
-                    route_throttle_cap,
-                    0.34 - 0.22 * route_error_pressure,
-                )
-            adaptive_throttle_cap = min(
-                adaptive_throttle_cap,
-                max(0.08, route_throttle_cap),
-            )
-            route_steer_cap = 0.82 - 0.26 * route_error_pressure
-            if speed_mps > 3.0:
-                route_steer_cap = min(route_steer_cap, 0.60)
-            adaptive_steer_limit = min(
-                adaptive_steer_limit,
-                max(0.42, route_steer_cap),
-            )
-        adaptive_throttle_cap = float(
-            np.clip(adaptive_throttle_cap, -1.0, float(base_throttle_cap))
-        )
         return {
-            "active": True,
-            "steer_limit": adaptive_steer_limit,
-            "throttle_cap": adaptive_throttle_cap,
-            "route_error_pressure": route_error_pressure,
+            "active": False,
+            "steer_limit": float(base_steer_limit),
+            "throttle_cap": float(base_throttle_cap),
+            "route_error_pressure": 0.0,
         }
 
     def _apply_formal_action_safety_np(self, raw_action):
