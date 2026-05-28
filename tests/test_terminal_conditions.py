@@ -11,6 +11,7 @@ ROOT_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if ROOT_DIR not in sys.path:
     sys.path.insert(0, ROOT_DIR)
 
+import gym_carla.envs.carla_env as carla_env_module
 from gym_carla.envs.carla_env import CarlaEnv, _is_carla_timeout_exception
 
 
@@ -494,6 +495,40 @@ def test_formal_actor_brake_no_progress_stuck_terminates():
     assert env.isStuck is True
     assert env.isIdleStuck is False
     assert env.terminal_reason == "actor_brake_no_progress_stuck"
+
+
+def test_formal_no_progress_stuck_adds_terminal_cost(monkeypatch):
+    env = object.__new__(CarlaEnv)
+    env.collection_mode = False
+    env.terminal_reason = "actor_brake_no_progress_stuck"
+    env.cost_collision_value = 100.0
+    env.cost_out_value = 1.0
+    env.cost_out_lane_width_multiplier = 1.5
+    env.cost_fast_value = 10.0
+    env.cost_desired_speed_mps = 5.55
+    env.cost_lat_value = 1.0
+    env.cost_lat_accel_threshold = 4.0
+    env.cost_steer_value = 1.0
+    env.cost_steer_squared_threshold = 0.1
+    env.collision_sensor = SimpleNamespace(history=[])
+    env.local_waypoints = []
+    env.target_waypoint = SimpleNamespace(lane_width=3.5)
+    env._last_solid_or_offroad_active = False
+    env.ego = SimpleNamespace(
+        get_velocity=lambda: SimpleNamespace(x=0.0, y=0.0, z=0.0),
+        get_control=lambda: SimpleNamespace(steer=0.0),
+    )
+    monkeypatch.setattr(carla_env_module, "get_pos", lambda ego: (0.0, 0.0))
+    monkeypatch.setattr(
+        carla_env_module,
+        "get_lane_dis",
+        lambda waypoints, ego_x, ego_y: (0.0, np.array([1.0, 0.0])),
+    )
+
+    cost = env._get_cost()
+
+    assert cost["cost_stuck"] == pytest.approx(100.0)
+    assert cost["cost"] == pytest.approx(100.0)
 
 
 def test_collection_low_speed_no_progress_latches_route_recovery():

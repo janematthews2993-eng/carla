@@ -5128,6 +5128,13 @@ class CarlaEnv(gym.Env):
                     "value": self.cost_steer_value,
                     "steer_squared_threshold": self.cost_steer_squared_threshold,
                 },
+                "stuck": {
+                    "value": self.cost_collision_value,
+                    "trigger": (
+                        "formal_no_progress_terminal_reason_in_"
+                        "actor_brake_no_progress_stuck_or_idle_no_action_stuck"
+                    ),
+                },
                 "total": "sum_cost_keys_starting_with_cost_",
             },
             "terminal": {
@@ -5673,6 +5680,14 @@ class CarlaEnv(gym.Env):
         cost["cost_steer"] = 0.0
         if self.ego.get_control().steer**2 > self.cost_steer_squared_threshold:
             cost["cost_steer"] = self.cost_steer_value
+
+        cost["cost_stuck"] = 0.0
+        if (
+            not self.collection_mode
+            and self.terminal_reason
+            in ("actor_brake_no_progress_stuck", "idle_no_action_stuck")
+        ):
+            cost["cost_stuck"] = self.cost_collision_value
 
         cost['cost'] = sum(v for k, v in cost.items() if k.startswith('cost_'))
 
