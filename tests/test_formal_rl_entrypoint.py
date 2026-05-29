@@ -128,11 +128,11 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["total_reward_ema_window"] == 50
     assert config["train_steps_per_iter"] == 5
     assert config["env_steps_per_train_step"] == 40
-    assert train_ego_rl.USER_CHECKPOINT_INTERVAL == 0
+    assert train_ego_rl.USER_CHECKPOINT_INTERVAL == 100000
     assert args.checkpoint_interval == envcfg._resolved_checkpoint_interval(
         train_ego_rl.USER_RUNTIME_CONFIG
     )
-    assert args.checkpoint_interval == 5000
+    assert args.checkpoint_interval == 100000
     assert args.console_progress_only is False
     assert os.path.realpath(args.env_model_dir) == os.path.realpath(
         os.path.join(ROOT_DIR, "envmodel")

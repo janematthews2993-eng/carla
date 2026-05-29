@@ -39,11 +39,11 @@ USER_RL_TRAINING_START_BUTTON_OPTIONS = {
     2: "resume_latest_unfinished",
 }
 
-# 断点自动保存间隔按钮：用户可把 0 改成任意正整数环境步。
-# 0 = 根据 USER_NUM_STEPS 自动计算断点和模型快照间隔。
+# 断点自动保存间隔按钮：正式 RL replay/checkpoint 文件很大，过短间隔会造成
+# 周期性卡顿；保持少量可回溯点即可。
 # 任意正整数 = 每隔该环境步数保存一次 latest 断点、archive 断点、模型快照和 replay buffer。
 # 所有断点、模型快照、progress.json、TensorBoard 日志都保存到当前项目 training_runs/ 下。
-USER_CHECKPOINT_INTERVAL = 0
+USER_CHECKPOINT_INTERVAL = 100000
 
 # 断点保留数量按钮：每个训练阶段最多保留多少份 archive 断点和模型快照；
 # latest.pt 始终保留，用于模式 2 自动续训。
