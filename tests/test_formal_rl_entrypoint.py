@@ -115,18 +115,18 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_actor_update_start_steps"]
         == train_ego_rl.USER_FORMAL_ACTOR_UPDATE_START_STEPS
     )
-    assert config["formal_actor_update_start_steps"] == 512
-    assert config["formal_actor_update_interval"] == 4
+    assert config["formal_actor_update_start_steps"] == 0
+    assert config["formal_actor_update_interval"] == 1
     assert config["freeze_latent_during_formal_rl"] is False
-    assert config["batch_size_sac"] == 256
-    assert config["lr_sac"] == pytest.approx(5e-5)
+    assert config["batch_size_sac"] == 128
+    assert config["lr_sac"] == pytest.approx(1e-4)
     assert config["start_alpha"] == pytest.approx(train_ego_rl.USER_START_ALPHA)
     assert config["start_lagrange"] == pytest.approx(0.0)
     assert config["lr_lagrange"] == pytest.approx(0.0)
     assert config["budget"] == pytest.approx(0.0)
     assert config["cost_training_enabled"] is False
     assert config["total_reward_ema_window"] == 50
-    assert config["train_steps_per_iter"] == 1
+    assert config["train_steps_per_iter"] == 2
     assert config["env_steps_per_train_step"] == 4
     assert train_ego_rl.USER_CHECKPOINT_INTERVAL == 100000
     assert args.checkpoint_interval == envcfg._resolved_checkpoint_interval(

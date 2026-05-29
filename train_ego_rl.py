@@ -152,14 +152,14 @@ USER_HIDDEN_UNITS = (256, 256)
 # latent batch size：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_BATCH_SIZE_LATENT = 32
 
-# SAC batch size：正式 RL 更新 actor/critic/safety critic 使用。
-USER_BATCH_SIZE_SAC = 256
+# SAC batch size：降低正式 RL 起步学习门槛，仍保持足够的 off-policy 批量稳定性。
+USER_BATCH_SIZE_SAC = 128
 
 # ------------------------------------------------------------------------------
 # 优化器与安全约束
 # ------------------------------------------------------------------------------
-# SAC 学习率：正式 RL actor/critic/safety critic 优化器使用。
-USER_LR_SAC = 5e-5
+# SAC 学习率：加快正式 RL actor/critic 对在线样本的响应。
+USER_LR_SAC = 1e-4
 
 # latent 学习率：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_LR_LATENT = 1e-4
@@ -182,15 +182,15 @@ USER_GRAD_CLIP_NORM = 10.0
 # 目标网络软更新系数：控制 critic 目标网络更新速度。
 USER_TAU = 5e-3
 
-# 每轮训练的梯度更新步数：每个高层动作步做 1 次更新，避免批量更新造成卡顿。
-USER_TRAIN_STEPS_PER_ITER = 1
+# 每轮训练的梯度更新步数：CARLA 为主要瓶颈，适度增加 GPU 更新提升样本利用率。
+USER_TRAIN_STEPS_PER_ITER = 2
 
 # 每轮训练对应的环境步跨度：action_repeat=4，因此每个正式动作步更新一次。
 USER_ENV_STEPS_PER_TRAIN_STEP = 4
 
-# actor 更新延迟与间隔：先用正式 RL 交互样本稳定 critic，再低频更新 actor。
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 512
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 4
+# actor 更新延迟与间隔：从首个可采样 SAC batch 起直接更新正式 RL actor。
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
 
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False
