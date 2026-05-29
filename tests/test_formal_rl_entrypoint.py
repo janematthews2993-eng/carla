@@ -567,6 +567,7 @@ def test_formal_rl_random_exploration_collects_before_learning():
             self.critic_only_updates = 0
             self.last_info = {}
             self.last_episode_summary = None
+            self.buffer = type("DummyBuffer", (), {"_n": 256})()
 
         def set_formal_env_step(self, step):
             self.formal_env_step = step

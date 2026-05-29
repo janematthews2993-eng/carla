@@ -338,6 +338,7 @@ class Trainer:
         self._last_env_speed_time = self.start_time
         self._last_env_speed_step = 0
         self._last_console_progress_time = 0.0
+        self._formal_env_model_reward_cost_override_allowed = False
         self._formal_step_debug_fields = (
             "formal_env_step",
             "episode_index",
@@ -605,15 +606,23 @@ class Trainer:
     def _run_formal_training_updates(self, t, updates, update_actor=True):
         updates = max(0, int(updates))
         if updates <= 0:
-            return
+            return 0
+        replay_samples = self._current_replay_samples()
+        batch_size_sac = int(getattr(self.algo, "batch_size_sac", 0))
+        required_samples = max(batch_size_sac, 1)
+        if replay_samples < required_samples:
+            return 0
         self.algo.update_lag(t, self.writer)
         update_sac = self.algo.update_sac
         if not update_actor:
             update_sac = getattr(self.algo, "update_critics_only", update_sac)
+        completed = 0
         for _ in range(updates):
             if not self.freeze_latent_during_formal_rl:
                 self.algo.update_latent(self.writer)
             update_sac(self.writer)
+            completed += 1
+        return completed
 
     def _optimizer_lr(self, optimizer_name):
         optimizer = getattr(self.algo, optimizer_name, None)
@@ -1146,6 +1155,7 @@ class Trainer:
         )
 
     def _validate_env_model_semantic_contract(self, metadata, metadata_path):
+        self._formal_env_model_reward_cost_override_allowed = False
         source_contract_path = self._env_model_source_contract_path(metadata, metadata_path)
         if not os.path.exists(source_contract_path):
             raise RuntimeError(
@@ -1176,6 +1186,7 @@ class Trainer:
                 <= FORMAL_RL_REWARD_COST_RUNTIME_OVERRIDE_CONTRACT_PATHS
             )
             if reward_cost_override_allowed:
+                self._formal_env_model_reward_cost_override_allowed = True
                 print(
                     "Formal RL envmodel semantic contract accepts reward/cost "
                     f"runtime overrides; source={source_contract_path} diff={diff}"
@@ -1600,7 +1611,7 @@ class Trainer:
         return int(getattr(buffer, "_n", 0))
 
     def _current_replay_samples(self):
-        return int(getattr(self.algo.buffer, "_n", 0))
+        return int(getattr(getattr(self.algo, "buffer", None), "_n", 0))
 
     def _checkpoint_needs_replay_samples(self, payload):
         final_train_step = self.num_steps // self.action_repeat
@@ -2190,6 +2201,8 @@ class Trainer:
         self._restore_random_state(handoff_payload)
         self.algo.buffer = replay_payload["buffer"]
         self._move_buffer_to_device()
+        if bool(getattr(self, "_formal_env_model_reward_cost_override_allowed", False)):
+            self._reset_formal_replay_buffer_after_reward_override()
         self._reset_latent_state()
         collection_step = metadata_steps["collection_step"]
         latent_pretrain_step = metadata_steps["latent_pretrain_step"]
@@ -3594,6 +3607,34 @@ class Trainer:
             {"updates": updates, "learning_steps_sac": int(self.algo.learning_steps_sac)},
         )
 
+    def _reset_formal_replay_buffer_after_reward_override(self):
+        if self.training_phase != "formal_rl":
+            return
+        buffer = getattr(self.algo, "buffer", None)
+        if buffer is None:
+            return
+        previous_samples = int(getattr(buffer, "_n", 0))
+        if previous_samples <= 0:
+            return
+        buffer._n = 0
+        buffer._p = 0
+        if hasattr(buffer, "rng"):
+            buffer.rng = None
+        sequence_buffer = getattr(buffer, "buff", None)
+        if sequence_buffer is not None and hasattr(sequence_buffer, "reset"):
+            sequence_buffer.reset()
+        print(
+            "# Formal replay buffer reset: reward/cost contract changed; "
+            f"discarded_envmodel_samples={previous_samples}"
+        )
+        self._runtime_event(
+            "formal_replay_buffer_reset",
+            {
+                "reason": "reward_cost_contract_override",
+                "discarded_envmodel_samples": previous_samples,
+            },
+        )
+
     def _run_formal_bc_warmup(self):
         updates = int(self.formal_bc_warmup_updates)
         if updates <= 0:
@@ -3843,7 +3884,7 @@ class Trainer:
             finally:
                 if set_formal_random is not None:
                     set_formal_random(False)
-            self._run_formal_training_updates(t, updates_this_step)
+            updates_this_step = self._run_formal_training_updates(t, updates_this_step)
 
             train_step = step
             info = self._annotate_formal_learning_info(
