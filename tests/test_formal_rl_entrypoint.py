@@ -74,7 +74,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_initial_random_exploration_steps"]
         == train_ego_rl.USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS
     )
-    assert config["formal_initial_random_exploration_steps"] == 1000
+    assert config["formal_initial_random_exploration_steps"] == 0
     assert config["formal_random_min_normalized_accel"] == pytest.approx(-1.00)
     assert config["formal_random_max_normalized_accel"] == pytest.approx(1.00)
     assert config["formal_random_steer_limit"] == pytest.approx(1.00)
@@ -896,6 +896,70 @@ def test_formal_restart_restores_fresh_actor_critic_control_state():
 
     for key, value in algo.actor.state_dict().items():
         assert torch.equal(value, fresh_actor[key])
+    assert algo.learning_steps_sac == 0
+    assert np.allclose(algo.random_action, np.array([0.65, 0.0], dtype=np.float32))
+
+
+def test_formal_handoff_learning_reset_keeps_loaded_actor_state():
+    class DummyAlgo:
+        pass
+
+    algo = DummyAlgo()
+    algo.device = torch.device("cpu")
+    algo.lr_sac = 5e-5
+    algo.lr_latent = 1e-4
+    algo.lr_lagrange = 0.0
+    algo.actor = torch.nn.Linear(2, 2)
+    algo.critic = torch.nn.Linear(2, 2)
+    algo.critic_target = torch.nn.Linear(2, 2)
+    algo.safety_critic = torch.nn.Linear(2, 2)
+    algo.safety_critic_target = torch.nn.Linear(2, 2)
+    algo.log_alpha = torch.tensor([0.0], requires_grad=True)
+    algo.raw_lag = torch.tensor([0.0], requires_grad=True)
+    algo.alpha = algo.log_alpha.exp()
+    algo.lagrange = torch.nn.functional.softplus(algo.raw_lag)
+    algo.optim_actor = torch.optim.Adam(algo.actor.parameters(), lr=5e-5)
+    algo.optim_critic = torch.optim.Adam(algo.critic.parameters(), lr=5e-5)
+    algo.optim_safety_critic = torch.optim.Adam(algo.safety_critic.parameters(), lr=5e-5)
+    algo.optim_alpha = torch.optim.Adam([algo.log_alpha], lr=5e-5)
+    algo.optim_lagrange = torch.optim.SGD([algo.raw_lag], lr=0.0)
+    algo.sched_actor = torch.optim.lr_scheduler.MultiStepLR(algo.optim_actor, [400])
+    algo.sched_critic = torch.optim.lr_scheduler.MultiStepLR(algo.optim_critic, [400])
+    algo.sched_safety_critic = torch.optim.lr_scheduler.MultiStepLR(
+        algo.optim_safety_critic,
+        [400],
+    )
+    algo.sched_alpha = torch.optim.lr_scheduler.MultiStepLR(algo.optim_alpha, [400])
+    algo.sched_lagrange = torch.optim.lr_scheduler.MultiStepLR(
+        algo.optim_lagrange,
+        [400],
+    )
+    algo.learning_steps_sac = 0
+    algo.random_action = np.array([0.65, 0.0], dtype=np.float32)
+    algo.episode_costreturn = 0
+    algo.episode_rewardreturn = 0
+    algo.episode_length = 0
+
+    trainer = object.__new__(Trainer)
+    trainer.training_phase = "formal_rl"
+    trainer.algo = algo
+    trainer._runtime_event = lambda *args, **kwargs: None
+
+    fresh_state = trainer._snapshot_formal_control_state()
+    with torch.no_grad():
+        for parameter in algo.actor.parameters():
+            parameter.add_(10.0)
+    loaded_actor = {
+        key: value.detach().clone()
+        for key, value in algo.actor.state_dict().items()
+    }
+    algo.learning_steps_sac = 999
+    algo.random_action = np.array([-1.0, 1.0], dtype=np.float32)
+
+    trainer._reset_formal_learning_state_after_handoff(fresh_state)
+
+    for key, value in algo.actor.state_dict().items():
+        assert torch.equal(value, loaded_actor[key])
     assert algo.learning_steps_sac == 0
     assert np.allclose(algo.random_action, np.array([0.65, 0.0], dtype=np.float32))
 

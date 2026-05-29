@@ -809,6 +809,31 @@ class Trainer:
             },
         )
 
+    def _reset_formal_learning_state_after_handoff(self, state):
+        if self.training_phase != "formal_rl" or not state:
+            return
+        self._restore_optimizers(state)
+        self._restore_schedulers(state)
+        self.algo.learning_steps_sac = int(state.get("learning_steps_sac", 0))
+        if "random_action" in state:
+            self.algo.random_action = np.array(
+                state["random_action"],
+                dtype=np.float32,
+                copy=True,
+            )
+        self.algo.episode_costreturn = 0
+        self.algo.episode_rewardreturn = 0
+        if hasattr(self.algo, "episode_length"):
+            self.algo.episode_length = 0
+        self._enforce_formal_optimizer_learning_rates()
+        self._runtime_event(
+            "formal_learning_state_reset",
+            {
+                "reason": "envmodel_handoff_actor_fresh_formal_optimizer",
+                "kept_models": True,
+            },
+        )
+
     def _annotate_formal_learning_info(self, info, updates_this_step):
         if not isinstance(info, dict):
             return {}
@@ -2158,9 +2183,9 @@ class Trainer:
             raise RuntimeError(
                 f"Formal RL handoff checkpoint has no algo state: {handoff_path}"
             )
-        fresh_control_state = self._snapshot_formal_control_state()
+        fresh_learning_state = self._snapshot_formal_control_state()
         self._restore_algo_state(handoff_algo)
-        self._restore_formal_control_state(fresh_control_state)
+        self._reset_formal_learning_state_after_handoff(fresh_learning_state)
         self._reset_formal_entropy_temperature_for_restart()
         self._restore_random_state(handoff_payload)
         self.algo.buffer = replay_payload["buffer"]
