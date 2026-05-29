@@ -36,6 +36,7 @@ FORMAL_RL_REWARD_COST_RUNTIME_OVERRIDE_CONTRACT_PATHS = frozenset(
         "cost.lat.max_value",
         "cost.near_collision.formula",
         "cost.steer.value",
+        "cost.stuck.trigger",
         "cost.stuck.value",
         "cost.terminal_out.value",
         "reward.cost_clip",

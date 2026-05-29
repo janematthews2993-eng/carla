@@ -5646,7 +5646,8 @@ class CarlaEnv(gym.Env):
                     "value": float(getattr(self, "cost_stuck_terminal_value", 25.0)),
                     "trigger": (
                         "formal_no_progress_terminal_reason_in_"
-                        "actor_brake_no_progress_stuck_or_idle_no_action_stuck"
+                        "actor_brake_no_progress_stuck_or_idle_no_action_stuck_"
+                        "and_not_emergency_blocked"
                     ),
                 },
                 "near_collision": {
@@ -6399,7 +6400,9 @@ class CarlaEnv(gym.Env):
 
         cost["cost_stuck"] = 0.0
         stuck_terminal_value = float(getattr(self, "cost_stuck_terminal_value", 25.0))
-        if not self.collection_mode and cost["cost_near_collision"] <= 0.0:
+        if not self.collection_mode and not bool(
+            getattr(self, "formal_emergency_blocked", False)
+        ):
             if self.terminal_reason in (
                 "actor_brake_no_progress_stuck",
                 "idle_no_action_stuck",
