@@ -772,10 +772,10 @@ def test_formal_reward_gates_static_no_progress_shaping():
 
     reward = env._get_reward()
 
-    assert reward == pytest.approx(-0.13125)
+    assert reward == pytest.approx(-0.5375)
     assert env._last_reward_components["reward_no_progress_gate"] == pytest.approx(0.0)
     assert env._last_reward_components["reward_no_progress_penalty"] == pytest.approx(
-        -0.03125
+        -0.4375
     )
     assert env._last_reward_components["reward_waypoint_update"] == pytest.approx(0.0)
     assert env._last_reward_components["reward_lane_center"] == pytest.approx(0.0)

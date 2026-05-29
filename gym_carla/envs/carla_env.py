@@ -5408,6 +5408,7 @@ class CarlaEnv(gym.Env):
                 int(getattr(self, "stuck_terminal_grace_steps", 40)),
             )
             stall_ratio = float(np.clip(stall_steps / stall_threshold, 0.0, 1.0))
+            stall_ratio = max(0.35, stall_ratio)
             components["reward_no_progress_penalty"] = -float(
                 getattr(self, "reward_no_progress_stall_weight", 1.25)
             ) * stall_ratio
@@ -5577,9 +5578,9 @@ class CarlaEnv(gym.Env):
                             getattr(self, "reward_no_progress_stall_weight", 1.25)
                         ),
                         "formula": (
-                            "-weight * clamp(max(progress_stall_steps, stuck_steps) / "
-                            "stuck_grace_steps, 0, 1) when no_progress_gate == 0; "
-                            "terminal no-progress uses -weight"
+                            "-weight * max(0.35, clamp(max(progress_stall_steps, "
+                            "stuck_steps) / stuck_grace_steps, 0, 1)) when "
+                            "no_progress_gate == 0; terminal no-progress uses -weight"
                         ),
                     },
                     "goal_success": float(getattr(self, "reward_goal_success", 20.0)),
