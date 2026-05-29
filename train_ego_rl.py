@@ -152,20 +152,20 @@ USER_HIDDEN_UNITS = (256, 256)
 # latent batch size：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_BATCH_SIZE_LATENT = 32
 
-# SAC batch size：降低正式 RL 起步学习门槛，仍保持足够的 off-policy 批量稳定性。
-USER_BATCH_SIZE_SAC = 128
+# SAC batch size：对齐 SLAC/SAC 常用 replay 批量，提高正式 RL 样本利用稳定性。
+USER_BATCH_SIZE_SAC = 256
 
 # ------------------------------------------------------------------------------
 # 优化器与安全约束
 # ------------------------------------------------------------------------------
-# SAC 学习率：加快正式 RL actor/critic 对在线样本的响应。
-USER_LR_SAC = 1e-4
+# SAC 学习率：对齐 SLAC/SAC 常用值，加快 critic/alpha 与正式 actor 响应。
+USER_LR_SAC = 3e-4
 
 # latent 学习率：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_LR_LATENT = 1e-4
 
-# 初始熵系数：避免正式 RL 在线起步阶段被熵项推向持续大油门/大转向。
-USER_START_ALPHA = 3e-2
+# 初始熵系数：降低过强熵驱动，保留 SAC 随机策略探索但减少大动作漂移。
+USER_START_ALPHA = 3.3e-4
 
 # 正式 RL 不训练 safety critic / lagrange。
 USER_START_LAGRANGE = 0.0
@@ -182,16 +182,15 @@ USER_GRAD_CLIP_NORM = 10.0
 # 目标网络软更新系数：控制 critic 目标网络更新速度。
 USER_TAU = 5e-3
 
-# 每轮训练的梯度更新步数：对齐下载版 100/100 的平均更新密度，
-# 每个 action_repeat 高层交互后执行 4 次 latent/critic/SAC 更新。
-USER_TRAIN_STEPS_PER_ITER = 4
+# 每轮训练的梯度更新步数：提高 latent/critic/SAC 对正式交互样本的利用率。
+USER_TRAIN_STEPS_PER_ITER = 8
 
 # 每轮训练对应的环境步跨度：action_repeat=4，因此每个正式动作步更新一次。
 USER_ENV_STEPS_PER_TRAIN_STEP = 4
 
-# actor 更新延迟与间隔：critic/latent 高频更新，actor 等 replay 覆盖更稳后再更新。
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 24576
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 64
+# actor 更新延迟与间隔：先让 replay 和 critic 覆盖启动样本，再高频更新 actor。
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 4096
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 8
 
 # actor 健康门控：只暂停 actor 梯度更新，继续采样、replay、latent、critic 更新；
 # 用于处理正式 RL 中高油门转向导致连续离路的异常策略坍塌。
@@ -1348,6 +1347,16 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"COST_TRAINING_ENABLED={USER_ALGORITHM_CONFIG['cost_training_enabled']}")
     print(f"BUDGET={USER_ALGORITHM_CONFIG['budget']}")
     print(
+        "FORMAL_RL_UPDATE_SCHEDULE="
+        f"train_steps_per_iter={USER_TRAIN_STEPS_PER_ITER} "
+        f"env_steps_per_train_step={USER_ENV_STEPS_PER_TRAIN_STEP} "
+        f"batch_size_sac={USER_BATCH_SIZE_SAC} "
+        f"batch_size_latent={USER_BATCH_SIZE_LATENT} "
+        f"lr_sac={USER_LR_SAC} "
+        f"lr_latent={USER_LR_LATENT} "
+        f"start_alpha={USER_START_ALPHA}"
+    )
+    print(
         "WINDOWS="
         f"carla_ue4={USER_ENVIRONMENT_PARAMS['show_carla_ue4_window']} "
         f"pygame={USER_ENVIRONMENT_PARAMS['show_pygame_window']} "
@@ -1441,6 +1450,13 @@ def _run_formal_rl_preflight(argv=None):
         f"formal_offline_warmup_updates={USER_FORMAL_OFFLINE_WARMUP_UPDATES} "
         f"formal_bc_warmup_updates={USER_FORMAL_BC_WARMUP_UPDATES} "
         f"formal_critic_warmup_updates={USER_FORMAL_CRITIC_WARMUP_UPDATES} "
+        f"train_steps_per_iter={USER_TRAIN_STEPS_PER_ITER} "
+        f"env_steps_per_train_step={USER_ENV_STEPS_PER_TRAIN_STEP} "
+        f"batch_size_sac={USER_BATCH_SIZE_SAC} "
+        f"batch_size_latent={USER_BATCH_SIZE_LATENT} "
+        f"lr_sac={USER_LR_SAC} "
+        f"lr_latent={USER_LR_LATENT} "
+        f"start_alpha={USER_START_ALPHA} "
         f"formal_action_warmup_steps={USER_FORMAL_ACTION_WARMUP_STEPS} "
         f"formal_initial_steer_limit={USER_FORMAL_INITIAL_STEER_LIMIT} "
         f"formal_min_start_accel={USER_FORMAL_MIN_START_ACCEL} "
