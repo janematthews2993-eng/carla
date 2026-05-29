@@ -191,7 +191,7 @@ USER_ENV_STEPS_PER_TRAIN_STEP = 4
 # actor 更新延迟与间隔：先让 critic 累积更多在线正式 RL 失败/成功对比样本，
 # 再以较低频率更新 actor，避免早期短回合失败样本导致策略边界塌缩。
 USER_FORMAL_ACTOR_UPDATE_START_STEPS = 256
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 2
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 4
 
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False
