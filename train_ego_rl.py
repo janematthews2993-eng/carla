@@ -153,19 +153,19 @@ USER_HIDDEN_UNITS = (256, 256)
 USER_BATCH_SIZE_LATENT = 32
 
 # SAC batch size：对齐 SLAC/SAC 常用 replay 批量，提高正式 RL 样本利用稳定性。
-USER_BATCH_SIZE_SAC = 256
+USER_BATCH_SIZE_SAC = 128
 
 # ------------------------------------------------------------------------------
 # 优化器与安全约束
 # ------------------------------------------------------------------------------
-# SAC 学习率：对齐 SLAC/SAC 常用值，加快 critic/alpha 与正式 actor 响应。
-USER_LR_SAC = 3e-4
+# SAC 学习率：对齐 envmodel/下载版训练口径，actor 不再额外降学习率。
+USER_LR_SAC = 1e-4
 
 # latent 学习率：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_LR_LATENT = 1e-4
 
-# 初始熵系数：降低过强熵驱动，保留 SAC 随机策略探索但减少大动作漂移。
-USER_START_ALPHA = 3.3e-4
+# 初始熵系数：对齐下载版 SAC 配置，保留正式 actor 探索。
+USER_START_ALPHA = 4e-3
 
 # 正式 RL 不训练 safety critic / lagrange。
 USER_START_LAGRANGE = 0.0
@@ -188,13 +188,13 @@ USER_TRAIN_STEPS_PER_ITER = 4
 # 每轮训练对应的环境步跨度：action_repeat=4，因此每个正式动作步更新一次。
 USER_ENV_STEPS_PER_TRAIN_STEP = 4
 
-# actor 更新延迟与间隔：先让 replay 和 critic 覆盖启动样本，再高频更新 actor。
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 4096
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 8
+# actor 更新延迟与间隔：正式 RL 一旦 replay 满足 batch 就同步更新 actor。
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
 
 # actor 健康门控：只暂停 actor 梯度更新，继续采样、replay、latent、critic 更新；
 # 用于处理正式 RL 中高油门转向导致连续离路的异常策略坍塌。
-USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = True
+USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = False
 USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 128
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 96
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES = 8
@@ -1027,7 +1027,6 @@ def _formal_runtime_environment_overrides_for(env_params):
     )
     env_params["number_of_vehicles"] = contract_npc_vehicles
     env_params["minimum_spawned_npc_vehicles"] = contract_minimum_spawned
-    env_params["spectator"] = False
     env_params["align_start_yaw_to_road"] = True
     env_params["formal_align_start_yaw_to_road"] = True
     env_params["formal_envmodel_reset_warmup"] = bool(USER_FORMAL_ENVMODEL_RESET_WARMUP)
@@ -1037,26 +1036,6 @@ def _formal_runtime_environment_overrides_for(env_params):
     env_params["steer_safety_clamp"] = envcfg.USER_FORMAL_STEER_SAFETY_CLAMP
     env_params["adaptive_control_enabled"] = False
     env_params["formal_terminate_on_offroad"] = envcfg.USER_FORMAL_TERMINATE_ON_OFFROAD
-    env_params["reward_step"] = envcfg.USER_REWARD_STEP
-    env_params["reward_no_progress_stall_weight"] = (
-        envcfg.USER_REWARD_NO_PROGRESS_STALL_WEIGHT
-    )
-    env_params["total_reward_cost_penalty_weight"] = (
-        envcfg.USER_TOTAL_REWARD_COST_PENALTY_WEIGHT
-    )
-    env_params["total_reward_cost_clip"] = envcfg.USER_TOTAL_REWARD_COST_CLIP
-    env_params["total_reward_clip_low"] = envcfg.USER_TOTAL_REWARD_CLIP_LOW
-    env_params["cost_collision_value"] = envcfg.USER_COST_COLLISION_VALUE
-    env_params["cost_fast_value"] = envcfg.USER_COST_FAST_VALUE
-    env_params["cost_speed_gain"] = envcfg.USER_COST_SPEED_GAIN
-    env_params["cost_lat_value"] = envcfg.USER_COST_LAT_VALUE
-    env_params["cost_steer_value"] = envcfg.USER_COST_STEER_VALUE
-    env_params["cost_stuck_terminal_value"] = envcfg.USER_COST_STUCK_TERMINAL_VALUE
-    env_params["stuck_terminal_grace_steps"] = envcfg.USER_FORMAL_IDLE_STUCK_GRACE_STEPS
-    env_params["cost_terminal_out_value"] = envcfg.USER_COST_TERMINAL_OUT_VALUE
-    env_params["cost_action_smooth_steer_gain"] = (
-        envcfg.USER_COST_ACTION_SMOOTH_STEER_GAIN
-    )
     for key, value in shared_terminal.items():
         env_params[key] = envcfg.clone_config_value(value)
     return {
@@ -1068,7 +1047,7 @@ def _formal_runtime_environment_overrides_for(env_params):
         "runtime_pygame_window": env_params["show_pygame_window"],
         "runtime_opencv_display": env_params["show_opencv_display"],
         "runtime_reward_cost_window": env_params["show_formal_reward_window"],
-        "runtime_spectator": False,
+        "runtime_spectator": bool(env_params["spectator"]),
         "runtime_no_rendering_mode": env_params["carla_no_rendering_mode"],
         "runtime_align_start_yaw_to_road": True,
         "runtime_formal_envmodel_reset_warmup": bool(USER_FORMAL_ENVMODEL_RESET_WARMUP),

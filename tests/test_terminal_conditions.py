@@ -701,7 +701,7 @@ def test_formal_no_progress_stuck_cost_not_suppressed_by_near_collision(monkeypa
     assert cost["cost"] == pytest.approx(25.0 + cost["cost_near_collision"])
 
 
-def test_formal_no_progress_stuck_adds_terminal_reward_penalty():
+def test_formal_no_progress_stuck_uses_envmodel_terminal_reward():
     env = object.__new__(CarlaEnv)
     env.update_target = False
     env.reward_waypoint_update = 1.0
@@ -710,10 +710,8 @@ def test_formal_no_progress_stuck_adds_terminal_reward_penalty():
     env.terminal_reason = "actor_brake_no_progress_stuck"
     env.formal_emergency_blocked = False
 
-    assert env._get_reward() == pytest.approx(-1.35)
-    assert env._last_reward_components["reward_no_progress_penalty"] == pytest.approx(
-        -1.25
-    )
+    assert env._get_reward() == pytest.approx(-0.1)
+    assert "reward_no_progress_penalty" not in env._last_reward_components
 
 
 def test_formal_reward_uses_route_goal_and_alignment_components():
@@ -746,7 +744,7 @@ def test_formal_reward_uses_route_goal_and_alignment_components():
     assert env._last_reward_components["reward_goal_success"] == pytest.approx(20.0)
 
 
-def test_formal_reward_gates_static_no_progress_shaping():
+def test_formal_reward_keeps_envmodel_components_when_static():
     env = object.__new__(CarlaEnv)
     env.update_target = True
     env.reward_waypoint_update = 1.0
@@ -772,17 +770,15 @@ def test_formal_reward_gates_static_no_progress_shaping():
 
     reward = env._get_reward()
 
-    assert reward == pytest.approx(-0.5375)
-    assert env._last_reward_components["reward_no_progress_gate"] == pytest.approx(0.0)
-    assert env._last_reward_components["reward_no_progress_penalty"] == pytest.approx(
-        -0.4375
-    )
-    assert env._last_reward_components["reward_waypoint_update"] == pytest.approx(0.0)
-    assert env._last_reward_components["reward_lane_center"] == pytest.approx(0.0)
-    assert env._last_reward_components["reward_clearance_alive"] == pytest.approx(0.0)
+    assert reward == pytest.approx(1.38)
+    assert "reward_no_progress_gate" not in env._last_reward_components
+    assert "reward_no_progress_penalty" not in env._last_reward_components
+    assert env._last_reward_components["reward_waypoint_update"] == pytest.approx(1.0)
+    assert env._last_reward_components["reward_lane_center"] == pytest.approx(0.25)
+    assert env._last_reward_components["reward_clearance_alive"] == pytest.approx(0.08)
 
 
-def test_formal_reward_gates_progress_when_route_quality_is_bad():
+def test_formal_reward_does_not_gate_progress_when_route_quality_is_bad():
     env = object.__new__(CarlaEnv)
     env.update_target = True
     env.reward_waypoint_update = 1.0
@@ -801,11 +797,11 @@ def test_formal_reward_gates_progress_when_route_quality_is_bad():
 
     reward = env._get_reward()
 
-    assert reward == pytest.approx(-0.01)
+    assert reward == pytest.approx(2.12)
     assert env._last_reward_components["reward_route_quality"] == pytest.approx(0.0)
-    assert env._last_reward_components["reward_waypoint_update"] == pytest.approx(0.0)
-    assert env._last_reward_components["reward_route_progress"] == pytest.approx(0.0)
-    assert env._last_reward_components["reward_speed_tracking"] == pytest.approx(0.0)
+    assert env._last_reward_components["reward_waypoint_update"] == pytest.approx(1.0)
+    assert env._last_reward_components["reward_route_progress"] == pytest.approx(0.85)
+    assert env._last_reward_components["reward_speed_tracking"] == pytest.approx(0.2)
 
 
 def test_total_reward_penalizes_clipped_diagnostic_cost():

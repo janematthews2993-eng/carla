@@ -491,7 +491,7 @@ USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M = 6.0
 USER_ROUTE_DEVIATION_GRACE_STEPS = 0
 
 # 怠速卡住终止宽限步数：连续低速/无进展达到该步数后终止。
-USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 20
+USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 40
 
 # 卡住速度阈值：低于该速度并且路线进展不足时计入卡住，单位 m/s。
 USER_STUCK_SPEED_THRESHOLD_MPS = 0.35
@@ -677,55 +677,55 @@ USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = 0.15
 # reward / cost 契约参数
 # ------------------------------------------------------------------------------
 USER_REWARD_WAYPOINT_UPDATE = 0.30  # 到达新 waypoint 的奖励。
-USER_REWARD_STEP = -0.10  # 每步基础惩罚，对齐下载目录训练口径。
-USER_REWARD_ROUTE_PROGRESS_WEIGHT = 1.50
+USER_REWARD_STEP = -0.02  # 每步基础惩罚，必须匹配 envmodel 契约。
+USER_REWARD_ROUTE_PROGRESS_WEIGHT = 0.85
 USER_REWARD_LANE_CENTER_WEIGHT = 0.25
 USER_REWARD_LANE_CENTER_WIDTH_FRACTION = 0.5
 USER_REWARD_YAW_ALIGN_WEIGHT = 0.15
 USER_REWARD_YAW_ALIGN_LIMIT = 0.8
-USER_REWARD_SPEED_TRACKING_WEIGHT = 0.35
+USER_REWARD_SPEED_TRACKING_WEIGHT = 0.20
 USER_REWARD_CLEARANCE_ALIVE_WEIGHT = 0.08
 USER_REWARD_CLEARANCE_DISTANCE_M = 10.0
-USER_REWARD_NO_PROGRESS_STALL_WEIGHT = 3.00
+USER_REWARD_NO_PROGRESS_STALL_WEIGHT = 0.00
 USER_REWARD_GOAL_SUCCESS = 20.0
-USER_DENSE_REWARD_CLIP_LOW = -5.0
+USER_DENSE_REWARD_CLIP_LOW = -2.0
 USER_DENSE_REWARD_CLIP_HIGH = 4.0
 USER_COST_TRAINING_ENABLED = False
-USER_TOTAL_REWARD_COST_PENALTY_WEIGHT = 0.60
-USER_TOTAL_REWARD_COST_CLIP = 180.0
-USER_TOTAL_REWARD_CLIP_LOW = -80.0
+USER_TOTAL_REWARD_COST_PENALTY_WEIGHT = 0.25
+USER_TOTAL_REWARD_COST_CLIP = 20.0
+USER_TOTAL_REWARD_CLIP_LOW = -10.0
 USER_TOTAL_REWARD_CLIP_HIGH = 30.0
 USER_TOTAL_REWARD_EMA_WINDOW = 50
-USER_COST_COLLISION_VALUE = 100.0  # 碰撞/NPC 碰撞 cost，对齐下载目录量级。
+USER_COST_COLLISION_VALUE = 40.0  # 碰撞/NPC 碰撞 cost，必须匹配 envmodel 契约。
 USER_COST_OUT_VALUE = 1.0  # 越界连续提示 cost。
 USER_COST_OUT_LANE_WIDTH_MULTIPLIER = 1.5  # 车道宽度越界倍率。
-USER_COST_FAST_VALUE = 30.0  # 超速 cost 上限。
-USER_COST_SPEED_GAIN = 3.0
-USER_COST_LAT_VALUE = 5.0  # 横向加速度 cost 上限。
-USER_COST_LAT_GAIN = 0.25
+USER_COST_FAST_VALUE = 5.0  # 超速 cost 上限。
+USER_COST_SPEED_GAIN = 0.8
+USER_COST_LAT_VALUE = 1.5  # 横向加速度 cost 上限。
+USER_COST_LAT_GAIN = 0.15
 USER_COST_LAT_ACCEL_THRESHOLD = 4.0  # 横向加速度阈值。
-USER_COST_STEER_VALUE = 6.0  # 大转向单独 cost，避免满舵被误学成高回报。
-USER_COST_STEER_SQUARED_THRESHOLD = 0.09  # 转向平方阈值。
-USER_COST_TERMINAL_OUT_VALUE = 180.0
-USER_COST_BOUNDARY_WARNING_VALUE = 8.0
-USER_COST_ROUTE_TRACKING_MAX = 8.0
-USER_COST_ROUTE_TRACKING_GAIN = 3.0
+USER_COST_STEER_VALUE = 0.0  # 大转向单独 cost，必须匹配 envmodel 契约。
+USER_COST_STEER_SQUARED_THRESHOLD = 0.10  # 转向平方阈值。
+USER_COST_TERMINAL_OUT_VALUE = 35.0
+USER_COST_BOUNDARY_WARNING_VALUE = 4.0
+USER_COST_ROUTE_TRACKING_MAX = 3.0
+USER_COST_ROUTE_TRACKING_GAIN = 1.2
 USER_COST_ROUTE_TRACKING_MARGIN_M = 0.45
-USER_COST_LANE_MARGIN_MAX = 3.0
+USER_COST_LANE_MARGIN_MAX = 2.0
 USER_COST_LANE_MARGIN_WIDTH_FRACTION = 0.5
-USER_COST_YAW_ERROR_MAX = 5.0
-USER_COST_YAW_ERROR_GAIN = 4.0
+USER_COST_YAW_ERROR_MAX = 2.0
+USER_COST_YAW_ERROR_GAIN = 2.0
 USER_COST_YAW_ERROR_THRESHOLD_RAD = 0.25
-USER_COST_NEAR_COLLISION_BASE = 0.0
-USER_COST_NEAR_COLLISION_GAIN = 2.5
-USER_COST_NEAR_COLLISION_MAX = 3.0
-USER_COST_NEAR_COLLISION_DISTANCE_M = 5.0
-USER_COST_NEAR_COLLISION_TTC_S = 1.5
-USER_COST_ACTION_SMOOTH_MAX = 8.0
-USER_COST_ACTION_SMOOTH_DELTA_ACCEL_GAIN = 0.20
-USER_COST_ACTION_SMOOTH_DELTA_STEER_GAIN = 1.20
-USER_COST_ACTION_SMOOTH_STEER_GAIN = 5.00
-USER_COST_STUCK_TERMINAL_VALUE = 45.0
+USER_COST_NEAR_COLLISION_BASE = 2.0
+USER_COST_NEAR_COLLISION_GAIN = 8.0
+USER_COST_NEAR_COLLISION_MAX = 10.0
+USER_COST_NEAR_COLLISION_DISTANCE_M = 10.0
+USER_COST_NEAR_COLLISION_TTC_S = 3.0
+USER_COST_ACTION_SMOOTH_MAX = 3.0
+USER_COST_ACTION_SMOOTH_DELTA_ACCEL_GAIN = 0.15
+USER_COST_ACTION_SMOOTH_DELTA_STEER_GAIN = 0.90
+USER_COST_ACTION_SMOOTH_STEER_GAIN = 0.25
+USER_COST_STUCK_TERMINAL_VALUE = 15.0
 USER_DESTINATION_SUCCESS_DISTANCE_M = 5.0  # 到达终点判定距离，单位米。
 USER_SOLID_LANE_MARKING_TYPES = [
     "Solid",
@@ -1124,7 +1124,6 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "reward_speed_tracking_weight",
     "reward_clearance_alive_weight",
     "reward_clearance_distance_m",
-    "reward_no_progress_stall_weight",
     "reward_goal_success",
     "dense_reward_clip_low",
     "dense_reward_clip_high",
@@ -1281,41 +1280,7 @@ def carla_environment_signature_hash(env_params):
     return hashlib.sha256(canonical_config_json(signature).encode("utf-8")).hexdigest()
 
 
-FORMAL_RL_SIGNATURE_RUNTIME_OVERRIDE_KEYS = frozenset(
-    {
-        "spectator",
-        "carla_no_rendering_mode",
-        "steer_safety_clamp",
-        "reward_step",
-        "reward_no_progress_stall_weight",
-        "total_reward_cost_penalty_weight",
-        "total_reward_cost_clip",
-        "total_reward_clip_low",
-        "cost_collision_value",
-        "cost_fast_value",
-        "cost_speed_gain",
-        "cost_lat_value",
-        "cost_steer_value",
-        "cost_steer_squared_threshold",
-        "cost_route_tracking_max",
-        "cost_route_tracking_gain",
-        "cost_lane_margin_max",
-        "cost_yaw_error_max",
-        "cost_yaw_error_gain",
-        "cost_stuck_terminal_value",
-        "stuck_terminal_grace_steps",
-        "cost_terminal_out_value",
-        "cost_near_collision_base",
-        "cost_near_collision_gain",
-        "cost_near_collision_max",
-        "cost_near_collision_distance_m",
-        "cost_near_collision_ttc_s",
-        "cost_action_smooth_max",
-        "cost_action_smooth_delta_accel_gain",
-        "cost_action_smooth_delta_steer_gain",
-        "cost_action_smooth_steer_gain",
-    }
-)
+FORMAL_RL_SIGNATURE_RUNTIME_OVERRIDE_KEYS = frozenset()
 
 
 def _runtime_value(runtime_config, key):
