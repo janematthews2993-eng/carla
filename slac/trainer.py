@@ -27,6 +27,23 @@ from slac.algo import (
 from slac.utils import sample_reproduction_sensors
 
 
+FORMAL_RL_REWARD_COST_RUNTIME_OVERRIDE_CONTRACT_PATHS = frozenset(
+    {
+        "cost.action_smooth.steer_gain",
+        "cost.collision.value",
+        "cost.fast.gain",
+        "cost.fast.max_value",
+        "cost.lat.max_value",
+        "cost.steer.value",
+        "cost.terminal_out.value",
+        "reward.cost_clip",
+        "reward.cost_penalty_weight",
+        "reward.task_reward.step",
+        "reward.total_reward_clip",
+    }
+)
+
+
 class SlacObservation:
     """
     Observation for SLAC.
@@ -1114,24 +1131,44 @@ class Trainer:
         source_view = self._semantic_contract_view(source_contract)
         current_view = self._semantic_contract_view(self.training_contract)
         legacy_contract_allowed = False
+        reward_cost_override_allowed = False
         if source_view != current_view:
             diff = self._context_diff(source_view, current_view)
-            if not self._allow_legacy_env_model_contract():
+            reward_cost_override_allowed = (
+                self.training_phase == "formal_rl"
+                and not diff["added"]
+                and not diff["removed"]
+                and set(diff["changed"])
+                <= FORMAL_RL_REWARD_COST_RUNTIME_OVERRIDE_CONTRACT_PATHS
+            )
+            if reward_cost_override_allowed:
+                print(
+                    "Formal RL envmodel semantic contract accepts reward/cost "
+                    f"runtime overrides; source={source_contract_path} diff={diff}"
+                )
+            elif not self._allow_legacy_env_model_contract():
                 raise RuntimeError(
                     "Formal RL environment model semantic contract mismatch; refusing "
                     "to train with incompatible reward/cost/action/horizon. "
                     f"source={source_contract_path} diff={diff}"
                 )
-            legacy_contract_allowed = True
-            print(
-                "WARNING: Formal RL uses legacy environment model contract by explicit "
-                f"config; source={source_contract_path} diff={diff}"
-            )
+            else:
+                legacy_contract_allowed = True
+                print(
+                    "WARNING: Formal RL uses legacy environment model contract by explicit "
+                    f"config; source={source_contract_path} diff={diff}"
+                )
         if metadata_hash and metadata_hash != self.training_contract_hash:
             if legacy_contract_allowed:
                 print(
                     "WARNING: Formal RL envmodel hash differs and legacy contract is allowed; "
                     f"env_model_hash={metadata_hash} formal_hash={self.training_contract_hash}"
+                )
+            elif reward_cost_override_allowed:
+                print(
+                    "Formal RL envmodel hash differs only by accepted reward/cost "
+                    f"runtime overrides; env_model_hash={metadata_hash} "
+                    f"formal_hash={self.training_contract_hash}"
                 )
             else:
                 print(

@@ -24,7 +24,6 @@ DEFAULT_SCENARIO = "roundabout"
 DEFAULT_TARGET_STEPS = 300000
 CARLA_PORTS = (2000, 2001, 8000)
 RECOVERABLE_MARKERS = (
-    "carla",
     "timeout",
     "time-out",
     "timed out",
@@ -33,6 +32,11 @@ RECOVERABLE_MARKERS = (
     "localhost:2000",
 )
 CONTRACT_MISMATCH_MARKER = "reward/cost contract mismatch"
+NON_RECOVERABLE_MARKERS = (
+    "formal rl environment model semantic contract mismatch",
+    "formal_rl_entry_guard=fail",
+    "traceback (most recent call last)",
+)
 
 
 def _load_progress(run_dir: Path) -> dict | None:
@@ -351,6 +355,8 @@ def _is_recoverable(returncode: int, log_path: Path) -> bool:
     if returncode == 0:
         return True
     text = _tail_text(log_path)
+    if any(marker in text for marker in NON_RECOVERABLE_MARKERS):
+        return False
     return any(marker in text for marker in RECOVERABLE_MARKERS)
 
 
@@ -425,8 +431,8 @@ def main(argv: list[str] | None = None) -> int:
         "--fresh-start",
         action="store_true",
         help=(
-            "Ignore existing unfinished formal RL checkpoints for the first "
-            "attempt, then resume the newly created run after recoverable failures."
+            "Ignore existing unfinished formal RL checkpoints and retry by "
+            "starting formal RL from step 0."
         ),
     )
     parser.add_argument(
@@ -455,14 +461,13 @@ def main(argv: list[str] | None = None) -> int:
     if preflight_code != 0:
         return preflight_code
 
-    fresh_start_pending = bool(args.fresh_start)
     while True:
         completion_prefix = (
             _boundary_run_name(args.run_name, args.random_boundary_env_steps)
             if args.restart_from_random_boundary
             else args.run_name
         )
-        if not fresh_start_pending:
+        if not args.fresh_start:
             completed_run = _latest_completed_run(
                 args.output_root,
                 completion_prefix,
@@ -479,10 +484,9 @@ def main(argv: list[str] | None = None) -> int:
             args.target_steps,
             args.restart_from_random_boundary,
             args.random_boundary_env_steps,
-            fresh_start=fresh_start_pending,
+            fresh_start=bool(args.fresh_start),
         )
         run_dir = _latest_run_dir(args.output_root, run_name)
-        fresh_start_pending = False
 
         attempt += 1
         log_path = guardian_log_dir / (
