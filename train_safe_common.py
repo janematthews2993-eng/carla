@@ -913,13 +913,9 @@ def _validate_split_training_entrypoint_config(args, config):
         formal_random_steps = int(
             config.get("formal_initial_random_exploration_steps", 0)
         )
-        if formal_random_steps < 0:
+        if formal_random_steps != 0:
             raise ValueError(
-                "train_ego_rl.py formal_initial_random_exploration_steps must be >= 0."
-            )
-        if formal_random_steps > int(config["num_steps"]):
-            raise ValueError(
-                "train_ego_rl.py formal_initial_random_exploration_steps must be <= num_steps."
+                "train_ego_rl.py forbids initial random exploration."
             )
         formal_random_min_accel = float(
             config.get("formal_random_min_normalized_accel", 0.45)

@@ -677,7 +677,7 @@ USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = 0.15
 # reward / cost 契约参数
 # ------------------------------------------------------------------------------
 USER_REWARD_WAYPOINT_UPDATE = 0.30  # 到达新 waypoint 的奖励。
-USER_REWARD_STEP = -0.02  # 每步基础惩罚。
+USER_REWARD_STEP = -0.10  # 每步基础惩罚，对齐下载目录训练口径。
 USER_REWARD_ROUTE_PROGRESS_WEIGHT = 0.85
 USER_REWARD_LANE_CENTER_WEIGHT = 0.25
 USER_REWARD_LANE_CENTER_WIDTH_FRACTION = 0.5
@@ -690,22 +690,22 @@ USER_REWARD_GOAL_SUCCESS = 20.0
 USER_DENSE_REWARD_CLIP_LOW = -2.0
 USER_DENSE_REWARD_CLIP_HIGH = 4.0
 USER_COST_TRAINING_ENABLED = False
-USER_TOTAL_REWARD_COST_PENALTY_WEIGHT = 0.25
-USER_TOTAL_REWARD_COST_CLIP = 20.0
-USER_TOTAL_REWARD_CLIP_LOW = -10.0
+USER_TOTAL_REWARD_COST_PENALTY_WEIGHT = 0.50
+USER_TOTAL_REWARD_COST_CLIP = 100.0
+USER_TOTAL_REWARD_CLIP_LOW = -20.0
 USER_TOTAL_REWARD_CLIP_HIGH = 30.0
 USER_TOTAL_REWARD_EMA_WINDOW = 50
-USER_COST_COLLISION_VALUE = 40.0  # 碰撞/NPC 碰撞 cost。
+USER_COST_COLLISION_VALUE = 100.0  # 碰撞/NPC 碰撞 cost，对齐下载目录量级。
 USER_COST_OUT_VALUE = 1.0  # 越界连续提示 cost。
 USER_COST_OUT_LANE_WIDTH_MULTIPLIER = 1.5  # 车道宽度越界倍率。
-USER_COST_FAST_VALUE = 5.0  # 超速 cost 上限。
-USER_COST_SPEED_GAIN = 0.8
-USER_COST_LAT_VALUE = 1.5  # 横向加速度 cost 上限。
+USER_COST_FAST_VALUE = 10.0  # 超速 cost 上限。
+USER_COST_SPEED_GAIN = 1.6
+USER_COST_LAT_VALUE = 3.0  # 横向加速度 cost 上限。
 USER_COST_LAT_GAIN = 0.15
 USER_COST_LAT_ACCEL_THRESHOLD = 4.0  # 横向加速度阈值。
-USER_COST_STEER_VALUE = 0.0  # 大转向单独 cost，当前由 action_smooth 覆盖。
+USER_COST_STEER_VALUE = 1.0  # 大转向单独 cost，避免满舵被误学成高回报。
 USER_COST_STEER_SQUARED_THRESHOLD = 0.1  # 转向平方阈值。
-USER_COST_TERMINAL_OUT_VALUE = 35.0
+USER_COST_TERMINAL_OUT_VALUE = 60.0
 USER_COST_BOUNDARY_WARNING_VALUE = 4.0
 USER_COST_ROUTE_TRACKING_MAX = 3.0
 USER_COST_ROUTE_TRACKING_GAIN = 1.2
@@ -723,7 +723,7 @@ USER_COST_NEAR_COLLISION_TTC_S = 3.0
 USER_COST_ACTION_SMOOTH_MAX = 3.0
 USER_COST_ACTION_SMOOTH_DELTA_ACCEL_GAIN = 0.15
 USER_COST_ACTION_SMOOTH_DELTA_STEER_GAIN = 0.90
-USER_COST_ACTION_SMOOTH_STEER_GAIN = 0.25
+USER_COST_ACTION_SMOOTH_STEER_GAIN = 1.00
 USER_COST_STUCK_TERMINAL_VALUE = 15.0
 USER_DESTINATION_SUCCESS_DISTANCE_M = 5.0  # 到达终点判定距离，单位米。
 USER_SOLID_LANE_MARKING_TYPES = [
@@ -1284,6 +1284,17 @@ FORMAL_RL_SIGNATURE_RUNTIME_OVERRIDE_KEYS = frozenset(
         "spectator",
         "carla_no_rendering_mode",
         "steer_safety_clamp",
+        "reward_step",
+        "total_reward_cost_penalty_weight",
+        "total_reward_cost_clip",
+        "total_reward_clip_low",
+        "cost_collision_value",
+        "cost_fast_value",
+        "cost_speed_gain",
+        "cost_lat_value",
+        "cost_steer_value",
+        "cost_terminal_out_value",
+        "cost_action_smooth_steer_gain",
     }
 )
 
