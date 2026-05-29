@@ -3,6 +3,12 @@ import pytest
 import torch
 
 from slac.algo import LatentPolicySafetyCriticSlac, _formal_actor_lr
+from slac.network.sac import (
+    POLICY_LOG_STD_INIT,
+    POLICY_LOG_STD_MAX,
+    POLICY_LOG_STD_MIN,
+    LatentGaussianPolicy,
+)
 
 
 class _ActionSpace:
@@ -16,6 +22,25 @@ class _Env:
 
 def test_formal_actor_lr_matches_configured_sac_lr():
     assert _formal_actor_lr(1e-4) == pytest.approx(1e-4)
+
+
+def test_formal_policy_initial_exploration_std_is_not_collapsed():
+    torch.manual_seed(0)
+    policy = LatentGaussianPolicy((2,), 2, 3, hidden_units=(16,))
+    feature = torch.zeros((4096, 5), dtype=torch.float32)
+
+    with torch.no_grad():
+        actions, _ = policy.sample(feature)
+
+    assert POLICY_LOG_STD_MIN == pytest.approx(-2.0)
+    assert POLICY_LOG_STD_MAX == pytest.approx(0.0)
+    assert POLICY_LOG_STD_INIT == pytest.approx(-0.7)
+    assert float(actions[:, 0].std()) > 0.25
+    assert float(actions[:, 1].std()) > 0.25
+    assert float(actions[:, 0].min()) < -0.40
+    assert float(actions[:, 0].max()) > 0.40
+    assert float(actions[:, 1].min()) < -0.40
+    assert float(actions[:, 1].max()) > 0.40
 
 
 def test_formal_actor_update_interval_delays_actor_updates():
