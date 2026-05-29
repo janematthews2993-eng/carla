@@ -6,9 +6,9 @@ from torch import nn
 from slac.network.initializer import initialize_weight
 from slac.utils import build_mlp, reparameterize
 
-POLICY_LOG_STD_MIN = -2.50
-POLICY_LOG_STD_MAX = -1.00
-POLICY_LOG_STD_INIT = -1.40
+POLICY_LOG_STD_MIN = -3.35
+POLICY_LOG_STD_MAX = -2.80
+POLICY_LOG_STD_INIT = -3.00
 
 
 def _initialize_policy_output(

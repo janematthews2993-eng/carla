@@ -686,6 +686,7 @@ USER_REWARD_YAW_ALIGN_LIMIT = 0.8
 USER_REWARD_SPEED_TRACKING_WEIGHT = 0.20
 USER_REWARD_CLEARANCE_ALIVE_WEIGHT = 0.08
 USER_REWARD_CLEARANCE_DISTANCE_M = 10.0
+USER_REWARD_NO_PROGRESS_STALL_WEIGHT = 1.25
 USER_REWARD_GOAL_SUCCESS = 20.0
 USER_DENSE_REWARD_CLIP_LOW = -2.0
 USER_DENSE_REWARD_CLIP_HIGH = 4.0
@@ -724,7 +725,7 @@ USER_COST_ACTION_SMOOTH_MAX = 3.0
 USER_COST_ACTION_SMOOTH_DELTA_ACCEL_GAIN = 0.15
 USER_COST_ACTION_SMOOTH_DELTA_STEER_GAIN = 0.90
 USER_COST_ACTION_SMOOTH_STEER_GAIN = 1.00
-USER_COST_STUCK_TERMINAL_VALUE = 15.0
+USER_COST_STUCK_TERMINAL_VALUE = 25.0
 USER_DESTINATION_SUCCESS_DISTANCE_M = 5.0  # 到达终点判定距离，单位米。
 USER_SOLID_LANE_MARKING_TYPES = [
     "Solid",
@@ -1123,6 +1124,7 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "reward_speed_tracking_weight",
     "reward_clearance_alive_weight",
     "reward_clearance_distance_m",
+    "reward_no_progress_stall_weight",
     "reward_goal_success",
     "dense_reward_clip_low",
     "dense_reward_clip_high",
@@ -1285,6 +1287,7 @@ FORMAL_RL_SIGNATURE_RUNTIME_OVERRIDE_KEYS = frozenset(
         "carla_no_rendering_mode",
         "steer_safety_clamp",
         "reward_step",
+        "reward_no_progress_stall_weight",
         "total_reward_cost_penalty_weight",
         "total_reward_cost_clip",
         "total_reward_clip_low",
@@ -1293,6 +1296,7 @@ FORMAL_RL_SIGNATURE_RUNTIME_OVERRIDE_KEYS = frozenset(
         "cost_speed_gain",
         "cost_lat_value",
         "cost_steer_value",
+        "cost_stuck_terminal_value",
         "cost_terminal_out_value",
         "cost_action_smooth_steer_gain",
     }
@@ -1725,6 +1729,7 @@ def _base_environment_params(runtime_config=None):
             "reward_speed_tracking_weight": USER_REWARD_SPEED_TRACKING_WEIGHT,
             "reward_clearance_alive_weight": USER_REWARD_CLEARANCE_ALIVE_WEIGHT,
             "reward_clearance_distance_m": USER_REWARD_CLEARANCE_DISTANCE_M,
+            "reward_no_progress_stall_weight": USER_REWARD_NO_PROGRESS_STALL_WEIGHT,
             "reward_goal_success": USER_REWARD_GOAL_SUCCESS,
             "dense_reward_clip_low": USER_DENSE_REWARD_CLIP_LOW,
             "dense_reward_clip_high": USER_DENSE_REWARD_CLIP_HIGH,

@@ -165,7 +165,7 @@ USER_LR_SAC = 5e-5
 USER_LR_LATENT = 1e-4
 
 # 初始熵系数：控制 SAC 探索熵项初值。
-USER_START_ALPHA = 1e-2
+USER_START_ALPHA = 3e-2
 
 # 正式 RL 不训练 safety critic / lagrange。
 USER_START_LAGRANGE = 0.0
@@ -183,14 +183,14 @@ USER_GRAD_CLIP_NORM = 10.0
 USER_TAU = 5e-3
 
 # 每轮训练的梯度更新步数：控制每个训练循环内的网络更新次数。
-USER_TRAIN_STEPS_PER_ITER = 10
+USER_TRAIN_STEPS_PER_ITER = 5
 
 # 每轮训练对应的环境步跨度：控制环境交互和训练更新的节奏关系。
 USER_ENV_STEPS_PER_TRAIN_STEP = 40
 
 # actor 更新间隔：按接近标准 SAC 的节奏更新 actor，避免长期使用随机初始化 actor
 # 产生固定右转/高油门错误策略。
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 2
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 5
 
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False
@@ -984,6 +984,9 @@ def _formal_runtime_environment_overrides_for(env_params):
     env_params["adaptive_control_enabled"] = False
     env_params["formal_terminate_on_offroad"] = envcfg.USER_FORMAL_TERMINATE_ON_OFFROAD
     env_params["reward_step"] = envcfg.USER_REWARD_STEP
+    env_params["reward_no_progress_stall_weight"] = (
+        envcfg.USER_REWARD_NO_PROGRESS_STALL_WEIGHT
+    )
     env_params["total_reward_cost_penalty_weight"] = (
         envcfg.USER_TOTAL_REWARD_COST_PENALTY_WEIGHT
     )
@@ -994,6 +997,7 @@ def _formal_runtime_environment_overrides_for(env_params):
     env_params["cost_speed_gain"] = envcfg.USER_COST_SPEED_GAIN
     env_params["cost_lat_value"] = envcfg.USER_COST_LAT_VALUE
     env_params["cost_steer_value"] = envcfg.USER_COST_STEER_VALUE
+    env_params["cost_stuck_terminal_value"] = envcfg.USER_COST_STUCK_TERMINAL_VALUE
     env_params["cost_terminal_out_value"] = envcfg.USER_COST_TERMINAL_OUT_VALUE
     env_params["cost_action_smooth_steer_gain"] = (
         envcfg.USER_COST_ACTION_SMOOTH_STEER_GAIN
@@ -1019,6 +1023,9 @@ def _formal_runtime_environment_overrides_for(env_params):
         "runtime_steer_safety_clamp": envcfg.USER_FORMAL_STEER_SAFETY_CLAMP,
         "runtime_adaptive_control_enabled": False,
         "runtime_reward_step": float(env_params["reward_step"]),
+        "runtime_reward_no_progress_stall_weight": float(
+            env_params["reward_no_progress_stall_weight"]
+        ),
         "runtime_total_reward_cost_penalty_weight": float(
             env_params["total_reward_cost_penalty_weight"]
         ),
@@ -1029,6 +1036,9 @@ def _formal_runtime_environment_overrides_for(env_params):
         "runtime_cost_speed_gain": float(env_params["cost_speed_gain"]),
         "runtime_cost_lat_value": float(env_params["cost_lat_value"]),
         "runtime_cost_steer_value": float(env_params["cost_steer_value"]),
+        "runtime_cost_stuck_terminal_value": float(
+            env_params["cost_stuck_terminal_value"]
+        ),
         "runtime_cost_terminal_out_value": float(env_params["cost_terminal_out_value"]),
         "runtime_cost_action_smooth_steer_gain": float(
             env_params["cost_action_smooth_steer_gain"]

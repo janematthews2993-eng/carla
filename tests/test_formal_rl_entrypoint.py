@@ -111,7 +111,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_actor_update_interval"]
         == train_ego_rl.USER_FORMAL_ACTOR_UPDATE_INTERVAL
     )
-    assert config["formal_actor_update_interval"] == 2
+    assert config["formal_actor_update_interval"] == 5
     assert config["freeze_latent_during_formal_rl"] is False
     assert config["batch_size_sac"] == 256
     assert config["lr_sac"] == pytest.approx(5e-5)
@@ -121,7 +121,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["budget"] == pytest.approx(0.0)
     assert config["cost_training_enabled"] is False
     assert config["total_reward_ema_window"] == 50
-    assert config["train_steps_per_iter"] == 10
+    assert config["train_steps_per_iter"] == 5
     assert config["env_steps_per_train_step"] == 40
     assert train_ego_rl.USER_CHECKPOINT_INTERVAL == 0
     assert args.checkpoint_interval == envcfg._resolved_checkpoint_interval(

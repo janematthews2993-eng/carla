@@ -123,6 +123,7 @@ class CarlaEnv(gym.Env):
         self.reward_speed_tracking_weight = float(params['reward_speed_tracking_weight'])
         self.reward_clearance_alive_weight = float(params['reward_clearance_alive_weight'])
         self.reward_clearance_distance_m = float(params['reward_clearance_distance_m'])
+        self.reward_no_progress_stall_weight = float(params['reward_no_progress_stall_weight'])
         self.reward_goal_success = float(params['reward_goal_success'])
         self.dense_reward_clip_low = float(params['dense_reward_clip_low'])
         self.dense_reward_clip_high = float(params['dense_reward_clip_high'])
@@ -3335,6 +3336,12 @@ class CarlaEnv(gym.Env):
             speed_mps = float(state[2])
         except Exception:
             speed_mps = 0.0
+        try:
+            self._formal_emergency_obstacle(speed_mps)
+        except Exception:
+            self.formal_emergency_blocked = False
+            self.formal_emergency_distance = 0.0
+            self.formal_emergency_front_distance = float("inf")
         route_delta = 0.0
         if self.ego is not None and len(self.path) >= 2:
             try:
@@ -5313,6 +5320,7 @@ class CarlaEnv(gym.Env):
             "reward_yaw_align": 0.0,
             "reward_speed_tracking": 0.0,
             "reward_clearance_alive": 0.0,
+            "reward_no_progress_penalty": 0.0,
             "reward_no_progress_gate": 1.0,
         }
         dense_reward = base_reward
@@ -5334,6 +5342,15 @@ class CarlaEnv(gym.Env):
             return float(reward)
         terminal_reason = str(getattr(self, "terminal_reason", ""))
         if terminal_reason:
+            if (
+                terminal_reason
+                in ("actor_brake_no_progress_stuck", "idle_no_action_stuck")
+                and not bool(getattr(self, "formal_emergency_blocked", False))
+            ):
+                components["reward_no_progress_penalty"] = -float(
+                    getattr(self, "reward_no_progress_stall_weight", 1.25)
+                )
+                dense_reward += components["reward_no_progress_penalty"]
             reward = float(
                 np.clip(
                     dense_reward,
@@ -5380,6 +5397,20 @@ class CarlaEnv(gym.Env):
             ):
                 no_progress_gate = 0.0
         components["reward_no_progress_gate"] = float(no_progress_gate)
+        if no_progress_gate <= 0.0:
+            stall_steps = max(
+                int(getattr(self, "progress_stall_consecutive_steps", 0)),
+                int(getattr(self, "stuck_consecutive_steps", 0)),
+                1,
+            )
+            stall_threshold = max(
+                1,
+                int(getattr(self, "stuck_terminal_grace_steps", 40)),
+            )
+            stall_ratio = float(np.clip(stall_steps / stall_threshold, 0.0, 1.0))
+            components["reward_no_progress_penalty"] = -float(
+                getattr(self, "reward_no_progress_stall_weight", 1.25)
+            ) * stall_ratio
 
         lane_quality_width = max(
             1e-6,
@@ -5393,7 +5424,11 @@ class CarlaEnv(gym.Env):
         )
         components["reward_route_quality"] = float(route_quality)
         components["reward_waypoint_update"] = float(r_update) * route_quality * no_progress_gate
-        dense_reward = float(self.reward_step) + components["reward_waypoint_update"]
+        dense_reward = (
+            float(self.reward_step)
+            + components["reward_waypoint_update"]
+            + components["reward_no_progress_penalty"]
+        )
         components["reward_route_progress"] = float(
             getattr(self, "reward_route_progress_weight", 0.85)
         ) * min(1.0, progress_delta) * route_quality * no_progress_gate
@@ -5421,6 +5456,7 @@ class CarlaEnv(gym.Env):
                 "reward_goal_success",
                 "reward_route_quality",
                 "reward_no_progress_gate",
+                "reward_no_progress_penalty",
             )
         )
         reward = float(
@@ -5536,6 +5572,16 @@ class CarlaEnv(gym.Env):
                             getattr(self, "stuck_speed_threshold", 0.35)
                         ),
                     },
+                    "no_progress_penalty": {
+                        "weight": float(
+                            getattr(self, "reward_no_progress_stall_weight", 1.25)
+                        ),
+                        "formula": (
+                            "-weight * clamp(max(progress_stall_steps, stuck_steps) / "
+                            "stuck_grace_steps, 0, 1) when no_progress_gate == 0; "
+                            "terminal no-progress uses -weight"
+                        ),
+                    },
                     "goal_success": float(getattr(self, "reward_goal_success", 20.0)),
                     "dense_reward_clip": [
                         float(getattr(self, "dense_reward_clip_low", -2.0)),
@@ -5597,7 +5643,7 @@ class CarlaEnv(gym.Env):
                     "formula": "min(max_value, gain * max(0, abs(yaw_error_rad) - threshold_rad))",
                 },
                 "stuck": {
-                    "value": float(getattr(self, "cost_stuck_terminal_value", 15.0)),
+                    "value": float(getattr(self, "cost_stuck_terminal_value", 25.0)),
                     "trigger": (
                         "formal_no_progress_terminal_reason_in_"
                         "actor_brake_no_progress_stuck_or_idle_no_action_stuck"
@@ -5613,7 +5659,11 @@ class CarlaEnv(gym.Env):
                         getattr(self, "cost_near_collision_distance_m", 10.0)
                     ),
                     "ttc_s": float(getattr(self, "cost_near_collision_ttc_s", 3.0)),
-                    "formula": "min(max_value, base + gain * max(distance_risk, ttc_risk))",
+                    "formula": (
+                        "min(max_value, base + gain * max("
+                        "distance_risk * clamp(speed_mps / 1mps, 0, 1), "
+                        "ttc_risk))"
+                    ),
                 },
                 "action_smooth": {
                     "max_value": float(getattr(self, "cost_action_smooth_max", 3.0)),
@@ -6264,6 +6314,14 @@ class CarlaEnv(gym.Env):
             distance_risk = float(
                 np.clip((near_distance - front_distance) / near_distance, 0.0, 1.0)
             )
+            distance_risk *= float(
+                np.clip(
+                    speed_mps
+                    / max(1.0, float(getattr(self, "stuck_speed_threshold", 0.35))),
+                    0.0,
+                    1.0,
+                )
+            )
         ttc_risk = 0.0
         if math.isfinite(front_ttc):
             ttc_risk = float(np.clip((near_ttc - front_ttc) / near_ttc, 0.0, 1.0))
@@ -6340,7 +6398,7 @@ class CarlaEnv(gym.Env):
             cost["cost_steer"] = self.cost_steer_value
 
         cost["cost_stuck"] = 0.0
-        stuck_terminal_value = float(getattr(self, "cost_stuck_terminal_value", 15.0))
+        stuck_terminal_value = float(getattr(self, "cost_stuck_terminal_value", 25.0))
         if not self.collection_mode and cost["cost_near_collision"] <= 0.0:
             if self.terminal_reason in (
                 "actor_brake_no_progress_stuck",

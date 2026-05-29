@@ -537,6 +537,44 @@ def test_formal_actor_brake_no_progress_stuck_terminates():
     assert env.terminal_reason == "actor_brake_no_progress_stuck"
 
 
+def test_formal_motion_counters_refresh_emergency_block_state():
+    env = object.__new__(CarlaEnv)
+    env.collection_mode = False
+    env._motion_counters_refreshed_step = -1
+    env.time_step = 7
+    env.path = []
+    env.ego = None
+    env.applied_control = np.array([0.0, 0.0, 0.0], dtype=np.float32)
+    env.zero_throttle_steps = 0
+    env.zero_throttle_consecutive_steps = 0
+    env.empty_control_steps = 0
+    env.empty_control_consecutive_steps = 0
+    env.progress_stall_consecutive_steps = 0
+    env.stuck_consecutive_steps = 0
+    env.episode_control_steps = 0
+    env.stuck_progress_epsilon = 0.03
+    env.stuck_speed_threshold = 0.35
+    env.min_ego_speed = 0.85
+    env.anti_stall_speed = 0.45
+    env.formal_emergency_blocked = False
+    env._get_state = lambda: np.array([0.0, 0.0, 0.1], dtype=np.float32)
+
+    def blocked(speed):
+        env.formal_emergency_blocked = True
+        env.formal_emergency_distance = 5.0
+        env.formal_emergency_front_distance = 3.0
+        return True, {}
+
+    env._formal_emergency_obstacle = blocked
+
+    env._refresh_motion_counters()
+
+    assert env.formal_emergency_blocked is True
+    assert env.zero_throttle_consecutive_steps == 1
+    assert env.progress_stall_consecutive_steps == 1
+    assert env.stuck_consecutive_steps == 0
+
+
 def test_formal_no_progress_stuck_adds_terminal_cost(monkeypatch):
     env = object.__new__(CarlaEnv)
     env.collection_mode = False
@@ -567,8 +605,8 @@ def test_formal_no_progress_stuck_adds_terminal_cost(monkeypatch):
 
     cost = env._get_cost()
 
-    assert cost["cost_stuck"] == pytest.approx(15.0)
-    assert cost["cost"] == pytest.approx(15.0)
+    assert cost["cost_stuck"] == pytest.approx(25.0)
+    assert cost["cost"] == pytest.approx(25.0)
 
 
 def test_formal_no_progress_stuck_cost_ramps_before_terminal(monkeypatch):
@@ -610,14 +648,19 @@ def test_formal_no_progress_stuck_cost_ramps_before_terminal(monkeypatch):
     assert cost["cost"] == pytest.approx(7.5)
 
 
-def test_formal_no_progress_stuck_does_not_change_reward():
+def test_formal_no_progress_stuck_adds_terminal_reward_penalty():
     env = object.__new__(CarlaEnv)
     env.update_target = False
     env.reward_waypoint_update = 1.0
     env.reward_step = -0.1
+    env.reward_no_progress_stall_weight = 1.25
     env.terminal_reason = "actor_brake_no_progress_stuck"
+    env.formal_emergency_blocked = False
 
-    assert env._get_reward() == pytest.approx(-0.1)
+    assert env._get_reward() == pytest.approx(-1.35)
+    assert env._last_reward_components["reward_no_progress_penalty"] == pytest.approx(
+        -1.25
+    )
 
 
 def test_formal_reward_uses_route_goal_and_alignment_components():
@@ -663,6 +706,10 @@ def test_formal_reward_gates_static_no_progress_shaping():
     env.target_speed_mps = 5.0
     env.stuck_progress_epsilon = 0.03
     env.stuck_speed_threshold = 0.35
+    env.stuck_terminal_grace_steps = 40
+    env.progress_stall_consecutive_steps = 1
+    env.stuck_consecutive_steps = 1
+    env.reward_no_progress_stall_weight = 1.25
     env.formal_emergency_blocked = False
     env.target_waypoint = SimpleNamespace(lane_width=4.0)
     env.ego = SimpleNamespace(
@@ -672,8 +719,11 @@ def test_formal_reward_gates_static_no_progress_shaping():
 
     reward = env._get_reward()
 
-    assert reward == pytest.approx(-0.1)
+    assert reward == pytest.approx(-0.13125)
     assert env._last_reward_components["reward_no_progress_gate"] == pytest.approx(0.0)
+    assert env._last_reward_components["reward_no_progress_penalty"] == pytest.approx(
+        -0.03125
+    )
     assert env._last_reward_components["reward_waypoint_update"] == pytest.approx(0.0)
     assert env._last_reward_components["reward_lane_center"] == pytest.approx(0.0)
     assert env._last_reward_components["reward_clearance_alive"] == pytest.approx(0.0)
