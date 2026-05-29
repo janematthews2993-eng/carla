@@ -17,7 +17,7 @@ def test_latent_policy_initial_log_std_avoids_saturated_startup_actions():
     mean, log_std = torch.chunk(policy.net(z), 2, dim=-1)
     action, _ = policy.sample(z)
 
-    expected_mean = torch.tensor([0.30, 0.0])
+    expected_mean = torch.tensor([0.22, 0.0])
     assert torch.allclose(torch.tanh(mean).mean(dim=0), expected_mean, atol=1e-6)
     assert torch.allclose(log_std, torch.full_like(log_std, POLICY_LOG_STD_INIT))
     assert action.std().item() > 0.06
@@ -33,7 +33,7 @@ def test_sequence_policy_initial_log_std_avoids_saturated_startup_actions():
     mean, log_std = torch.chunk(policy.net(feature_action), 2, dim=-1)
     action, _ = policy.sample(feature_action)
 
-    expected_mean = torch.tensor([0.30, 0.0])
+    expected_mean = torch.tensor([0.22, 0.0])
     assert torch.allclose(torch.tanh(mean).mean(dim=0), expected_mean, atol=1e-6)
     assert torch.allclose(log_std, torch.full_like(log_std, POLICY_LOG_STD_INIT))
     assert action.std().item() > 0.06

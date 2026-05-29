@@ -14,7 +14,7 @@ POLICY_LOG_STD_INIT = -2.55
 def _initialize_policy_output(
     net,
     action_dim,
-    accel_bias=0.30,
+    accel_bias=0.22,
     log_std_bias=POLICY_LOG_STD_INIT,
 ):
     last = net._modules["last_linear"]
