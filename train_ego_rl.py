@@ -182,8 +182,8 @@ USER_GRAD_CLIP_NORM = 10.0
 # 目标网络软更新系数：控制 critic 目标网络更新速度。
 USER_TAU = 5e-3
 
-# 每轮训练的梯度更新步数：提高 latent/critic/SAC 对正式交互样本的利用率。
-USER_TRAIN_STEPS_PER_ITER = 8
+# 每轮训练的梯度更新步数：保持正式交互流畅，同时提高 critic/actor 响应速度。
+USER_TRAIN_STEPS_PER_ITER = 4
 
 # 每轮训练对应的环境步跨度：action_repeat=4，因此每个正式动作步更新一次。
 USER_ENV_STEPS_PER_TRAIN_STEP = 4
