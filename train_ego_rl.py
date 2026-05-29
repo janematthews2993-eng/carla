@@ -188,9 +188,9 @@ USER_TRAIN_STEPS_PER_ITER = 1
 # 每轮训练对应的环境步跨度：action_repeat=4，因此每个正式动作步更新一次。
 USER_ENV_STEPS_PER_TRAIN_STEP = 4
 
-# actor 更新延迟与间隔：从正式 RL 第一次 SAC 更新开始同步更新 actor。
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
+# actor 更新延迟与间隔：先用正式 RL 交互样本稳定 critic，再低频更新 actor。
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 512
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 4
 
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False
