@@ -188,10 +188,10 @@ USER_TRAIN_STEPS_PER_ITER = 1
 # 每轮训练对应的环境步跨度：action_repeat=4，因此每个正式动作步更新一次。
 USER_ENV_STEPS_PER_TRAIN_STEP = 4
 
-# actor 更新延迟与间隔：先让 critic 累积更多在线正式 RL 失败/成功对比样本，
-# 再以较低频率更新 actor，避免早期短回合失败样本导致策略边界塌缩。
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 256
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 4
+# actor 更新延迟与间隔：先让 critic 累积足够在线正式 RL 失败/成功对比样本，
+# 再低频更新 actor，避免早期小 replay 把策略推到高油门/大转向边界。
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 2048
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 8
 
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False

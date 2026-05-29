@@ -70,7 +70,7 @@ def _softplus_inverse_scalar(value):
 
 
 def _formal_actor_lr(lr_sac):
-    return max(1e-8, float(lr_sac) * 0.5)
+    return max(1e-8, float(lr_sac) * 0.25)
 
 
 class SlacAlgorithm:
