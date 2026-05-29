@@ -6305,13 +6305,32 @@ class CarlaEnv(gym.Env):
             cost["cost_steer"] = self.cost_steer_value
 
         cost["cost_stuck"] = 0.0
-        if (
-            not self.collection_mode
-            and self.terminal_reason
-            in ("actor_brake_no_progress_stuck", "idle_no_action_stuck")
-            and cost["cost_near_collision"] <= 0.0
-        ):
-            cost["cost_stuck"] = float(getattr(self, "cost_stuck_terminal_value", 15.0))
+        stuck_terminal_value = float(getattr(self, "cost_stuck_terminal_value", 15.0))
+        if not self.collection_mode and cost["cost_near_collision"] <= 0.0:
+            if self.terminal_reason in (
+                "actor_brake_no_progress_stuck",
+                "idle_no_action_stuck",
+            ):
+                cost["cost_stuck"] = stuck_terminal_value
+            else:
+                static_no_progress_steps = min(
+                    int(getattr(self, "zero_throttle_consecutive_steps", 0)),
+                    int(getattr(self, "progress_stall_consecutive_steps", 0)),
+                    int(getattr(self, "stuck_consecutive_steps", 0)),
+                )
+                if static_no_progress_steps > 0:
+                    stuck_threshold = max(
+                        1,
+                        int(getattr(self, "stuck_terminal_grace_steps", 1)),
+                    )
+                    static_ratio = float(
+                        np.clip(
+                            static_no_progress_steps / stuck_threshold,
+                            0.0,
+                            1.0,
+                        )
+                    )
+                    cost["cost_stuck"] = stuck_terminal_value * static_ratio
 
         cost["cost_terminal_out"] = 0.0
         if (
