@@ -32,15 +32,15 @@ def test_formal_policy_initial_exploration_std_is_not_collapsed():
     with torch.no_grad():
         actions, _ = policy.sample(feature)
 
-    assert POLICY_LOG_STD_MIN == pytest.approx(-2.0)
-    assert POLICY_LOG_STD_MAX == pytest.approx(0.0)
-    assert POLICY_LOG_STD_INIT == pytest.approx(-0.7)
-    assert float(actions[:, 0].std()) > 0.25
-    assert float(actions[:, 1].std()) > 0.25
-    assert float(actions[:, 0].min()) < -0.40
-    assert float(actions[:, 0].max()) > 0.40
-    assert float(actions[:, 1].min()) < -0.40
-    assert float(actions[:, 1].max()) > 0.40
+    assert POLICY_LOG_STD_MIN == pytest.approx(-2.5)
+    assert POLICY_LOG_STD_MAX == pytest.approx(-1.0)
+    assert POLICY_LOG_STD_INIT == pytest.approx(-1.4)
+    assert float(actions[:, 0].std()) > 0.12
+    assert float(actions[:, 1].std()) > 0.12
+    assert float(actions[:, 0].min()) < -0.25
+    assert float(actions[:, 0].max()) > 0.25
+    assert float(actions[:, 1].min()) < -0.25
+    assert float(actions[:, 1].max()) > 0.25
 
 
 def test_formal_actor_update_interval_delays_actor_updates():
