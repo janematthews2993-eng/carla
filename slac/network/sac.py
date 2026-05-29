@@ -6,15 +6,15 @@ from torch import nn
 from slac.network.initializer import initialize_weight
 from slac.utils import build_mlp, reparameterize
 
-POLICY_LOG_STD_MIN = -3.10
-POLICY_LOG_STD_MAX = -2.55
-POLICY_LOG_STD_INIT = -2.80
+POLICY_LOG_STD_MIN = -3.35
+POLICY_LOG_STD_MAX = -2.80
+POLICY_LOG_STD_INIT = -3.10
 
 
 def _initialize_policy_output(
     net,
     action_dim,
-    accel_bias=0.10,
+    accel_bias=0.0,
     log_std_bias=POLICY_LOG_STD_INIT,
 ):
     last = net._modules["last_linear"]
