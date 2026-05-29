@@ -356,6 +356,8 @@ class Trainer:
             "saturated_action_rate": 0.0,
         }
         self._formal_actor_updates_applied = 0
+        self._last_formal_training_update_wall_time_s = 0.0
+        self._formal_visual_pump_between_updates = True
         self._formal_reward_window_name = "Formal RL Total Reward"
         self._formal_reward_window_ready = False
         self._vehicle_monitor_state = {}
@@ -547,6 +549,8 @@ class Trainer:
             "formal_actor_health_bad_terminal_rate",
             "formal_actor_health_saturated_action_rate",
             "formal_actor_health_cooldown_remaining_sac",
+            "formal_training_update_wall_time_s",
+            "formal_visual_pump_between_updates",
             "cost_training_enabled",
             "learning_steps_sac",
             "learning_steps_latent",
@@ -681,17 +685,20 @@ class Trainer:
     def _run_formal_training_updates(self, t, updates, update_actor=True):
         updates = max(0, int(updates))
         if updates <= 0:
+            self._last_formal_training_update_wall_time_s = 0.0
             return 0
         replay_samples = self._current_replay_samples()
         batch_size_sac = int(getattr(self.algo, "batch_size_sac", 0))
         required_samples = max(batch_size_sac, 1)
         if replay_samples < required_samples:
+            self._last_formal_training_update_wall_time_s = 0.0
             return 0
         self.algo.update_lag(t, self.writer)
         update_sac = self.algo.update_sac
         if not update_actor:
             update_sac = getattr(self.algo, "update_critics_only", update_sac)
         completed = 0
+        update_start = time()
         for _ in range(updates):
             if not self.freeze_latent_during_formal_rl:
                 self.algo.update_latent(self.writer)
@@ -700,8 +707,28 @@ class Trainer:
                 self._formal_actor_updates_applied = (
                     int(getattr(self, "_formal_actor_updates_applied", 0)) + 1
                 )
+            self._pump_visualization_events()
             completed += 1
+        self._last_formal_training_update_wall_time_s = float(time() - update_start)
         return completed
+
+    def _pump_visualization_events(self):
+        if not bool(getattr(self, "_formal_visual_pump_between_updates", True)):
+            return
+        display_manager = getattr(getattr(self, "env", None), "display_manager", None)
+        if display_manager is not None:
+            try:
+                if display_manager.render_enabled():
+                    import pygame
+
+                    pygame.event.pump()
+            except Exception:
+                pass
+        if bool(getattr(self, "_formal_reward_window_ready", False)):
+            try:
+                cv2.waitKey(1)
+            except cv2.error:
+                pass
 
     @staticmethod
     def _formal_info_float(info, name, default=0.0):
@@ -1079,6 +1106,12 @@ class Trainer:
             getattr(self.algo, "last_actor_update_applied", False)
         )
         info.update(self._formal_actor_health_guard_info())
+        info["formal_training_update_wall_time_s"] = float(
+            getattr(self, "_last_formal_training_update_wall_time_s", 0.0)
+        )
+        info["formal_visual_pump_between_updates"] = bool(
+            getattr(self, "_formal_visual_pump_between_updates", False)
+        )
         info["cost_training_enabled"] = bool(
             getattr(self.algo, "cost_training_enabled", False)
         )
