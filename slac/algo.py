@@ -645,6 +645,7 @@ class SafetyCriticSlacAlgorithm:
         formal_bc_loss_weight=1.0,
         formal_online_replay_action_prior=False,
         formal_adaptive_action_envelope=False,
+        formal_actor_update_start_steps=0,
         formal_actor_update_interval=1,
     ):
         np.random.seed(seed)
@@ -776,6 +777,10 @@ class SafetyCriticSlacAlgorithm:
         )
         self.formal_adaptive_action_envelope = bool(
             formal_adaptive_action_envelope
+        )
+        self.formal_actor_update_start_steps = max(
+            0,
+            int(formal_actor_update_start_steps),
         )
         self.formal_actor_update_interval = max(
             1,
@@ -1021,6 +1026,9 @@ class SafetyCriticSlacAlgorithm:
 
     def _should_update_actor(self):
         return (
+            int(self.learning_steps_sac)
+            >= max(0, int(getattr(self, "formal_actor_update_start_steps", 0)))
+            and
             int(self.learning_steps_sac)
             % max(1, int(getattr(self, "formal_actor_update_interval", 1)))
             == 0
@@ -1356,6 +1364,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         formal_bc_loss_weight=1.0,
         formal_online_replay_action_prior=False,
         formal_adaptive_action_envelope=False,
+        formal_actor_update_start_steps=0,
         formal_actor_update_interval=1,
         formal_random_min_normalized_accel=0.25,
         formal_random_max_normalized_accel=0.60,
@@ -1489,6 +1498,10 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         )
         self.formal_adaptive_action_envelope = bool(
             formal_adaptive_action_envelope
+        )
+        self.formal_actor_update_start_steps = max(
+            0,
+            int(formal_actor_update_start_steps),
         )
         self.formal_actor_update_interval = max(
             1,
@@ -1646,6 +1659,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
 
     def _should_update_actor(self):
         return (
+            int(self.learning_steps_sac)
+            >= max(0, int(getattr(self, "formal_actor_update_start_steps", 0)))
+            and
             int(self.learning_steps_sac)
             % max(1, int(getattr(self, "formal_actor_update_interval", 1)))
             == 0

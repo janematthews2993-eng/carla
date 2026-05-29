@@ -476,6 +476,7 @@ class Trainer:
             "formal_updates_this_step",
             "formal_train_steps_per_iter",
             "formal_update_interval_env_steps",
+            "formal_actor_update_start_steps",
             "formal_actor_update_interval",
             "formal_actor_updated_this_step",
             "cost_training_enabled",
@@ -855,6 +856,9 @@ class Trainer:
         info["formal_updates_this_step"] = int(updates_this_step)
         info["formal_train_steps_per_iter"] = int(self.train_steps_per_iter)
         info["formal_update_interval_env_steps"] = int(self.env_steps_per_train_step)
+        info["formal_actor_update_start_steps"] = int(
+            getattr(self.algo, "formal_actor_update_start_steps", 0)
+        )
         info["formal_actor_update_interval"] = int(
             getattr(self.algo, "formal_actor_update_interval", 1)
         )
@@ -3158,6 +3162,9 @@ class Trainer:
             "train/formal_train_steps_per_iter": info.get("formal_train_steps_per_iter"),
             "train/formal_update_interval_env_steps": info.get(
                 "formal_update_interval_env_steps"
+            ),
+            "train/formal_actor_update_start_steps": info.get(
+                "formal_actor_update_start_steps"
             ),
             "train/formal_actor_update_interval": info.get(
                 "formal_actor_update_interval"

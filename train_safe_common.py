@@ -520,6 +520,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "lr_lagrange": float(config.get("lr_lagrange", 1e-3)),
                 "cost_training_enabled": bool(config["cost_training_enabled"]),
                 "total_reward_ema_window": int(config["total_reward_ema_window"]),
+                "formal_actor_update_start_steps": int(
+                    config.get("formal_actor_update_start_steps", 0)
+                ),
                 "formal_actor_update_interval": int(
                     config.get("formal_actor_update_interval", 1)
                 ),
@@ -1006,6 +1009,10 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_adaptive_action_envelope must be bool."
             )
+        if int(config.get("formal_actor_update_start_steps", 0)) < 0:
+            raise ValueError(
+                "train_ego_rl.py formal_actor_update_start_steps must be >= 0."
+            )
         if int(config.get("formal_actor_update_interval", 1)) < 1:
             raise ValueError(
                 "train_ego_rl.py formal_actor_update_interval must be >= 1."
@@ -1223,6 +1230,9 @@ def _run_scenario(args, scenario, device):
         ),
         formal_adaptive_action_envelope=bool(
             config.get("formal_adaptive_action_envelope", False)
+        ),
+        formal_actor_update_start_steps=int(
+            config.get("formal_actor_update_start_steps", 0)
         ),
         formal_actor_update_interval=int(
             config.get("formal_actor_update_interval", 1)

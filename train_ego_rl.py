@@ -188,9 +188,10 @@ USER_TRAIN_STEPS_PER_ITER = 5
 # 每轮训练对应的环境步跨度：控制环境交互和训练更新的节奏关系。
 USER_ENV_STEPS_PER_TRAIN_STEP = 40
 
-# actor 更新间隔：按接近标准 SAC 的节奏更新 actor，避免长期使用随机初始化 actor
-# 产生固定右转/高油门错误策略。
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 5
+# actor 更新延迟与间隔：正式采样仍从第 0 步使用 actor；仅让 critic 先学习当前
+# 正式 replay 中的 off-road/stuck 代价，避免早期未校准 Q 值把 actor 推成刹停。
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 1000
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 20
 
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False
@@ -250,6 +251,7 @@ USER_RUNTIME_CONFIG = {
     "tau": USER_TAU,
     "train_steps_per_iter": USER_TRAIN_STEPS_PER_ITER,
     "env_steps_per_train_step": USER_ENV_STEPS_PER_TRAIN_STEP,
+    "formal_actor_update_start_steps": USER_FORMAL_ACTOR_UPDATE_START_STEPS,
     "formal_actor_update_interval": USER_FORMAL_ACTOR_UPDATE_INTERVAL,
     "rl_training_start_button": USER_RL_TRAINING_START_BUTTON,
     "rl_training_start_button_options": USER_RL_TRAINING_START_BUTTON_OPTIONS,
@@ -655,6 +657,20 @@ def _validate_formal_rl_static_locks():
             errors.append(f"{label}.formal_adaptive_action_envelope=True")
         if bool(config.get("freeze_latent_during_formal_rl", False)):
             errors.append(f"{label}.freeze_latent_during_formal_rl=True")
+        try:
+            actor_update_start_steps = int(
+                config.get("formal_actor_update_start_steps", 0)
+            )
+        except (TypeError, ValueError):
+            errors.append(
+                f"{label}.formal_actor_update_start_steps="
+                f"{config.get('formal_actor_update_start_steps')!r}"
+            )
+            continue
+        if actor_update_start_steps < 0:
+            errors.append(
+                f"{label}.formal_actor_update_start_steps={actor_update_start_steps}"
+            )
         try:
             actor_update_interval = int(config.get("formal_actor_update_interval", 1))
         except (TypeError, ValueError):
@@ -1324,6 +1340,7 @@ def _print_formal_rl_startup_banner(metadata):
     )
     print(f"FORMAL_ACTION_PRIOR_WEIGHT={USER_FORMAL_ACTION_PRIOR_WEIGHT}")
     print(f"FORMAL_ONLINE_REPLAY_ACTION_PRIOR={USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR}")
+    print(f"FORMAL_ACTOR_UPDATE_START_STEPS={USER_FORMAL_ACTOR_UPDATE_START_STEPS}")
     print(f"FORMAL_ACTOR_UPDATE_INTERVAL={USER_FORMAL_ACTOR_UPDATE_INTERVAL}")
     print(f"FREEZE_LATENT_DURING_FORMAL_RL={USER_FREEZE_LATENT_DURING_FORMAL_RL}")
     print(f"REWARD_COST_WINDOW={envcfg.USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW}")
@@ -1364,6 +1381,8 @@ def _run_formal_rl_preflight(argv=None):
         f"formal_min_start_accel={USER_FORMAL_MIN_START_ACCEL} "
         f"formal_min_start_accel_steps={USER_FORMAL_MIN_START_ACCEL_STEPS} "
         f"formal_action_prior_weight={USER_FORMAL_ACTION_PRIOR_WEIGHT} "
+        "formal_actor_update_start_steps="
+        f"{USER_FORMAL_ACTOR_UPDATE_START_STEPS} "
         f"formal_actor_update_interval={USER_FORMAL_ACTOR_UPDATE_INTERVAL} "
         f"formal_adaptive_action_envelope={USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE} "
         f"freeze_latent_during_formal_rl={USER_FREEZE_LATENT_DURING_FORMAL_RL} "

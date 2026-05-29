@@ -44,7 +44,10 @@ def test_formal_policy_initial_exploration_std_is_not_collapsed():
 
 
 def test_formal_actor_update_interval_delays_actor_updates():
-    algo = _formal_algo(actor_update_interval=500)
+    algo = _formal_algo(actor_update_start_steps=5000, actor_update_interval=500)
+
+    algo.learning_steps_sac = 4999
+    assert algo._should_update_actor() is False
 
     algo.learning_steps_sac = 5499
     assert algo._should_update_actor() is False
@@ -65,6 +68,7 @@ def _formal_algo(
     min_start_accel_steps=0,
     action_prior_weight=0.0,
     adaptive_action_envelope=False,
+    actor_update_start_steps=0,
     actor_update_interval=1,
     random_min_accel=-1.0,
     random_max_accel=1.0,
@@ -81,6 +85,7 @@ def _formal_algo(
     algo.formal_min_start_accel_steps = min_start_accel_steps
     algo.formal_action_prior_weight = action_prior_weight
     algo.formal_adaptive_action_envelope = adaptive_action_envelope
+    algo.formal_actor_update_start_steps = actor_update_start_steps
     algo.formal_actor_update_interval = actor_update_interval
     algo.formal_random_min_normalized_accel = random_min_accel
     algo.formal_random_max_normalized_accel = random_max_accel
