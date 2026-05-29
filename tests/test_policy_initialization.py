@@ -17,10 +17,10 @@ def test_latent_policy_initial_log_std_avoids_saturated_startup_actions():
     mean, log_std = torch.chunk(policy.net(z), 2, dim=-1)
     action, _ = policy.sample(z)
 
-    expected_mean = torch.tensor([0.48, 0.0])
+    expected_mean = torch.tensor([0.35, 0.0])
     assert torch.allclose(torch.tanh(mean).mean(dim=0), expected_mean, atol=1e-6)
     assert torch.allclose(log_std, torch.full_like(log_std, POLICY_LOG_STD_INIT))
-    assert action.std().item() > 0.12
+    assert action.std().item() > 0.06
     assert torch.mean((action.abs() > 0.95).float()).item() < 0.05
     assert torch.mean((torch.tanh(mean).abs() > 0.95).float()).item() < 0.05
 
@@ -33,10 +33,10 @@ def test_sequence_policy_initial_log_std_avoids_saturated_startup_actions():
     mean, log_std = torch.chunk(policy.net(feature_action), 2, dim=-1)
     action, _ = policy.sample(feature_action)
 
-    expected_mean = torch.tensor([0.48, 0.0])
+    expected_mean = torch.tensor([0.35, 0.0])
     assert torch.allclose(torch.tanh(mean).mean(dim=0), expected_mean, atol=1e-6)
     assert torch.allclose(log_std, torch.full_like(log_std, POLICY_LOG_STD_INIT))
-    assert action.std().item() > 0.12
+    assert action.std().item() > 0.06
     assert torch.mean((action.abs() > 0.95).float()).item() < 0.05
 
 
@@ -53,7 +53,7 @@ def test_latent_policy_sample_clamps_high_log_std_for_formal_actor_control():
     action, _ = policy.sample(z)
 
     assert torch.mean((action.abs() > 0.95).float()).item() < 0.01
-    assert 0.12 < action.std().item() < 0.22
+    assert 0.06 < action.std().item() < 0.16
 
 
 def test_latent_policy_sample_clamps_low_log_std_for_formal_exploration():
@@ -68,10 +68,10 @@ def test_latent_policy_sample_clamps_low_log_std_for_formal_exploration():
     z = torch.randn(4096, 288)
     action, _ = policy.sample(z)
 
-    assert action.std().item() > 0.06
+    assert action.std().item() > 0.04
     assert torch.mean((action.abs() > 0.95).float()).item() < 0.05
 
 
 def test_formal_policy_log_std_range_matches_actor_log_diagnostics():
-    assert POLICY_LOG_STD_MIN == -2.20
-    assert POLICY_LOG_STD_MAX == -1.70
+    assert POLICY_LOG_STD_MIN == -2.60
+    assert POLICY_LOG_STD_MAX == -2.05

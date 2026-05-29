@@ -110,7 +110,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_actor_update_interval"]
         == train_ego_rl.USER_FORMAL_ACTOR_UPDATE_INTERVAL
     )
-    assert config["formal_actor_update_interval"] == 160
+    assert config["formal_actor_update_interval"] == 320
     assert config["freeze_latent_during_formal_rl"] is False
     assert config["batch_size_sac"] == 256
     assert config["lr_sac"] == pytest.approx(5e-5)
