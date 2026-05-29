@@ -1303,6 +1303,7 @@ FORMAL_RL_SIGNATURE_RUNTIME_OVERRIDE_KEYS = frozenset(
         "cost_yaw_error_max",
         "cost_yaw_error_gain",
         "cost_stuck_terminal_value",
+        "stuck_terminal_grace_steps",
         "cost_terminal_out_value",
         "cost_near_collision_base",
         "cost_near_collision_gain",

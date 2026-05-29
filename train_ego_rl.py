@@ -165,7 +165,7 @@ USER_LR_SAC = 1e-4
 USER_LR_LATENT = 1e-4
 
 # 初始熵系数：避免正式 RL 在线起步阶段被熵项推向持续大油门/大转向。
-USER_START_ALPHA = 2e-2
+USER_START_ALPHA = 1e-2
 
 # 正式 RL 不训练 safety critic / lagrange。
 USER_START_LAGRANGE = 0.0
@@ -189,9 +189,9 @@ USER_TRAIN_STEPS_PER_ITER = 1
 USER_ENV_STEPS_PER_TRAIN_STEP = 4
 
 # actor 更新延迟与间隔：先让 critic 累积足够在线正式 RL 失败/成功对比样本，
-# 再低频更新 actor，避免早期小 replay 把策略推到高油门/大转向边界。
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 2048
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 8
+# 再低频更新 actor，避免早期小 replay 把策略推到无进展或离路边界。
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 8192
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 16
 
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False
@@ -1014,6 +1014,7 @@ def _formal_runtime_environment_overrides_for(env_params):
     env_params["cost_lat_value"] = envcfg.USER_COST_LAT_VALUE
     env_params["cost_steer_value"] = envcfg.USER_COST_STEER_VALUE
     env_params["cost_stuck_terminal_value"] = envcfg.USER_COST_STUCK_TERMINAL_VALUE
+    env_params["stuck_terminal_grace_steps"] = envcfg.USER_FORMAL_IDLE_STUCK_GRACE_STEPS
     env_params["cost_terminal_out_value"] = envcfg.USER_COST_TERMINAL_OUT_VALUE
     env_params["cost_action_smooth_steer_gain"] = (
         envcfg.USER_COST_ACTION_SMOOTH_STEER_GAIN
@@ -1054,6 +1055,9 @@ def _formal_runtime_environment_overrides_for(env_params):
         "runtime_cost_steer_value": float(env_params["cost_steer_value"]),
         "runtime_cost_stuck_terminal_value": float(
             env_params["cost_stuck_terminal_value"]
+        ),
+        "runtime_stuck_terminal_grace_steps": int(
+            env_params["stuck_terminal_grace_steps"]
         ),
         "runtime_cost_terminal_out_value": float(env_params["cost_terminal_out_value"]),
         "runtime_cost_action_smooth_steer_gain": float(
@@ -1176,6 +1180,13 @@ def _validate_formal_runtime_envmodel_binding_for(
         errors.append("steer_safety_clamp=True")
     if bool(algo_config.get("formal_adaptive_action_envelope", False)):
         errors.append("formal_adaptive_action_envelope=True")
+    if int(env_params.get("stuck_terminal_grace_steps", -1)) != int(
+        envcfg.USER_FORMAL_IDLE_STUCK_GRACE_STEPS
+    ):
+        errors.append(
+            "stuck_terminal_grace_steps="
+            f"{env_params.get('stuck_terminal_grace_steps')}"
+        )
     try:
         envcfg.validate_shared_boundary_terminal_contract(
             env_params, "formal_rl.runtime_environment"
@@ -1342,6 +1353,10 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"FORMAL_ONLINE_REPLAY_ACTION_PRIOR={USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR}")
     print(f"FORMAL_ACTOR_UPDATE_START_STEPS={USER_FORMAL_ACTOR_UPDATE_START_STEPS}")
     print(f"FORMAL_ACTOR_UPDATE_INTERVAL={USER_FORMAL_ACTOR_UPDATE_INTERVAL}")
+    print(
+        "FORMAL_STUCK_GRACE_STEPS="
+        f"{USER_ENVIRONMENT_PARAMS.get('stuck_terminal_grace_steps')}"
+    )
     print(f"FREEZE_LATENT_DURING_FORMAL_RL={USER_FREEZE_LATENT_DURING_FORMAL_RL}")
     print(f"REWARD_COST_WINDOW={envcfg.USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW}")
     print("=" * 72)
@@ -1384,6 +1399,8 @@ def _run_formal_rl_preflight(argv=None):
         "formal_actor_update_start_steps="
         f"{USER_FORMAL_ACTOR_UPDATE_START_STEPS} "
         f"formal_actor_update_interval={USER_FORMAL_ACTOR_UPDATE_INTERVAL} "
+        "runtime_stuck_terminal_grace_steps="
+        f"{USER_ENVIRONMENT_PARAMS.get('stuck_terminal_grace_steps')} "
         f"formal_adaptive_action_envelope={USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE} "
         f"freeze_latent_during_formal_rl={USER_FREEZE_LATENT_DURING_FORMAL_RL} "
         "envmodel_contract_npc_vehicles="
