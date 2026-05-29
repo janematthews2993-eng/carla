@@ -38,7 +38,15 @@ FORMAL_RL_REWARD_COST_RUNTIME_OVERRIDE_CONTRACT_PATHS = frozenset(
         "cost.terminal_out.value",
         "reward.cost_clip",
         "reward.cost_penalty_weight",
+        "reward.task_reward.clearance_alive.formula",
+        "reward.task_reward.lane_center.formula",
+        "reward.task_reward.no_progress_gate.formula",
+        "reward.task_reward.no_progress_gate.progress_epsilon_m",
+        "reward.task_reward.no_progress_gate.speed_threshold_mps",
+        "reward.task_reward.route_progress.formula",
+        "reward.task_reward.speed_tracking.formula",
         "reward.task_reward.step",
+        "reward.task_reward.yaw_align.formula",
         "reward.total_reward_clip",
     }
 )
@@ -1136,8 +1144,9 @@ class Trainer:
             diff = self._context_diff(source_view, current_view)
             reward_cost_override_allowed = (
                 self.training_phase == "formal_rl"
-                and not diff["added"]
                 and not diff["removed"]
+                and set(diff["added"])
+                <= FORMAL_RL_REWARD_COST_RUNTIME_OVERRIDE_CONTRACT_PATHS
                 and set(diff["changed"])
                 <= FORMAL_RL_REWARD_COST_RUNTIME_OVERRIDE_CONTRACT_PATHS
             )

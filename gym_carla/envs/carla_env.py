@@ -5313,6 +5313,7 @@ class CarlaEnv(gym.Env):
             "reward_yaw_align": 0.0,
             "reward_speed_tracking": 0.0,
             "reward_clearance_alive": 0.0,
+            "reward_no_progress_gate": 1.0,
         }
         dense_reward = base_reward
         if bool(getattr(self, "isSuccess", False)) or str(
@@ -5368,6 +5369,17 @@ class CarlaEnv(gym.Env):
             front_distance = float(traffic.get("front_vehicle_distance", float("inf")))
         except Exception:
             front_distance = float("inf")
+        no_progress_gate = 1.0
+        if not bool(getattr(self, "collection_mode", False)):
+            progress_eps = max(0.0, float(getattr(self, "stuck_progress_epsilon", 0.03)))
+            speed_threshold = max(0.0, float(getattr(self, "stuck_speed_threshold", 0.35)))
+            if (
+                progress_delta <= progress_eps
+                and speed_mps <= speed_threshold
+                and not bool(getattr(self, "formal_emergency_blocked", False))
+            ):
+                no_progress_gate = 0.0
+        components["reward_no_progress_gate"] = float(no_progress_gate)
 
         lane_quality_width = max(
             1e-6,
@@ -5380,33 +5392,35 @@ class CarlaEnv(gym.Env):
             max(0.0, 1.0 - yaw_error / yaw_limit),
         )
         components["reward_route_quality"] = float(route_quality)
-        components["reward_waypoint_update"] = float(r_update) * route_quality
+        components["reward_waypoint_update"] = float(r_update) * route_quality * no_progress_gate
         dense_reward = float(self.reward_step) + components["reward_waypoint_update"]
         components["reward_route_progress"] = float(
             getattr(self, "reward_route_progress_weight", 0.85)
-        ) * min(1.0, progress_delta) * route_quality
+        ) * min(1.0, progress_delta) * route_quality * no_progress_gate
         components["reward_lane_center"] = float(
             getattr(self, "reward_lane_center_weight", 0.25)
-        ) * max(0.0, 1.0 - route_deviation / lane_quality_width)
+        ) * max(0.0, 1.0 - route_deviation / lane_quality_width) * no_progress_gate
         components["reward_yaw_align"] = float(
             getattr(self, "reward_yaw_align_weight", 0.15)
-        ) * max(0.0, 1.0 - yaw_error / yaw_limit)
+        ) * max(0.0, 1.0 - yaw_error / yaw_limit) * no_progress_gate
         target_speed = max(1.0, float(getattr(self, "target_speed_mps", 5.0)))
         components["reward_speed_tracking"] = float(
             getattr(self, "reward_speed_tracking_weight", 0.20)
-        ) * max(0.0, 1.0 - abs(speed_mps - target_speed) / target_speed) * route_quality
+        ) * max(0.0, 1.0 - abs(speed_mps - target_speed) / target_speed) * route_quality * no_progress_gate
         clearance_distance = max(
             1e-6,
             float(getattr(self, "reward_clearance_distance_m", 10.0)),
         )
         components["reward_clearance_alive"] = float(
             getattr(self, "reward_clearance_alive_weight", 0.08)
-        ) * float(np.clip(front_distance / clearance_distance, 0.0, 1.0)) * route_quality
+        ) * float(np.clip(front_distance / clearance_distance, 0.0, 1.0)) * route_quality * no_progress_gate
         dense_reward += sum(
             value for key, value in components.items() if key not in (
                 "reward_waypoint_update",
                 "reward_step",
                 "reward_goal_success",
+                "reward_route_quality",
+                "reward_no_progress_gate",
             )
         )
         reward = float(
@@ -5480,25 +5494,25 @@ class CarlaEnv(gym.Env):
                     "step": self.reward_step,
                     "route_progress": {
                         "weight": float(getattr(self, "reward_route_progress_weight", 0.85)),
-                        "formula": "weight * clamp(route_progress_delta_m, 0, 1.0)",
+                        "formula": "motion_gate * weight * clamp(route_progress_delta_m, 0, 1.0)",
                     },
                     "lane_center": {
                         "weight": float(getattr(self, "reward_lane_center_weight", 0.25)),
                         "lane_width_fraction": float(
                             getattr(self, "reward_lane_center_width_fraction", 0.5)
                         ),
-                        "formula": "weight * clamp(1 - route_deviation / (fraction * lane_width), 0, 1)",
+                        "formula": "motion_gate * weight * clamp(1 - route_deviation / (fraction * lane_width), 0, 1)",
                     },
                     "yaw_align": {
                         "weight": float(getattr(self, "reward_yaw_align_weight", 0.15)),
                         "limit_rad": float(getattr(self, "reward_yaw_align_limit", 0.8)),
-                        "formula": "weight * clamp(1 - abs(yaw_error) / limit_rad, 0, 1)",
+                        "formula": "motion_gate * weight * clamp(1 - abs(yaw_error) / limit_rad, 0, 1)",
                     },
                     "speed_tracking": {
                         "weight": float(
                             getattr(self, "reward_speed_tracking_weight", 0.20)
                         ),
-                        "formula": "weight * clamp(1 - abs(speed-target_speed)/target_speed, 0, 1)",
+                        "formula": "motion_gate * weight * clamp(1 - abs(speed-target_speed)/target_speed, 0, 1)",
                     },
                     "clearance_alive": {
                         "weight": float(
@@ -5507,7 +5521,20 @@ class CarlaEnv(gym.Env):
                         "distance_m": float(
                             getattr(self, "reward_clearance_distance_m", 10.0)
                         ),
-                        "formula": "weight * clamp(front_distance / distance_m, 0, 1)",
+                        "formula": "motion_gate * weight * clamp(front_distance / distance_m, 0, 1)",
+                    },
+                    "no_progress_gate": {
+                        "formula": (
+                            "0 when formal_rl and route_progress_delta_m <= "
+                            "stuck_progress_epsilon and speed_mps <= "
+                            "stuck_speed_threshold and not emergency_blocked; otherwise 1"
+                        ),
+                        "progress_epsilon_m": float(
+                            getattr(self, "stuck_progress_epsilon", 0.03)
+                        ),
+                        "speed_threshold_mps": float(
+                            getattr(self, "stuck_speed_threshold", 0.35)
+                        ),
                     },
                     "goal_success": float(getattr(self, "reward_goal_success", 20.0)),
                     "dense_reward_clip": [
