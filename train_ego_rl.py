@@ -104,14 +104,14 @@ USER_FREEZE_LATENT_DURING_FORMAL_RL = False
 # ------------------------------------------------------------------------------
 # 评估、日志与保存
 # ------------------------------------------------------------------------------
-# 评估间隔步数：每隔多少环境步跑一次评估。
-USER_EVAL_INTERVAL = 25 * 10**3
+# 评估间隔步数：正式训练以在线学习为主，降低评估插入频率避免长时间停顿。
+USER_EVAL_INTERVAL = 50 * 10**3
 
 # 日志记录间隔步数：控制 TensorBoard/控制台记录频率。
 USER_RECORD_INTERVAL = 10**3
 
-# 每次评估的回合数：控制一次评估跑多少个 episode。
-USER_NUM_EVAL_EPISODES = 10
+# 每次评估的回合数：保留成功率/碰撞率信号，同时避免评估阶段阻塞训练。
+USER_NUM_EVAL_EPISODES = 3
 
 # 训练成功后是否导出 TensorBoard 图片。
 USER_EXPORT_TENSORBOARD_IMAGES = True
@@ -182,16 +182,15 @@ USER_GRAD_CLIP_NORM = 10.0
 # 目标网络软更新系数：控制 critic 目标网络更新速度。
 USER_TAU = 5e-3
 
-# 每轮训练的梯度更新步数：控制每个训练循环内的网络更新次数。
-USER_TRAIN_STEPS_PER_ITER = 5
+# 每轮训练的梯度更新步数：每个高层动作步做 1 次更新，避免批量更新造成卡顿。
+USER_TRAIN_STEPS_PER_ITER = 1
 
-# 每轮训练对应的环境步跨度：控制环境交互和训练更新的节奏关系。
-USER_ENV_STEPS_PER_TRAIN_STEP = 40
+# 每轮训练对应的环境步跨度：action_repeat=4，因此每个正式动作步更新一次。
+USER_ENV_STEPS_PER_TRAIN_STEP = 4
 
-# actor 更新延迟与间隔：正式采样仍从第 0 步使用 actor；仅让 critic 先学习当前
-# 正式 replay 中的 off-road/stuck 代价，避免早期未校准 Q 值把 actor 推成刹停。
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 1000
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 20
+# actor 更新延迟与间隔：从正式 RL 第一次 SAC 更新开始同步更新 actor。
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
 
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False

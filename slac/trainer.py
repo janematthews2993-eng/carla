@@ -3404,6 +3404,7 @@ class Trainer:
 
         self._draw_episode_curve(
             canvas,
+            x_values=np.array([step for step, _ in history], dtype=np.float32),
             values=total_rewards,
             left=left,
             right=right,
@@ -3437,6 +3438,7 @@ class Trainer:
     def _draw_episode_curve(
         self,
         canvas,
+        x_values,
         values,
         left,
         right,
@@ -3446,8 +3448,15 @@ class Trainer:
         label,
         last_value,
     ):
+        x_values = np.asarray(x_values, dtype=np.float32)
         values = np.asarray(values, dtype=np.float32)
+        if len(x_values) != len(values):
+            x_values = np.arange(len(values), dtype=np.float32)
         cv2.rectangle(canvas, (left, top), (right, bottom), (210, 210, 210), 1)
+        x_min = float(np.min(x_values)) if len(x_values) else 0.0
+        x_max = float(np.max(x_values)) if len(x_values) else 1.0
+        if abs(x_max - x_min) < 1e-6:
+            x_max = x_min + 1.0
         y_min = float(np.min(values))
         y_max = float(np.max(values))
         if abs(y_max - y_min) < 1e-6:
@@ -3459,10 +3468,10 @@ class Trainer:
             y_min -= pad
             y_max += pad
 
-        denom = max(1, len(values) - 1)
         points = []
-        for index, value in enumerate(values):
-            x = int(left + (right - left) * index / denom)
+        for x_value, value in zip(x_values, values):
+            x_ratio = (float(x_value) - x_min) / (x_max - x_min)
+            x = int(left + (right - left) * x_ratio)
             y_ratio = (float(value) - y_min) / (y_max - y_min)
             y = int(bottom - (bottom - top) * y_ratio)
             points.append((x, y))
@@ -3477,7 +3486,9 @@ class Trainer:
             mean_offset = len(values) - len(mean_values)
             for index, value in enumerate(mean_values):
                 x_index = index + mean_offset
-                x = int(left + (right - left) * x_index / denom)
+                x_value = float(x_values[x_index])
+                x_ratio = (x_value - x_min) / (x_max - x_min)
+                x = int(left + (right - left) * x_ratio)
                 y_ratio = (float(value) - y_min) / (y_max - y_min)
                 y = int(bottom - (bottom - top) * y_ratio)
                 mean_points.append((x, y))
@@ -3501,8 +3512,8 @@ class Trainer:
         )
         cv2.putText(
             canvas,
-            "Episode",
-            (int((left + right) / 2) - 34, bottom + 30),
+            "Formal env step",
+            (int((left + right) / 2) - 72, bottom + 30),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.50,
             (60, 60, 60),
@@ -3511,7 +3522,7 @@ class Trainer:
         )
         cv2.putText(
             canvas,
-            "Return",
+            "Total reward",
             (8, int((top + bottom) / 2)),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.50,
@@ -3545,6 +3556,26 @@ class Trainer:
             (8, bottom),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.45,
+            (80, 80, 80),
+            1,
+            cv2.LINE_AA,
+        )
+        cv2.putText(
+            canvas,
+            f"{int(x_min)}",
+            (left, bottom + 18),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.42,
+            (80, 80, 80),
+            1,
+            cv2.LINE_AA,
+        )
+        cv2.putText(
+            canvas,
+            f"{int(x_max)}",
+            (right - 62, bottom + 18),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.42,
             (80, 80, 80),
             1,
             cv2.LINE_AA,
