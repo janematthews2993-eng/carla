@@ -116,8 +116,8 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_actor_update_start_steps"]
         == train_ego_rl.USER_FORMAL_ACTOR_UPDATE_START_STEPS
     )
-    assert config["formal_actor_update_start_steps"] == 4096
-    assert config["formal_actor_update_interval"] == 8
+    assert config["formal_actor_update_start_steps"] == 12288
+    assert config["formal_actor_update_interval"] == 32
     assert config["formal_actor_health_guard_enabled"] is True
     assert config["formal_actor_health_guard_window"] == 256
     assert config["formal_actor_health_guard_min_samples"] == 128
@@ -126,6 +126,15 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["formal_actor_health_guard_saturated_action_rate"] == pytest.approx(
         0.45
     )
+    assert config[
+        "formal_actor_health_guard_directional_bad_terminal_rate"
+    ] == pytest.approx(0.20)
+    assert config[
+        "formal_actor_health_guard_directional_turn_rate"
+    ] == pytest.approx(0.55)
+    assert config[
+        "formal_actor_health_guard_high_throttle_turn_rate"
+    ] == pytest.approx(0.35)
     assert config["formal_actor_health_guard_cooldown_sac_steps"] == 768
     assert config["freeze_latent_during_formal_rl"] is False
     assert config["batch_size_sac"] == 128
@@ -828,6 +837,59 @@ def test_formal_actor_health_guard_pauses_saturated_bad_actor_updates():
     assert info["formal_actor_health_cooldown_remaining_sac"] == 12
     assert info["formal_actor_health_bad_terminal_rate"] == pytest.approx(1.0)
     assert info["formal_actor_health_saturated_action_rate"] == pytest.approx(1.0)
+    assert info["formal_actor_health_directional_turn_rate"] == pytest.approx(1.0)
+    assert info["formal_actor_health_high_throttle_turn_rate"] == pytest.approx(1.0)
+
+
+def test_formal_actor_health_guard_pauses_directional_bad_actor_updates():
+    class DummyAlgo:
+        learning_steps_sac = 100
+
+    trainer = object.__new__(Trainer)
+    trainer.algo = DummyAlgo()
+    trainer.formal_actor_health_guard_enabled = True
+    trainer.formal_actor_health_guard_window = 4
+    trainer.formal_actor_health_guard_min_samples = 4
+    trainer.formal_actor_health_guard_min_actor_updates = 2
+    trainer.formal_actor_health_guard_bad_terminal_rate = 0.95
+    trainer.formal_actor_health_guard_saturated_action_rate = 0.95
+    trainer.formal_actor_health_guard_directional_bad_terminal_rate = 0.50
+    trainer.formal_actor_health_guard_directional_turn_rate = 0.75
+    trainer.formal_actor_health_guard_high_throttle_turn_rate = 0.75
+    trainer.formal_actor_health_guard_cooldown_sac_steps = 12
+    trainer._formal_actor_health_window = deque(maxlen=4)
+    trainer._formal_actor_guard_cooldown_until_sac = 0
+    trainer._formal_actor_guard_last_reason = ""
+    trainer._formal_actor_guard_last_metrics = {
+        "bad_terminal_rate": 0.0,
+        "saturated_action_rate": 0.0,
+        "directional_turn_rate": 0.0,
+        "high_throttle_turn_rate": 0.0,
+    }
+    trainer._formal_actor_updates_applied = 2
+    trainer._runtime_event = lambda *args, **kwargs: None
+
+    for _ in range(4):
+        trainer._update_formal_actor_health(
+            {
+                "terminal_reason": "off_drivable_road",
+                "control_throttle": 0.80,
+                "control_steer": -0.50,
+                "route_progress_delta": 0.20,
+                "speed_mps": 5.0,
+            }
+        )
+
+    allowed, active, reason = trainer._formal_actor_health_guard_state()
+    info = trainer._formal_actor_health_guard_info()
+
+    assert allowed is False
+    assert active is True
+    assert "bad_terminal_and_directional_turn_rates" in reason
+    assert info["formal_actor_health_bad_terminal_rate"] == pytest.approx(1.0)
+    assert info["formal_actor_health_saturated_action_rate"] == pytest.approx(0.0)
+    assert info["formal_actor_health_directional_turn_rate"] == pytest.approx(1.0)
+    assert info["formal_actor_health_high_throttle_turn_rate"] == pytest.approx(1.0)
 
 
 def test_formal_resume_enforces_configured_optimizer_lrs_from_legacy_checkpoint():

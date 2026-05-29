@@ -189,18 +189,21 @@ USER_TRAIN_STEPS_PER_ITER = 4
 # 每轮训练对应的环境步跨度：action_repeat=4，因此每个正式动作步更新一次。
 USER_ENV_STEPS_PER_TRAIN_STEP = 4
 
-# actor 更新延迟与间隔：critic/latent 高频更新，actor 低学习率但更快进入正式更新。
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 4096
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 8
+# actor 更新延迟与间隔：critic/latent 高频更新，actor 等 replay 覆盖更稳后再更新。
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 12288
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 32
 
 # actor 健康门控：只暂停 actor 梯度更新，继续采样、replay、latent、critic 更新；
-# 用于处理正式 RL 中满油门/满舵导致连续离路的异常策略坍塌。
+# 用于处理正式 RL 中高油门转向导致连续离路的异常策略坍塌。
 USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = True
 USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 256
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 128
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES = 16
 USER_FORMAL_ACTOR_HEALTH_GUARD_BAD_TERMINAL_RATE = 0.08
 USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE = 0.45
+USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE = 0.20
+USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE = 0.55
+USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE = 0.35
 USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = 768
 
 # 是否只在控制台输出简洁进度。
@@ -276,6 +279,15 @@ USER_RUNTIME_CONFIG = {
     ),
     "formal_actor_health_guard_saturated_action_rate": (
         USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE
+    ),
+    "formal_actor_health_guard_directional_bad_terminal_rate": (
+        USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE
+    ),
+    "formal_actor_health_guard_directional_turn_rate": (
+        USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE
+    ),
+    "formal_actor_health_guard_high_throttle_turn_rate": (
+        USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE
     ),
     "formal_actor_health_guard_cooldown_sac_steps": (
         USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS
@@ -1381,6 +1393,17 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"FORMAL_ACTOR_UPDATE_START_STEPS={USER_FORMAL_ACTOR_UPDATE_START_STEPS}")
     print(f"FORMAL_ACTOR_UPDATE_INTERVAL={USER_FORMAL_ACTOR_UPDATE_INTERVAL}")
     print(
+        "FORMAL_ACTOR_HEALTH_GUARD="
+        f"bad={USER_FORMAL_ACTOR_HEALTH_GUARD_BAD_TERMINAL_RATE} "
+        f"saturated={USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE} "
+        "directional_bad="
+        f"{USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE} "
+        "directional_turn="
+        f"{USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE} "
+        "high_throttle_turn="
+        f"{USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE}"
+    )
+    print(
         "FORMAL_STUCK_GRACE_STEPS="
         f"{USER_ENVIRONMENT_PARAMS.get('stuck_terminal_grace_steps')}"
     )
@@ -1426,6 +1449,12 @@ def _run_formal_rl_preflight(argv=None):
         "formal_actor_update_start_steps="
         f"{USER_FORMAL_ACTOR_UPDATE_START_STEPS} "
         f"formal_actor_update_interval={USER_FORMAL_ACTOR_UPDATE_INTERVAL} "
+        "formal_actor_health_guard_directional_bad_terminal_rate="
+        f"{USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE} "
+        "formal_actor_health_guard_directional_turn_rate="
+        f"{USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE} "
+        "formal_actor_health_guard_high_throttle_turn_rate="
+        f"{USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE} "
         "runtime_stuck_terminal_grace_steps="
         f"{USER_ENVIRONMENT_PARAMS.get('stuck_terminal_grace_steps')} "
         f"formal_adaptive_action_envelope={USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE} "

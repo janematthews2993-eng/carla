@@ -1132,7 +1132,8 @@ class SafetyCriticSlacAlgorithm:
         return t
 
     def update_latent(self, writer):
-        torch.autograd.set_detect_anomaly(True)
+        if bool(getattr(self, "detect_autograd_anomaly", False)):
+            torch.autograd.set_detect_anomaly(True)
 
         self.learning_steps_latent += 1
         state_, action_, reward_, done_, cost_ = self.buffer.sample_latent(self.batch_size_latent)

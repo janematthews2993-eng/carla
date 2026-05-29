@@ -1977,6 +1977,25 @@ def make_algorithm_config(phase, runtime_config):
                     "formal_actor_health_guard_saturated_action_rate",
                     0.45,
                 ),
+                "formal_actor_health_guard_directional_bad_terminal_rate": (
+                    _runtime_optional(
+                        runtime_config,
+                        "formal_actor_health_guard_directional_bad_terminal_rate",
+                        0.20,
+                    )
+                ),
+                "formal_actor_health_guard_directional_turn_rate": _runtime_optional(
+                    runtime_config,
+                    "formal_actor_health_guard_directional_turn_rate",
+                    0.55,
+                ),
+                "formal_actor_health_guard_high_throttle_turn_rate": (
+                    _runtime_optional(
+                        runtime_config,
+                        "formal_actor_health_guard_high_throttle_turn_rate",
+                        0.35,
+                    )
+                ),
                 "formal_actor_health_guard_cooldown_sac_steps": _runtime_optional(
                     runtime_config,
                     "formal_actor_health_guard_cooldown_sac_steps",

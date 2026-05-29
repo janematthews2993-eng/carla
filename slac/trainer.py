@@ -169,6 +169,9 @@ class TrainerSettings:
     formal_actor_health_guard_min_actor_updates: int = 16
     formal_actor_health_guard_bad_terminal_rate: float = 0.08
     formal_actor_health_guard_saturated_action_rate: float = 0.45
+    formal_actor_health_guard_directional_bad_terminal_rate: float = 0.20
+    formal_actor_health_guard_directional_turn_rate: float = 0.55
+    formal_actor_health_guard_high_throttle_turn_rate: float = 0.35
     formal_actor_health_guard_cooldown_sac_steps: int = 768
 
 
@@ -342,6 +345,27 @@ class Trainer:
                 1.0,
             )
         )
+        self.formal_actor_health_guard_directional_bad_terminal_rate = float(
+            np.clip(
+                settings.formal_actor_health_guard_directional_bad_terminal_rate,
+                0.0,
+                1.0,
+            )
+        )
+        self.formal_actor_health_guard_directional_turn_rate = float(
+            np.clip(
+                settings.formal_actor_health_guard_directional_turn_rate,
+                0.0,
+                1.0,
+            )
+        )
+        self.formal_actor_health_guard_high_throttle_turn_rate = float(
+            np.clip(
+                settings.formal_actor_health_guard_high_throttle_turn_rate,
+                0.0,
+                1.0,
+            )
+        )
         self.formal_actor_health_guard_cooldown_sac_steps = max(
             0,
             int(settings.formal_actor_health_guard_cooldown_sac_steps),
@@ -354,6 +378,8 @@ class Trainer:
         self._formal_actor_guard_last_metrics = {
             "bad_terminal_rate": 0.0,
             "saturated_action_rate": 0.0,
+            "directional_turn_rate": 0.0,
+            "high_throttle_turn_rate": 0.0,
         }
         self._formal_actor_updates_applied = 0
         self._last_formal_training_update_wall_time_s = 0.0
@@ -548,6 +574,8 @@ class Trainer:
             "formal_actor_health_guard_reason",
             "formal_actor_health_bad_terminal_rate",
             "formal_actor_health_saturated_action_rate",
+            "formal_actor_health_directional_turn_rate",
+            "formal_actor_health_high_throttle_turn_rate",
             "formal_actor_health_cooldown_remaining_sac",
             "formal_training_update_wall_time_s",
             "formal_visual_pump_between_updates",
@@ -761,10 +789,14 @@ class Trainer:
             or info.get("solid_or_offroad_wheel", False)
         )
         throttle = self._formal_info_float(info, "control_throttle")
-        steer = abs(self._formal_info_float(info, "control_steer"))
+        signed_steer = self._formal_info_float(info, "control_steer")
+        steer = abs(signed_steer)
         progress_delta = self._formal_info_float(info, "route_progress_delta")
         speed_mps = self._formal_info_float(info, "speed_mps")
         saturated_action = throttle >= 0.85 and steer >= 0.70
+        left_turn = signed_steer <= -0.35
+        right_turn = signed_steer >= 0.35
+        high_throttle_turn = throttle >= 0.65 and (left_turn or right_turn)
         low_progress = progress_delta <= 0.03 and speed_mps <= 0.80
         health_window = getattr(self, "_formal_actor_health_window", None)
         if health_window is None:
@@ -773,6 +805,11 @@ class Trainer:
             {
                 "bad_terminal": float(bad_terminal),
                 "saturated_action": float(saturated_action),
+                "left_turn": float(left_turn),
+                "right_turn": float(right_turn),
+                "high_throttle_left_turn": float(throttle >= 0.65 and left_turn),
+                "high_throttle_right_turn": float(throttle >= 0.65 and right_turn),
+                "high_throttle_turn": float(high_throttle_turn),
                 "low_progress": float(low_progress),
             }
         )
@@ -804,22 +841,71 @@ class Trainer:
         saturated_action_rate = float(
             np.mean([row["saturated_action"] for row in window])
         )
+        left_turn_rate = float(np.mean([row["left_turn"] for row in window]))
+        right_turn_rate = float(np.mean([row["right_turn"] for row in window]))
+        directional_turn_rate = max(left_turn_rate, right_turn_rate)
+        high_throttle_left_turn_rate = float(
+            np.mean([row["high_throttle_left_turn"] for row in window])
+        )
+        high_throttle_right_turn_rate = float(
+            np.mean([row["high_throttle_right_turn"] for row in window])
+        )
+        high_throttle_turn_rate = max(
+            high_throttle_left_turn_rate,
+            high_throttle_right_turn_rate,
+        )
         self._formal_actor_guard_last_metrics = {
             "bad_terminal_rate": bad_terminal_rate,
             "saturated_action_rate": saturated_action_rate,
+            "directional_turn_rate": directional_turn_rate,
+            "high_throttle_turn_rate": high_throttle_turn_rate,
         }
-        if (
+        saturated_collapse = (
             bad_terminal_rate
             >= float(getattr(self, "formal_actor_health_guard_bad_terminal_rate", 1.0))
             and saturated_action_rate
             >= float(
                 getattr(self, "formal_actor_health_guard_saturated_action_rate", 1.0)
             )
-        ):
+        )
+        directional_collapse = (
+            bad_terminal_rate
+            >= float(
+                getattr(
+                    self,
+                    "formal_actor_health_guard_directional_bad_terminal_rate",
+                    1.0,
+                )
+            )
+            and directional_turn_rate
+            >= float(
+                getattr(
+                    self,
+                    "formal_actor_health_guard_directional_turn_rate",
+                    1.0,
+                )
+            )
+            and high_throttle_turn_rate
+            >= float(
+                getattr(
+                    self,
+                    "formal_actor_health_guard_high_throttle_turn_rate",
+                    1.0,
+                )
+            )
+        )
+        if saturated_collapse or directional_collapse:
+            reason_prefix = (
+                "bad_terminal_and_saturated_action_rates"
+                if saturated_collapse
+                else "bad_terminal_and_directional_turn_rates"
+            )
             reason = (
-                "bad_terminal_and_saturated_action_rates "
+                f"{reason_prefix} "
                 f"bad_terminal_rate={bad_terminal_rate:.3f} "
-                f"saturated_action_rate={saturated_action_rate:.3f}"
+                f"saturated_action_rate={saturated_action_rate:.3f} "
+                f"directional_turn_rate={directional_turn_rate:.3f} "
+                f"high_throttle_turn_rate={high_throttle_turn_rate:.3f}"
             )
             self._formal_actor_guard_last_reason = reason
             self._formal_actor_guard_cooldown_until_sac = (
@@ -833,6 +919,8 @@ class Trainer:
                     "actor_updates_applied": int(self._formal_actor_updates_applied),
                     "bad_terminal_rate": bad_terminal_rate,
                     "saturated_action_rate": saturated_action_rate,
+                    "directional_turn_rate": directional_turn_rate,
+                    "high_throttle_turn_rate": high_throttle_turn_rate,
                     "cooldown_sac_steps": int(
                         getattr(
                             self,
@@ -867,6 +955,12 @@ class Trainer:
             ),
             "formal_actor_health_saturated_action_rate": float(
                 metrics.get("saturated_action_rate", 0.0)
+            ),
+            "formal_actor_health_directional_turn_rate": float(
+                metrics.get("directional_turn_rate", 0.0)
+            ),
+            "formal_actor_health_high_throttle_turn_rate": float(
+                metrics.get("high_throttle_turn_rate", 0.0)
             ),
             "formal_actor_health_cooldown_remaining_sac": int(cooldown_remaining),
         }
