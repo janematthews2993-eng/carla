@@ -3947,7 +3947,11 @@ class Trainer:
             if step_env % self.eval_interval == 0:
                 self.evaluate(step_env)
                 self.algo.save_model(self.model_dir)
-            if (not formal_random_active) and step_env % 1000 == 0:
+            if (
+                (not formal_random_active)
+                and step_env % 1000 == 0
+                and int(getattr(self.algo, "learning_steps_sac", 0)) > 0
+            ):
                 scheds = list(self.algo.scheds)
                 if self.freeze_latent_during_formal_rl and scheds:
                     scheds = scheds[:-1]
