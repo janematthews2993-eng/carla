@@ -629,13 +629,13 @@ def test_formal_reward_uses_route_goal_and_alignment_components():
     env.terminal_reason = ""
     env.isSuccess = False
     env._last_route_progress_delta = 0.5
-    env._last_route_deviation = 0.2
+    env._last_route_deviation = 0.0
     env.target_speed_mps = 5.0
     env.target_waypoint = SimpleNamespace(lane_width=4.0)
     env.ego = SimpleNamespace(
         get_velocity=lambda: SimpleNamespace(x=2.5, y=0.0, z=0.0)
     )
-    env._get_state = lambda: np.array([0.0, 0.1, 2.5], dtype=np.float32)
+    env._get_state = lambda: np.array([0.0, 0.0, 2.5], dtype=np.float32)
 
     reward = env._get_reward()
 
@@ -648,6 +648,32 @@ def test_formal_reward_uses_route_goal_and_alignment_components():
 
     assert env._get_reward() == pytest.approx(19.99)
     assert env._last_reward_components["reward_goal_success"] == pytest.approx(20.0)
+
+
+def test_formal_reward_gates_progress_when_route_quality_is_bad():
+    env = object.__new__(CarlaEnv)
+    env.update_target = True
+    env.reward_waypoint_update = 1.0
+    env.reward_step = -0.01
+    env.collection_mode = False
+    env.terminal_reason = ""
+    env.isSuccess = False
+    env._last_route_progress_delta = 1.0
+    env._last_route_deviation = 5.0
+    env.target_speed_mps = 5.0
+    env.target_waypoint = SimpleNamespace(lane_width=4.0)
+    env.ego = SimpleNamespace(
+        get_velocity=lambda: SimpleNamespace(x=5.0, y=0.0, z=0.0)
+    )
+    env._get_state = lambda: np.array([0.0, 1.0, 5.0], dtype=np.float32)
+
+    reward = env._get_reward()
+
+    assert reward == pytest.approx(-0.01)
+    assert env._last_reward_components["reward_route_quality"] == pytest.approx(0.0)
+    assert env._last_reward_components["reward_waypoint_update"] == pytest.approx(0.0)
+    assert env._last_reward_components["reward_route_progress"] == pytest.approx(0.0)
+    assert env._last_reward_components["reward_speed_tracking"] == pytest.approx(0.0)
 
 
 def test_total_reward_penalizes_clipped_diagnostic_cost():

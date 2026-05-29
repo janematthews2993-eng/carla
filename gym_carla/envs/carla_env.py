@@ -5306,6 +5306,7 @@ class CarlaEnv(gym.Env):
         components = {
             "reward_waypoint_update": float(r_update),
             "reward_step": float(self.reward_step),
+            "reward_route_quality": 1.0,
             "reward_route_progress": 0.0,
             "reward_goal_success": 0.0,
             "reward_lane_center": 0.0,
@@ -5368,32 +5369,39 @@ class CarlaEnv(gym.Env):
         except Exception:
             front_distance = float("inf")
 
-        components["reward_route_progress"] = float(
-            getattr(self, "reward_route_progress_weight", 0.85)
-        ) * min(1.0, progress_delta)
-        lane_center_width = max(
+        lane_quality_width = max(
             1e-6,
             lane_width
             * float(getattr(self, "reward_lane_center_width_fraction", 0.5)),
         )
+        yaw_limit = max(1e-6, float(getattr(self, "reward_yaw_align_limit", 0.8)))
+        route_quality = min(
+            max(0.0, 1.0 - route_deviation / lane_quality_width),
+            max(0.0, 1.0 - yaw_error / yaw_limit),
+        )
+        components["reward_route_quality"] = float(route_quality)
+        components["reward_waypoint_update"] = float(r_update) * route_quality
+        dense_reward = float(self.reward_step) + components["reward_waypoint_update"]
+        components["reward_route_progress"] = float(
+            getattr(self, "reward_route_progress_weight", 0.85)
+        ) * min(1.0, progress_delta) * route_quality
         components["reward_lane_center"] = float(
             getattr(self, "reward_lane_center_weight", 0.25)
-        ) * max(0.0, 1.0 - route_deviation / lane_center_width)
-        yaw_limit = max(1e-6, float(getattr(self, "reward_yaw_align_limit", 0.8)))
+        ) * max(0.0, 1.0 - route_deviation / lane_quality_width)
         components["reward_yaw_align"] = float(
             getattr(self, "reward_yaw_align_weight", 0.15)
         ) * max(0.0, 1.0 - yaw_error / yaw_limit)
         target_speed = max(1.0, float(getattr(self, "target_speed_mps", 5.0)))
         components["reward_speed_tracking"] = float(
             getattr(self, "reward_speed_tracking_weight", 0.20)
-        ) * max(0.0, 1.0 - abs(speed_mps - target_speed) / target_speed)
+        ) * max(0.0, 1.0 - abs(speed_mps - target_speed) / target_speed) * route_quality
         clearance_distance = max(
             1e-6,
             float(getattr(self, "reward_clearance_distance_m", 10.0)),
         )
         components["reward_clearance_alive"] = float(
             getattr(self, "reward_clearance_alive_weight", 0.08)
-        ) * float(np.clip(front_distance / clearance_distance, 0.0, 1.0))
+        ) * float(np.clip(front_distance / clearance_distance, 0.0, 1.0)) * route_quality
         dense_reward += sum(
             value for key, value in components.items() if key not in (
                 "reward_waypoint_update",
