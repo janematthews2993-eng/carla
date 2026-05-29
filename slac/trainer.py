@@ -448,6 +448,13 @@ class Trainer:
             "cost_training_enabled",
             "learning_steps_sac",
             "learning_steps_latent",
+            "env_step_wall_time_s",
+            "env_steps_per_second",
+            "high_level_steps_per_second",
+            "cuda_device_index",
+            "cuda_memory_allocated_mb",
+            "cuda_memory_reserved_mb",
+            "cuda_max_memory_allocated_mb",
             "actor_lr",
             "critic_lr",
             "safety_critic_lr",
@@ -607,24 +614,56 @@ class Trainer:
         except (AttributeError, TypeError, ValueError):
             return
 
+    def _enforce_optimizer_group_lr(self, optimizer_name, scheduler_name, lr):
+        previous_lr = self._optimizer_lr(optimizer_name)
+        changed = self._set_optimizer_lr(optimizer_name, lr)
+        self._set_scheduler_lr(scheduler_name, lr)
+        return changed, previous_lr
+
     def _enforce_formal_optimizer_learning_rates(self):
         if self.training_phase != "formal_rl":
             return
         lr_sac = getattr(self.algo, "lr_sac", None)
-        if lr_sac is None:
+        lr_latent = getattr(self.algo, "lr_latent", None)
+        lr_lagrange = getattr(self.algo, "lr_lagrange", 0.0)
+        if lr_sac is None or lr_latent is None:
             return
-        actor_lr = max(1e-8, float(lr_sac))
-        previous_actor_lr = self._optimizer_lr("optim_actor")
-        changed = self._set_optimizer_lr("optim_actor", actor_lr)
-        self._set_scheduler_lr("sched_actor", actor_lr)
-        if changed and previous_actor_lr != actor_lr:
+        optimizer_targets = {
+            "actor": ("optim_actor", "sched_actor", max(1e-8, float(lr_sac))),
+            "critic": ("optim_critic", "sched_critic", max(1e-8, float(lr_sac))),
+            "safety_critic": (
+                "optim_safety_critic",
+                "sched_safety_critic",
+                max(1e-8, float(lr_sac)),
+            ),
+            "alpha": ("optim_alpha", "sched_alpha", max(1e-8, float(lr_sac))),
+            "latent": (
+                "optim_latent",
+                "sched_latent",
+                max(1e-8, float(lr_latent)),
+            ),
+            "lagrange": (
+                "optim_lagrange",
+                "sched_lagrange",
+                max(0.0, float(lr_lagrange)),
+            ),
+        }
+        changes = {}
+        for label, (optimizer_name, scheduler_name, target_lr) in optimizer_targets.items():
+            changed, previous_lr = self._enforce_optimizer_group_lr(
+                optimizer_name,
+                scheduler_name,
+                target_lr,
+            )
+            if changed and previous_lr != target_lr:
+                changes[label] = {
+                    "previous_lr": previous_lr,
+                    "lr": target_lr,
+                }
+        if changes:
             self._runtime_event(
-                "formal_actor_lr_enforced",
-                {
-                    "previous_actor_lr": previous_actor_lr,
-                    "actor_lr": actor_lr,
-                    "lr_sac": float(lr_sac),
-                },
+                "formal_optimizer_lrs_enforced",
+                {"optimizer_lrs": changes, "lr_sac": float(lr_sac)},
             )
 
     def _reset_formal_entropy_temperature_for_restart(self):
@@ -674,6 +713,18 @@ class Trainer:
             lr = self._optimizer_lr(optimizer_name)
             if lr is not None:
                 info[field] = lr
+        if torch.cuda.is_available():
+            device_index = torch.cuda.current_device()
+            info["cuda_device_index"] = int(device_index)
+            info["cuda_memory_allocated_mb"] = float(
+                torch.cuda.memory_allocated(device_index) / (1024 * 1024)
+            )
+            info["cuda_memory_reserved_mb"] = float(
+                torch.cuda.memory_reserved(device_index) / (1024 * 1024)
+            )
+            info["cuda_max_memory_allocated_mb"] = float(
+                torch.cuda.max_memory_allocated(device_index) / (1024 * 1024)
+            )
         return info
 
     def _runtime_event(self, event, payload=None):
@@ -2767,14 +2818,21 @@ class Trainer:
 
     def _record_train_step_info(self, step_env):
         info = getattr(self.algo, "last_info", {}) or {}
-        self._write_formal_step_debug(step_env, info)
-        vehicle_summary = self._record_formal_vehicle_monitor(step_env, info)
         now = time()
         elapsed = max(1e-9, now - self._last_env_speed_time)
         step_delta = max(0, int(step_env) - int(self._last_env_speed_step))
         steps_per_second = float(step_delta) / elapsed
         self._last_env_speed_time = now
         self._last_env_speed_step = int(step_env)
+        if isinstance(info, dict):
+            info["env_step_wall_time_s"] = float(elapsed)
+            info["env_steps_per_second"] = steps_per_second
+            info["high_level_steps_per_second"] = steps_per_second / max(
+                1,
+                int(self.action_repeat),
+            )
+        self._write_formal_step_debug(step_env, info)
+        vehicle_summary = self._record_formal_vehicle_monitor(step_env, info)
         episode_summary = getattr(self.algo, "last_episode_summary", None)
         scalar_due = (
             int(step_env) % int(self._formal_scalar_interval_env_steps) == 0
@@ -2885,6 +2943,17 @@ class Trainer:
             "env/zero_throttle_consecutive_steps": info.get("zero_throttle_consecutive_steps"),
             "env/empty_control_consecutive_steps": info.get("empty_control_consecutive_steps"),
             "env/steps_per_second": steps_per_second,
+            "env/high_level_steps_per_second": info.get(
+                "high_level_steps_per_second"
+            ),
+            "runtime/env_step_wall_time_s": info.get("env_step_wall_time_s"),
+            "runtime/cuda_memory_allocated_mb": info.get(
+                "cuda_memory_allocated_mb"
+            ),
+            "runtime/cuda_memory_reserved_mb": info.get("cuda_memory_reserved_mb"),
+            "runtime/cuda_max_memory_allocated_mb": info.get(
+                "cuda_max_memory_allocated_mb"
+            ),
             "env/offroad_terminal_grace_steps": info.get("offroad_terminal_grace_steps"),
             "env/route_deviation_terminal_grace_steps": info.get("route_deviation_terminal_grace_steps"),
             "env/formal_curriculum_total_steps": info.get("formal_curriculum_total_steps"),
@@ -3094,6 +3163,16 @@ class Trainer:
                     )
         if reward_return is not None:
             self._update_formal_reward_window(step_env, reward_return, cost_return)
+
+    def _formal_runtime_training_step_due(
+        self,
+        step_env,
+        episode_summary,
+    ):
+        if episode_summary:
+            return True
+        interval = max(int(self.algo.record_interval), int(self.action_repeat), 1)
+        return int(step_env) % interval == 0
 
     def _update_formal_reward_window(self, step_env, reward_return, cost_return=None):
         del cost_return
@@ -3616,29 +3695,29 @@ class Trainer:
                     t,
                 )
             self._record_train_step_info(step_env)
-            self._runtime_training_step(
-                "formal_rl_training",
-                {
-                    "formal_rl_step": int(train_step),
-                    "formal_rl_env_step": int(step_env),
-                    "collection_step": int(collection_step),
-                    "latent_pretrain_step": int(latent_pretrain_step),
-                    "episode_t": int(t),
-                    "learning_steps_sac": int(getattr(self.algo, "learning_steps_sac", 0)),
-                    "learning_steps_latent": int(
-                        getattr(self.algo, "learning_steps_latent", 0)
-                    ),
-                    "formal_updates_this_step": int(updates_this_step),
-                    "formal_train_steps_per_iter": int(self.train_steps_per_iter),
-                    "formal_update_interval_env_steps": int(
-                        self.env_steps_per_train_step
-                    ),
-                    "info": info,
-                    "episode_summary": getattr(
-                        self.algo, "last_episode_summary", None
-                    ),
-                },
-            )
+            episode_summary = getattr(self.algo, "last_episode_summary", None)
+            if self._formal_runtime_training_step_due(step_env, episode_summary):
+                self._runtime_training_step(
+                    "formal_rl_training",
+                    {
+                        "formal_rl_step": int(train_step),
+                        "formal_rl_env_step": int(step_env),
+                        "collection_step": int(collection_step),
+                        "latent_pretrain_step": int(latent_pretrain_step),
+                        "episode_t": int(t),
+                        "learning_steps_sac": int(getattr(self.algo, "learning_steps_sac", 0)),
+                        "learning_steps_latent": int(
+                            getattr(self.algo, "learning_steps_latent", 0)
+                        ),
+                        "formal_updates_this_step": int(updates_this_step),
+                        "formal_train_steps_per_iter": int(self.train_steps_per_iter),
+                        "formal_update_interval_env_steps": int(
+                            self.env_steps_per_train_step
+                        ),
+                        "info": info,
+                        "episode_summary": episode_summary,
+                    },
+                )
             global_env_step = (collection_step + step) * self.action_repeat
             if bar is not None:
                 bar.set_postfix_str(

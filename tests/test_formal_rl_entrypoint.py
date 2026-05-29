@@ -74,9 +74,9 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         == train_ego_rl.USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS
     )
     assert config["formal_initial_random_exploration_steps"] == 1000
-    assert config["formal_random_min_normalized_accel"] == pytest.approx(0.25)
-    assert config["formal_random_max_normalized_accel"] == pytest.approx(0.60)
-    assert config["formal_random_steer_limit"] == pytest.approx(0.45)
+    assert config["formal_random_min_normalized_accel"] == pytest.approx(-1.00)
+    assert config["formal_random_max_normalized_accel"] == pytest.approx(1.00)
+    assert config["formal_random_steer_limit"] == pytest.approx(1.00)
     assert (
         config["formal_offline_warmup_updates"]
         == train_ego_rl.USER_FORMAL_OFFLINE_WARMUP_UPDATES
@@ -110,7 +110,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_actor_update_interval"]
         == train_ego_rl.USER_FORMAL_ACTOR_UPDATE_INTERVAL
     )
-    assert config["formal_actor_update_interval"] == 600
+    assert config["formal_actor_update_interval"] == 2
     assert config["freeze_latent_during_formal_rl"] is False
     assert config["batch_size_sac"] == 256
     assert config["lr_sac"] == pytest.approx(5e-5)
@@ -767,29 +767,70 @@ def test_formal_rl_update_schedule_uses_configured_frequency():
     assert trainer._formal_train_update_count(16, 24, True) == 0
 
 
-def test_formal_resume_enforces_configured_actor_lr_from_legacy_checkpoint():
-    param = torch.nn.Parameter(torch.zeros(()))
-    optimizer = torch.optim.Adam([param], lr=1e-6)
-    scheduler = torch.optim.lr_scheduler.MultiStepLR(
-        optimizer,
+def test_formal_resume_enforces_configured_optimizer_lrs_from_legacy_checkpoint():
+    def _adam_with_scheduler(lr):
+        param = torch.nn.Parameter(torch.zeros(()))
+        optimizer = torch.optim.Adam([param], lr=lr)
+        scheduler = torch.optim.lr_scheduler.MultiStepLR(
+            optimizer,
+            milestones=[400],
+            gamma=0.5,
+        )
+        return optimizer, scheduler
+
+    optim_actor, sched_actor = _adam_with_scheduler(1e-6)
+    optim_critic, sched_critic = _adam_with_scheduler(1e-3)
+    optim_safety_critic, sched_safety_critic = _adam_with_scheduler(1e-3)
+    optim_alpha, sched_alpha = _adam_with_scheduler(1e-3)
+    optim_latent, sched_latent = _adam_with_scheduler(1e-3)
+    lagrange_param = torch.nn.Parameter(torch.zeros(()))
+    optim_lagrange = torch.optim.SGD([lagrange_param], lr=1e-3)
+    sched_lagrange = torch.optim.lr_scheduler.MultiStepLR(
+        optim_lagrange,
         milestones=[400],
         gamma=0.5,
     )
 
     class DummyAlgo:
-        lr_sac = 1e-4
-        optim_actor = optimizer
-        sched_actor = scheduler
+        pass
+
+    algo = DummyAlgo()
+    algo.lr_sac = 1e-4
+    algo.lr_latent = 2e-4
+    algo.lr_lagrange = 0.0
+    algo.optim_actor = optim_actor
+    algo.sched_actor = sched_actor
+    algo.optim_critic = optim_critic
+    algo.sched_critic = sched_critic
+    algo.optim_safety_critic = optim_safety_critic
+    algo.sched_safety_critic = sched_safety_critic
+    algo.optim_alpha = optim_alpha
+    algo.sched_alpha = sched_alpha
+    algo.optim_latent = optim_latent
+    algo.sched_latent = sched_latent
+    algo.optim_lagrange = optim_lagrange
+    algo.sched_lagrange = sched_lagrange
 
     trainer = object.__new__(Trainer)
     trainer.training_phase = "formal_rl"
-    trainer.algo = DummyAlgo()
+    trainer.algo = algo
     trainer._runtime_event = lambda *args, **kwargs: None
 
     trainer._enforce_formal_optimizer_learning_rates()
 
-    assert optimizer.param_groups[0]["lr"] == pytest.approx(1e-4)
-    assert scheduler.base_lrs == pytest.approx([1e-4])
+    for optimizer, scheduler in (
+        (optim_actor, sched_actor),
+        (optim_critic, sched_critic),
+        (optim_safety_critic, sched_safety_critic),
+        (optim_alpha, sched_alpha),
+    ):
+        assert optimizer.param_groups[0]["lr"] == pytest.approx(1e-4)
+        assert scheduler.base_lrs == pytest.approx([1e-4])
+
+    assert optim_latent.param_groups[0]["lr"] == pytest.approx(2e-4)
+    assert sched_latent.base_lrs == pytest.approx([2e-4])
+    assert optim_lagrange.param_groups[0]["lr"] == pytest.approx(0.0)
+    assert sched_lagrange.base_lrs == pytest.approx([0.0])
 
 
 def test_cost_training_disabled_skips_safety_critic_update():

@@ -41,9 +41,9 @@ def _formal_algo(
     action_prior_weight=0.0,
     adaptive_action_envelope=False,
     actor_update_interval=1,
-    random_min_accel=0.25,
-    random_max_accel=0.60,
-    random_steer_limit=0.45,
+    random_min_accel=-1.0,
+    random_max_accel=1.0,
+    random_steer_limit=1.0,
 ):
     algo = object.__new__(LatentPolicySafetyCriticSlac)
     algo.formal_env_step = formal_env_step
@@ -201,7 +201,7 @@ def test_formal_adaptive_action_envelope_ignores_env_context_even_if_legacy_flag
     assert info["throttle_limited"] is False
 
 
-def test_formal_random_exploration_is_positive_smooth_and_steer_limited(monkeypatch):
+def test_formal_random_exploration_covers_full_action_range_smoothly(monkeypatch):
     algo = _formal_algo()
     algo.rng = np.random.default_rng(7)
     algo.random_action = np.array([0.65, 0.99], dtype=np.float32)
@@ -220,10 +220,11 @@ def test_formal_random_exploration_is_positive_smooth_and_steer_limited(monkeypa
     assert np.isfinite(actions).all()
     assert np.all(actions >= _ActionSpace.low)
     assert np.all(actions <= _ActionSpace.high)
-    assert float(np.min(actions[:, 0])) >= 0.25 - 1e-6
-    assert float(np.max(actions[:, 0])) <= 0.60 + 1e-6
-    assert float(np.max(np.abs(actions[:, 1]))) <= 0.45 + 1e-6
-    assert float(np.max(np.abs(np.diff(actions[:, 0])))) <= 0.07
-    assert float(np.max(np.abs(np.diff(actions[:, 1])))) <= 0.15 * 2 * 0.45 + 1e-6
-    assert np.std(actions[:, 0]) > 0.02
-    assert np.std(actions[:, 1]) > 0.03
+    assert float(np.min(actions[:, 0])) < -0.20
+    assert float(np.max(actions[:, 0])) > 0.20
+    assert float(np.min(actions[:, 1])) < -0.20
+    assert float(np.max(actions[:, 1])) > 0.20
+    assert float(np.max(np.abs(np.diff(actions[:, 0])))) <= 0.15 * 2 * 1.0 + 1e-6
+    assert float(np.max(np.abs(np.diff(actions[:, 1])))) <= 0.15 * 2 * 1.0 + 1e-6
+    assert np.std(actions[:, 0]) > 0.10
+    assert np.std(actions[:, 1]) > 0.10

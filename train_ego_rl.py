@@ -58,9 +58,9 @@ USER_FORMAL_ENVMODEL_RESET_WARMUP = False
 USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 1000
 
 # 正式 RL 初始随机探索动作分布：只影响随机探索采样，不改变正式 actor 输出。
-USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL = 0.25
-USER_FORMAL_RANDOM_MAX_NORMALIZED_ACCEL = 0.60
-USER_FORMAL_RANDOM_STEER_LIMIT = 0.45
+USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL = -1.00
+USER_FORMAL_RANDOM_MAX_NORMALIZED_ACCEL = 1.00
+USER_FORMAL_RANDOM_STEER_LIMIT = 1.00
 
 # 正式 RL 禁止先用小 replay 做离线 SAC；该路径会把随机 actor 推向满舵。
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
@@ -189,9 +189,9 @@ USER_TRAIN_STEPS_PER_ITER = 10
 # 每轮训练对应的环境步跨度：控制环境交互和训练更新的节奏关系。
 USER_ENV_STEPS_PER_TRAIN_STEP = 40
 
-# actor 更新间隔：critic/safety critic 每次更新，actor 每 N 次 SAC 更新一次，避免正式 RL
-# 冷启动后 actor 在少量失败样本上外推到满舵或满刹边界。
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 600
+# actor 更新间隔：按接近标准 SAC 的节奏更新 actor，避免长期使用随机初始化 actor
+# 产生固定右转/高油门错误策略。
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 2
 
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False
