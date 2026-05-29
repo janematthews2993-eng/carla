@@ -1,6 +1,6 @@
 import pytest
 
-from slac.trainer import Trainer
+from slac.trainer import FORMAL_RL_REWARD_COST_RUNTIME_OVERRIDE_CONTRACT_PATHS, Trainer
 
 
 def _trainer_for_contract_migration():
@@ -45,3 +45,10 @@ def test_boundary_checkpoint_contract_migration_rejects_non_boundary(
 
     with pytest.raises(RuntimeError, match="Reward/cost contract mismatch"):
         trainer._validate_checkpoint_contract(payload, "checkpoint.pt")
+
+
+def test_formal_stuck_grace_is_allowed_runtime_contract_override():
+    assert (
+        "terminal.formal_no_progress_stuck.grace_steps"
+        in FORMAL_RL_REWARD_COST_RUNTIME_OVERRIDE_CONTRACT_PATHS
+    )
