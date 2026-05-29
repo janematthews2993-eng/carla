@@ -691,30 +691,30 @@ USER_REWARD_GOAL_SUCCESS = 20.0
 USER_DENSE_REWARD_CLIP_LOW = -5.0
 USER_DENSE_REWARD_CLIP_HIGH = 4.0
 USER_COST_TRAINING_ENABLED = False
-USER_TOTAL_REWARD_COST_PENALTY_WEIGHT = 0.35
-USER_TOTAL_REWARD_COST_CLIP = 100.0
-USER_TOTAL_REWARD_CLIP_LOW = -35.0
+USER_TOTAL_REWARD_COST_PENALTY_WEIGHT = 0.60
+USER_TOTAL_REWARD_COST_CLIP = 180.0
+USER_TOTAL_REWARD_CLIP_LOW = -80.0
 USER_TOTAL_REWARD_CLIP_HIGH = 30.0
 USER_TOTAL_REWARD_EMA_WINDOW = 50
 USER_COST_COLLISION_VALUE = 100.0  # 碰撞/NPC 碰撞 cost，对齐下载目录量级。
 USER_COST_OUT_VALUE = 1.0  # 越界连续提示 cost。
 USER_COST_OUT_LANE_WIDTH_MULTIPLIER = 1.5  # 车道宽度越界倍率。
-USER_COST_FAST_VALUE = 20.0  # 超速 cost 上限。
-USER_COST_SPEED_GAIN = 2.4
+USER_COST_FAST_VALUE = 30.0  # 超速 cost 上限。
+USER_COST_SPEED_GAIN = 3.0
 USER_COST_LAT_VALUE = 5.0  # 横向加速度 cost 上限。
 USER_COST_LAT_GAIN = 0.25
 USER_COST_LAT_ACCEL_THRESHOLD = 4.0  # 横向加速度阈值。
-USER_COST_STEER_VALUE = 3.0  # 大转向单独 cost，避免满舵被误学成高回报。
+USER_COST_STEER_VALUE = 6.0  # 大转向单独 cost，避免满舵被误学成高回报。
 USER_COST_STEER_SQUARED_THRESHOLD = 0.09  # 转向平方阈值。
-USER_COST_TERMINAL_OUT_VALUE = 120.0
+USER_COST_TERMINAL_OUT_VALUE = 180.0
 USER_COST_BOUNDARY_WARNING_VALUE = 8.0
-USER_COST_ROUTE_TRACKING_MAX = 5.0
-USER_COST_ROUTE_TRACKING_GAIN = 1.8
+USER_COST_ROUTE_TRACKING_MAX = 8.0
+USER_COST_ROUTE_TRACKING_GAIN = 3.0
 USER_COST_ROUTE_TRACKING_MARGIN_M = 0.45
 USER_COST_LANE_MARGIN_MAX = 3.0
 USER_COST_LANE_MARGIN_WIDTH_FRACTION = 0.5
-USER_COST_YAW_ERROR_MAX = 3.0
-USER_COST_YAW_ERROR_GAIN = 2.8
+USER_COST_YAW_ERROR_MAX = 5.0
+USER_COST_YAW_ERROR_GAIN = 4.0
 USER_COST_YAW_ERROR_THRESHOLD_RAD = 0.25
 USER_COST_NEAR_COLLISION_BASE = 0.0
 USER_COST_NEAR_COLLISION_GAIN = 2.5
@@ -724,7 +724,7 @@ USER_COST_NEAR_COLLISION_TTC_S = 1.5
 USER_COST_ACTION_SMOOTH_MAX = 8.0
 USER_COST_ACTION_SMOOTH_DELTA_ACCEL_GAIN = 0.20
 USER_COST_ACTION_SMOOTH_DELTA_STEER_GAIN = 1.20
-USER_COST_ACTION_SMOOTH_STEER_GAIN = 3.00
+USER_COST_ACTION_SMOOTH_STEER_GAIN = 5.00
 USER_COST_STUCK_TERMINAL_VALUE = 45.0
 USER_DESTINATION_SUCCESS_DISTANCE_M = 5.0  # 到达终点判定距离，单位米。
 USER_SOLID_LANE_MARKING_TYPES = [
@@ -1952,6 +1952,35 @@ def make_algorithm_config(phase, runtime_config):
                 ),
                 "formal_actor_update_interval": _runtime_optional(
                     runtime_config, "formal_actor_update_interval", 1
+                ),
+                "formal_actor_health_guard_enabled": _runtime_optional(
+                    runtime_config, "formal_actor_health_guard_enabled", False
+                ),
+                "formal_actor_health_guard_window": _runtime_optional(
+                    runtime_config, "formal_actor_health_guard_window", 256
+                ),
+                "formal_actor_health_guard_min_samples": _runtime_optional(
+                    runtime_config, "formal_actor_health_guard_min_samples", 128
+                ),
+                "formal_actor_health_guard_min_actor_updates": _runtime_optional(
+                    runtime_config,
+                    "formal_actor_health_guard_min_actor_updates",
+                    16,
+                ),
+                "formal_actor_health_guard_bad_terminal_rate": _runtime_optional(
+                    runtime_config,
+                    "formal_actor_health_guard_bad_terminal_rate",
+                    0.08,
+                ),
+                "formal_actor_health_guard_saturated_action_rate": _runtime_optional(
+                    runtime_config,
+                    "formal_actor_health_guard_saturated_action_rate",
+                    0.45,
+                ),
+                "formal_actor_health_guard_cooldown_sac_steps": _runtime_optional(
+                    runtime_config,
+                    "formal_actor_health_guard_cooldown_sac_steps",
+                    768,
                 ),
                 "freeze_latent_during_formal_rl": (
                     _runtime_value(runtime_config, "freeze_latent_during_formal_rl")

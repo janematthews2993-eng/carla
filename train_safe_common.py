@@ -1017,6 +1017,29 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_actor_update_interval must be >= 1."
             )
+        if int(config.get("formal_actor_health_guard_window", 1)) < 1:
+            raise ValueError(
+                "train_ego_rl.py formal_actor_health_guard_window must be >= 1."
+            )
+        if int(config.get("formal_actor_health_guard_min_samples", 1)) < 1:
+            raise ValueError(
+                "train_ego_rl.py formal_actor_health_guard_min_samples must be >= 1."
+            )
+        if int(config.get("formal_actor_health_guard_min_actor_updates", 0)) < 0:
+            raise ValueError(
+                "train_ego_rl.py formal_actor_health_guard_min_actor_updates must be >= 0."
+            )
+        for name in (
+            "formal_actor_health_guard_bad_terminal_rate",
+            "formal_actor_health_guard_saturated_action_rate",
+        ):
+            value = float(config.get(name, 0.0))
+            if value < 0.0 or value > 1.0:
+                raise ValueError(f"train_ego_rl.py {name} must be in [0, 1].")
+        if int(config.get("formal_actor_health_guard_cooldown_sac_steps", 0)) < 0:
+            raise ValueError(
+                "train_ego_rl.py formal_actor_health_guard_cooldown_sac_steps must be >= 0."
+            )
         if bool(config.get("freeze_latent_during_formal_rl", False)):
             raise ValueError(
                 "train_ego_rl.py formal SAC must continue updating latent/envmodel."
@@ -1291,6 +1314,27 @@ def _run_scenario(args, scenario, device):
             ),
             freeze_latent_during_formal_rl=bool(
                 config.get("freeze_latent_during_formal_rl", False)
+            ),
+            formal_actor_health_guard_enabled=bool(
+                config.get("formal_actor_health_guard_enabled", False)
+            ),
+            formal_actor_health_guard_window=int(
+                config.get("formal_actor_health_guard_window", 1)
+            ),
+            formal_actor_health_guard_min_samples=int(
+                config.get("formal_actor_health_guard_min_samples", 1)
+            ),
+            formal_actor_health_guard_min_actor_updates=int(
+                config.get("formal_actor_health_guard_min_actor_updates", 0)
+            ),
+            formal_actor_health_guard_bad_terminal_rate=float(
+                config.get("formal_actor_health_guard_bad_terminal_rate", 1.0)
+            ),
+            formal_actor_health_guard_saturated_action_rate=float(
+                config.get("formal_actor_health_guard_saturated_action_rate", 1.0)
+            ),
+            formal_actor_health_guard_cooldown_sac_steps=int(
+                config.get("formal_actor_health_guard_cooldown_sac_steps", 0)
             ),
         ),
     )

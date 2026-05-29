@@ -23,6 +23,7 @@ from slac.algo import (
     CRITIC_MODEL_FILE,
     LATENT_MODEL_FILE,
     SAFETY_CRITIC_MODEL_FILE,
+    _formal_actor_lr,
 )
 from slac.utils import sample_reproduction_sensors
 
@@ -162,6 +163,13 @@ class TrainerSettings:
     formal_bc_warmup_updates: int = 0
     formal_critic_warmup_updates: int = 0
     freeze_latent_during_formal_rl: bool = False
+    formal_actor_health_guard_enabled: bool = False
+    formal_actor_health_guard_window: int = 256
+    formal_actor_health_guard_min_samples: int = 128
+    formal_actor_health_guard_min_actor_updates: int = 16
+    formal_actor_health_guard_bad_terminal_rate: float = 0.08
+    formal_actor_health_guard_saturated_action_rate: float = 0.45
+    formal_actor_health_guard_cooldown_sac_steps: int = 768
 
 
 class Trainer:
@@ -309,6 +317,45 @@ class Trainer:
         self._formal_episode_window = deque(maxlen=self.total_reward_ema_window)
         self._total_reward_ema = None
         self._formal_action_window = deque(maxlen=500)
+        self.formal_actor_health_guard_enabled = bool(
+            settings.formal_actor_health_guard_enabled
+        )
+        self.formal_actor_health_guard_window = max(
+            1,
+            int(settings.formal_actor_health_guard_window),
+        )
+        self.formal_actor_health_guard_min_samples = max(
+            1,
+            int(settings.formal_actor_health_guard_min_samples),
+        )
+        self.formal_actor_health_guard_min_actor_updates = max(
+            0,
+            int(settings.formal_actor_health_guard_min_actor_updates),
+        )
+        self.formal_actor_health_guard_bad_terminal_rate = float(
+            np.clip(settings.formal_actor_health_guard_bad_terminal_rate, 0.0, 1.0)
+        )
+        self.formal_actor_health_guard_saturated_action_rate = float(
+            np.clip(
+                settings.formal_actor_health_guard_saturated_action_rate,
+                0.0,
+                1.0,
+            )
+        )
+        self.formal_actor_health_guard_cooldown_sac_steps = max(
+            0,
+            int(settings.formal_actor_health_guard_cooldown_sac_steps),
+        )
+        self._formal_actor_health_window = deque(
+            maxlen=self.formal_actor_health_guard_window
+        )
+        self._formal_actor_guard_cooldown_until_sac = 0
+        self._formal_actor_guard_last_reason = ""
+        self._formal_actor_guard_last_metrics = {
+            "bad_terminal_rate": 0.0,
+            "saturated_action_rate": 0.0,
+        }
+        self._formal_actor_updates_applied = 0
         self._formal_reward_window_name = "Formal RL Total Reward"
         self._formal_reward_window_ready = False
         self._vehicle_monitor_state = {}
@@ -495,6 +542,11 @@ class Trainer:
             "formal_actor_update_start_steps",
             "formal_actor_update_interval",
             "formal_actor_updated_this_step",
+            "formal_actor_health_guard_active",
+            "formal_actor_health_guard_reason",
+            "formal_actor_health_bad_terminal_rate",
+            "formal_actor_health_saturated_action_rate",
+            "formal_actor_health_cooldown_remaining_sac",
             "cost_training_enabled",
             "learning_steps_sac",
             "learning_steps_latent",
@@ -644,8 +696,153 @@ class Trainer:
             if not self.freeze_latent_during_formal_rl:
                 self.algo.update_latent(self.writer)
             update_sac(self.writer)
+            if bool(getattr(self.algo, "last_actor_update_applied", False)):
+                self._formal_actor_updates_applied = (
+                    int(getattr(self, "_formal_actor_updates_applied", 0)) + 1
+                )
             completed += 1
         return completed
+
+    @staticmethod
+    def _formal_info_float(info, name, default=0.0):
+        try:
+            return float(info.get(name, default))
+        except (AttributeError, TypeError, ValueError):
+            return float(default)
+
+    def _update_formal_actor_health(self, info):
+        if not bool(
+            getattr(self, "formal_actor_health_guard_enabled", False)
+        ) or not isinstance(info, dict):
+            return
+        terminal_reason = str(info.get("terminal_reason", "") or "")
+        bad_terminal_reasons = {
+            "collision",
+            "off_drivable_road",
+            "route_deviation",
+            "solid_line_touch",
+            "solid_or_offroad_route_deviation",
+            "solid_or_offroad_wheel",
+            "actor_brake_no_progress_stuck",
+            "idle_no_action_stuck",
+        }
+        bad_terminal = bool(
+            terminal_reason in bad_terminal_reasons
+            or info.get("is_collision", False)
+            or info.get("is_offroad", False)
+            or info.get("route_deviation", False)
+            or info.get("solid_or_offroad_wheel", False)
+        )
+        throttle = self._formal_info_float(info, "control_throttle")
+        steer = abs(self._formal_info_float(info, "control_steer"))
+        progress_delta = self._formal_info_float(info, "route_progress_delta")
+        speed_mps = self._formal_info_float(info, "speed_mps")
+        saturated_action = throttle >= 0.85 and steer >= 0.70
+        low_progress = progress_delta <= 0.03 and speed_mps <= 0.80
+        health_window = getattr(self, "_formal_actor_health_window", None)
+        if health_window is None:
+            return
+        health_window.append(
+            {
+                "bad_terminal": float(bad_terminal),
+                "saturated_action": float(saturated_action),
+                "low_progress": float(low_progress),
+            }
+        )
+
+    def _formal_actor_health_guard_state(self):
+        if not bool(getattr(self, "formal_actor_health_guard_enabled", False)):
+            return True, False, ""
+        sac_step = int(getattr(self.algo, "learning_steps_sac", 0))
+        cooldown_remaining = max(
+            0,
+            int(getattr(self, "_formal_actor_guard_cooldown_until_sac", 0))
+            - sac_step,
+        )
+        if cooldown_remaining > 0:
+            return False, True, getattr(self, "_formal_actor_guard_last_reason", "")
+        if (
+            int(getattr(self, "_formal_actor_updates_applied", 0))
+            < int(getattr(self, "formal_actor_health_guard_min_actor_updates", 0))
+        ):
+            return True, False, ""
+        window = list(getattr(self, "_formal_actor_health_window", ()))
+        min_samples = min(
+            int(getattr(self, "formal_actor_health_guard_min_samples", 1)),
+            int(getattr(self, "formal_actor_health_guard_window", 1)),
+        )
+        if len(window) < min_samples:
+            return True, False, ""
+        bad_terminal_rate = float(np.mean([row["bad_terminal"] for row in window]))
+        saturated_action_rate = float(
+            np.mean([row["saturated_action"] for row in window])
+        )
+        self._formal_actor_guard_last_metrics = {
+            "bad_terminal_rate": bad_terminal_rate,
+            "saturated_action_rate": saturated_action_rate,
+        }
+        if (
+            bad_terminal_rate
+            >= float(getattr(self, "formal_actor_health_guard_bad_terminal_rate", 1.0))
+            and saturated_action_rate
+            >= float(
+                getattr(self, "formal_actor_health_guard_saturated_action_rate", 1.0)
+            )
+        ):
+            reason = (
+                "bad_terminal_and_saturated_action_rates "
+                f"bad_terminal_rate={bad_terminal_rate:.3f} "
+                f"saturated_action_rate={saturated_action_rate:.3f}"
+            )
+            self._formal_actor_guard_last_reason = reason
+            self._formal_actor_guard_cooldown_until_sac = (
+                sac_step
+                + int(getattr(self, "formal_actor_health_guard_cooldown_sac_steps", 0))
+            )
+            self._runtime_event(
+                "formal_actor_health_guard_cooldown",
+                {
+                    "learning_steps_sac": sac_step,
+                    "actor_updates_applied": int(self._formal_actor_updates_applied),
+                    "bad_terminal_rate": bad_terminal_rate,
+                    "saturated_action_rate": saturated_action_rate,
+                    "cooldown_sac_steps": int(
+                        getattr(
+                            self,
+                            "formal_actor_health_guard_cooldown_sac_steps",
+                            0,
+                        )
+                    ),
+                },
+            )
+            return False, True, reason
+        return True, False, ""
+
+    def _formal_actor_health_guard_info(self):
+        sac_step = int(getattr(self.algo, "learning_steps_sac", 0))
+        cooldown_remaining = max(
+            0,
+            int(getattr(self, "_formal_actor_guard_cooldown_until_sac", 0))
+            - sac_step,
+        )
+        metrics = dict(getattr(self, "_formal_actor_guard_last_metrics", {}))
+        return {
+            "formal_actor_health_guard_active": bool(cooldown_remaining > 0),
+            "formal_actor_health_guard_reason": getattr(
+                self,
+                "_formal_actor_guard_last_reason",
+                "",
+            )
+            if cooldown_remaining > 0
+            else "",
+            "formal_actor_health_bad_terminal_rate": float(
+                metrics.get("bad_terminal_rate", 0.0)
+            ),
+            "formal_actor_health_saturated_action_rate": float(
+                metrics.get("saturated_action_rate", 0.0)
+            ),
+            "formal_actor_health_cooldown_remaining_sac": int(cooldown_remaining),
+        }
 
     def _optimizer_lr(self, optimizer_name):
         optimizer = getattr(self.algo, optimizer_name, None)
@@ -687,7 +884,7 @@ class Trainer:
         if lr_sac is None or lr_latent is None:
             return
         optimizer_targets = {
-            "actor": ("optim_actor", "sched_actor", max(1e-8, float(lr_sac))),
+            "actor": ("optim_actor", "sched_actor", _formal_actor_lr(lr_sac)),
             "critic": ("optim_critic", "sched_critic", max(1e-8, float(lr_sac))),
             "safety_critic": (
                 "optim_safety_critic",
@@ -881,6 +1078,7 @@ class Trainer:
         info["formal_actor_updated_this_step"] = bool(
             getattr(self.algo, "last_actor_update_applied", False)
         )
+        info.update(self._formal_actor_health_guard_info())
         info["cost_training_enabled"] = bool(
             getattr(self.algo, "cost_training_enabled", False)
         )
@@ -3944,7 +4142,13 @@ class Trainer:
             finally:
                 if set_formal_random is not None:
                     set_formal_random(False)
-            updates_this_step = self._run_formal_training_updates(t, updates_this_step)
+            self._update_formal_actor_health(getattr(self.algo, "last_info", {}) or {})
+            actor_update_allowed, _, _ = self._formal_actor_health_guard_state()
+            updates_this_step = self._run_formal_training_updates(
+                t,
+                updates_this_step,
+                update_actor=actor_update_allowed,
+            )
 
             train_step = step
             info = self._annotate_formal_learning_info(

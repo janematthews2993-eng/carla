@@ -182,16 +182,26 @@ USER_GRAD_CLIP_NORM = 10.0
 # 目标网络软更新系数：控制 critic 目标网络更新速度。
 USER_TAU = 5e-3
 
-# 每轮训练的梯度更新步数：避免早期坏样本被重复过拟合，同时减轻 CARLA 卡顿。
-USER_TRAIN_STEPS_PER_ITER = 1
+# 每轮训练的梯度更新步数：对齐下载版 100/100 的平均更新密度，
+# 每个 action_repeat 高层交互后执行 4 次 latent/critic/SAC 更新。
+USER_TRAIN_STEPS_PER_ITER = 4
 
 # 每轮训练对应的环境步跨度：action_repeat=4，因此每个正式动作步更新一次。
 USER_ENV_STEPS_PER_TRAIN_STEP = 4
 
-# actor 更新延迟与间隔：先让 critic 累积足够在线正式 RL 失败/成功对比样本，
-# 再低频更新 actor，避免早期小 replay 把策略推到无进展或离路边界。
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 8192
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 16
+# actor 更新延迟与间隔：critic/latent 高频更新，actor 低学习率但更快进入正式更新。
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 4096
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 8
+
+# actor 健康门控：只暂停 actor 梯度更新，继续采样、replay、latent、critic 更新；
+# 用于处理正式 RL 中满油门/满舵导致连续离路的异常策略坍塌。
+USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = True
+USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 256
+USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 128
+USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES = 16
+USER_FORMAL_ACTOR_HEALTH_GUARD_BAD_TERMINAL_RATE = 0.08
+USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE = 0.45
+USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = 768
 
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False
@@ -253,6 +263,23 @@ USER_RUNTIME_CONFIG = {
     "env_steps_per_train_step": USER_ENV_STEPS_PER_TRAIN_STEP,
     "formal_actor_update_start_steps": USER_FORMAL_ACTOR_UPDATE_START_STEPS,
     "formal_actor_update_interval": USER_FORMAL_ACTOR_UPDATE_INTERVAL,
+    "formal_actor_health_guard_enabled": USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED,
+    "formal_actor_health_guard_window": USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW,
+    "formal_actor_health_guard_min_samples": (
+        USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES
+    ),
+    "formal_actor_health_guard_min_actor_updates": (
+        USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES
+    ),
+    "formal_actor_health_guard_bad_terminal_rate": (
+        USER_FORMAL_ACTOR_HEALTH_GUARD_BAD_TERMINAL_RATE
+    ),
+    "formal_actor_health_guard_saturated_action_rate": (
+        USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE
+    ),
+    "formal_actor_health_guard_cooldown_sac_steps": (
+        USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS
+    ),
     "rl_training_start_button": USER_RL_TRAINING_START_BUTTON,
     "rl_training_start_button_options": USER_RL_TRAINING_START_BUTTON_OPTIONS,
     "console_progress_only": USER_CONSOLE_PROGRESS_ONLY,
