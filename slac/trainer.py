@@ -1,4 +1,5 @@
 import cv2
+import copy
 import csv
 import errno
 import hashlib
@@ -682,6 +683,105 @@ class Trainer:
         self._runtime_event(
             "formal_entropy_temperature_reset",
             {"start_alpha": float(start_alpha)},
+        )
+
+    def _snapshot_formal_control_state(self):
+        if self.training_phase != "formal_rl":
+            return None
+        model_names = (
+            "actor",
+            "critic",
+            "critic_target",
+            "safety_critic",
+            "safety_critic_target",
+        )
+        optimizer_names = (
+            "optim_actor",
+            "optim_critic",
+            "optim_safety_critic",
+            "optim_alpha",
+            "optim_lagrange",
+        )
+        scheduler_names = (
+            "sched_actor",
+            "sched_critic",
+            "sched_safety_critic",
+            "sched_alpha",
+            "sched_lagrange",
+        )
+        state = {
+            "models": {
+                name: copy.deepcopy(getattr(self.algo, name).state_dict())
+                for name in model_names
+                if hasattr(self.algo, name)
+            },
+            "optimizers": {
+                name: copy.deepcopy(getattr(self.algo, name).state_dict())
+                for name in optimizer_names
+                if hasattr(self.algo, name)
+            },
+            "schedulers": {
+                name: copy.deepcopy(getattr(self.algo, name).state_dict())
+                for name in scheduler_names
+                if hasattr(self.algo, name)
+            },
+            "learning_steps_sac": int(getattr(self.algo, "learning_steps_sac", 0)),
+            "random_action": np.array(
+                getattr(self.algo, "random_action", []),
+                dtype=np.float32,
+                copy=True,
+            ),
+        }
+        if hasattr(self.algo, "log_alpha"):
+            state["log_alpha"] = self.algo.log_alpha.detach().clone()
+        if hasattr(self.algo, "raw_lag"):
+            state["raw_lag"] = self.algo.raw_lag.detach().clone()
+        return state
+
+    def _restore_formal_control_state(self, state):
+        if self.training_phase != "formal_rl" or not state:
+            return
+        for name, model_state in state.get("models", {}).items():
+            if hasattr(self.algo, name):
+                getattr(self.algo, name).load_state_dict(model_state)
+        if "log_alpha" in state and hasattr(self.algo, "log_alpha"):
+            self.algo.log_alpha.data.copy_(state["log_alpha"].to(self.algo.device))
+        if "raw_lag" in state and hasattr(self.algo, "raw_lag"):
+            self.algo.raw_lag.data.copy_(state["raw_lag"].to(self.algo.device))
+        with torch.no_grad():
+            if hasattr(self.algo, "log_alpha"):
+                self.algo.alpha = self.algo.log_alpha.exp()
+        if hasattr(self.algo, "raw_lag"):
+            self.algo.lagrange = torch.nn.functional.softplus(self.algo.raw_lag)
+            clamp_lagrange = getattr(self.algo, "_clamp_lagrange", None)
+            if clamp_lagrange is not None:
+                clamp_lagrange()
+        for name, optimizer_state in state.get("optimizers", {}).items():
+            if hasattr(self.algo, name):
+                optimizer = getattr(self.algo, name)
+                optimizer.load_state_dict(optimizer_state)
+                self._optimizer_to_device(optimizer)
+        for name, scheduler_state in state.get("schedulers", {}).items():
+            if hasattr(self.algo, name):
+                getattr(self.algo, name).load_state_dict(scheduler_state)
+        self.algo.learning_steps_sac = int(state.get("learning_steps_sac", 0))
+        if "random_action" in state:
+            self.algo.random_action = np.array(
+                state["random_action"],
+                dtype=np.float32,
+                copy=True,
+            )
+        self.algo.episode_costreturn = 0
+        self.algo.episode_rewardreturn = 0
+        if hasattr(self.algo, "episode_length"):
+            self.algo.episode_length = 0
+        self._enforce_formal_optimizer_learning_rates()
+        self._runtime_event(
+            "formal_control_state_reset",
+            {
+                "reason": "fresh_formal_rl_actor_critic_start",
+                "models": sorted(state.get("models", {}).keys()),
+            },
         )
 
     def _annotate_formal_learning_info(self, info, updates_this_step):
@@ -2012,7 +2112,9 @@ class Trainer:
             raise RuntimeError(
                 f"Formal RL handoff checkpoint has no algo state: {handoff_path}"
             )
+        fresh_control_state = self._snapshot_formal_control_state()
         self._restore_algo_state(handoff_algo)
+        self._restore_formal_control_state(fresh_control_state)
         self._reset_formal_entropy_temperature_for_restart()
         self._restore_random_state(handoff_payload)
         self.algo.buffer = replay_payload["buffer"]

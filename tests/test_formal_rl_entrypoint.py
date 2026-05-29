@@ -3,6 +3,7 @@ import json
 import os
 import sys
 
+import numpy as np
 import pytest
 import torch
 
@@ -831,6 +832,72 @@ def test_formal_resume_enforces_configured_optimizer_lrs_from_legacy_checkpoint(
     assert sched_latent.base_lrs == pytest.approx([2e-4])
     assert optim_lagrange.param_groups[0]["lr"] == pytest.approx(0.0)
     assert sched_lagrange.base_lrs == pytest.approx([0.0])
+
+
+def test_formal_restart_restores_fresh_actor_critic_control_state():
+    class DummyAlgo:
+        pass
+
+    algo = DummyAlgo()
+    algo.device = torch.device("cpu")
+    algo.lr_sac = 5e-5
+    algo.lr_latent = 1e-4
+    algo.lr_lagrange = 0.0
+    algo.actor = torch.nn.Linear(2, 2)
+    algo.critic = torch.nn.Linear(2, 2)
+    algo.critic_target = torch.nn.Linear(2, 2)
+    algo.safety_critic = torch.nn.Linear(2, 2)
+    algo.safety_critic_target = torch.nn.Linear(2, 2)
+    algo.log_alpha = torch.tensor([0.0], requires_grad=True)
+    algo.raw_lag = torch.tensor([0.0], requires_grad=True)
+    algo.alpha = algo.log_alpha.exp()
+    algo.lagrange = torch.nn.functional.softplus(algo.raw_lag)
+    algo.optim_actor = torch.optim.Adam(algo.actor.parameters(), lr=5e-5)
+    algo.optim_critic = torch.optim.Adam(algo.critic.parameters(), lr=5e-5)
+    algo.optim_safety_critic = torch.optim.Adam(algo.safety_critic.parameters(), lr=5e-5)
+    algo.optim_alpha = torch.optim.Adam([algo.log_alpha], lr=5e-5)
+    algo.optim_lagrange = torch.optim.SGD([algo.raw_lag], lr=0.0)
+    algo.sched_actor = torch.optim.lr_scheduler.MultiStepLR(algo.optim_actor, [400])
+    algo.sched_critic = torch.optim.lr_scheduler.MultiStepLR(algo.optim_critic, [400])
+    algo.sched_safety_critic = torch.optim.lr_scheduler.MultiStepLR(
+        algo.optim_safety_critic,
+        [400],
+    )
+    algo.sched_alpha = torch.optim.lr_scheduler.MultiStepLR(algo.optim_alpha, [400])
+    algo.sched_lagrange = torch.optim.lr_scheduler.MultiStepLR(
+        algo.optim_lagrange,
+        [400],
+    )
+    algo.learning_steps_sac = 0
+    algo.random_action = np.array([0.65, 0.0], dtype=np.float32)
+    algo.episode_costreturn = 0
+    algo.episode_rewardreturn = 0
+    algo.episode_length = 0
+
+    trainer = object.__new__(Trainer)
+    trainer.training_phase = "formal_rl"
+    trainer.algo = algo
+    trainer._runtime_event = lambda *args, **kwargs: None
+
+    fresh_state = trainer._snapshot_formal_control_state()
+    fresh_actor = {
+        key: value.detach().clone()
+        for key, value in algo.actor.state_dict().items()
+    }
+    with torch.no_grad():
+        for parameter in algo.actor.parameters():
+            parameter.add_(10.0)
+        for parameter in algo.critic.parameters():
+            parameter.add_(10.0)
+    algo.learning_steps_sac = 999
+    algo.random_action = np.array([-1.0, 1.0], dtype=np.float32)
+
+    trainer._restore_formal_control_state(fresh_state)
+
+    for key, value in algo.actor.state_dict().items():
+        assert torch.equal(value, fresh_actor[key])
+    assert algo.learning_steps_sac == 0
+    assert np.allclose(algo.random_action, np.array([0.65, 0.0], dtype=np.float32))
 
 
 def test_cost_training_disabled_skips_safety_critic_update():
