@@ -33,14 +33,14 @@ def test_formal_policy_initial_exploration_std_is_not_collapsed():
         actions, _ = policy.sample(feature)
 
     assert POLICY_LOG_STD_MIN == pytest.approx(-4.50)
-    assert POLICY_LOG_STD_MAX == pytest.approx(-0.75)
-    assert POLICY_LOG_STD_INIT == pytest.approx(-1.35)
-    assert 0.18 < float(actions[:, 0].std()) < 0.36
-    assert 0.18 < float(actions[:, 1].std()) < 0.36
-    assert float(actions[:, 0].min()) < -0.45
-    assert float(actions[:, 0].max()) > 0.45
-    assert float(actions[:, 1].min()) < -0.45
-    assert float(actions[:, 1].max()) > 0.45
+    assert POLICY_LOG_STD_MAX == pytest.approx(-1.00)
+    assert POLICY_LOG_STD_INIT == pytest.approx(-1.80)
+    assert 0.11 < float(actions[:, 0].std()) < 0.24
+    assert 0.11 < float(actions[:, 1].std()) < 0.24
+    assert float(actions[:, 0].min()) < -0.30
+    assert float(actions[:, 0].max()) > 0.30
+    assert float(actions[:, 1].min()) < -0.30
+    assert float(actions[:, 1].max()) > 0.30
 
 
 def test_formal_actor_update_interval_delays_actor_updates():

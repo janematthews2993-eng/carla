@@ -165,7 +165,7 @@ USER_LR_SAC = 1e-4
 USER_LR_LATENT = 1e-4
 
 # 初始熵系数：控制 SAC 探索熵项初值。
-USER_START_ALPHA = 1e-1
+USER_START_ALPHA = 5e-2
 
 # 正式 RL 不训练 safety critic / lagrange。
 USER_START_LAGRANGE = 0.0
@@ -182,8 +182,8 @@ USER_GRAD_CLIP_NORM = 10.0
 # 目标网络软更新系数：控制 critic 目标网络更新速度。
 USER_TAU = 5e-3
 
-# 每轮训练的梯度更新步数：CARLA 为主要瓶颈，适度增加 GPU 更新提升样本利用率。
-USER_TRAIN_STEPS_PER_ITER = 2
+# 每轮训练的梯度更新步数：避免早期坏样本被重复过拟合，同时减轻 CARLA 卡顿。
+USER_TRAIN_STEPS_PER_ITER = 1
 
 # 每轮训练对应的环境步跨度：action_repeat=4，因此每个正式动作步更新一次。
 USER_ENV_STEPS_PER_TRAIN_STEP = 4
