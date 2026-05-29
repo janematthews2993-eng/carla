@@ -5662,8 +5662,8 @@ class CarlaEnv(gym.Env):
                     "ttc_s": float(getattr(self, "cost_near_collision_ttc_s", 3.0)),
                     "formula": (
                         "min(max_value, base + gain * max("
-                        "distance_risk * clamp(speed_mps / 1mps, 0, 1), "
-                        "ttc_risk))"
+                        "distance_risk, ttc_risk) * "
+                        "clamp(speed_mps / 1mps, 0, 1))"
                     ),
                 },
                 "action_smooth": {
@@ -6310,23 +6310,23 @@ class CarlaEnv(gym.Env):
             1e-6,
             float(getattr(self, "cost_near_collision_ttc_s", 3.0)),
         )
+        near_speed_gate = float(
+            np.clip(
+                speed_mps
+                / max(1.0, float(getattr(self, "stuck_speed_threshold", 0.35))),
+                0.0,
+                1.0,
+            )
+        )
         distance_risk = 0.0
         if math.isfinite(front_distance):
             distance_risk = float(
                 np.clip((near_distance - front_distance) / near_distance, 0.0, 1.0)
             )
-            distance_risk *= float(
-                np.clip(
-                    speed_mps
-                    / max(1.0, float(getattr(self, "stuck_speed_threshold", 0.35))),
-                    0.0,
-                    1.0,
-                )
-            )
         ttc_risk = 0.0
         if math.isfinite(front_ttc):
             ttc_risk = float(np.clip((near_ttc - front_ttc) / near_ttc, 0.0, 1.0))
-        near_risk = max(distance_risk, ttc_risk)
+        near_risk = max(distance_risk, ttc_risk) * near_speed_gate
         if near_risk > 0.0:
             cost["cost_near_collision"] = min(
                 float(getattr(self, "cost_near_collision_max", 10.0)),
