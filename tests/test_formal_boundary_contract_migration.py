@@ -52,3 +52,14 @@ def test_formal_stuck_grace_is_allowed_runtime_contract_override():
         "terminal.formal_no_progress_stuck.grace_steps"
         in FORMAL_RL_REWARD_COST_RUNTIME_OVERRIDE_CONTRACT_PATHS
     )
+
+
+def test_formal_no_progress_stall_is_allowed_runtime_contract_override():
+    assert (
+        "reward.task_reward.no_progress_stall.formula"
+        in FORMAL_RL_REWARD_COST_RUNTIME_OVERRIDE_CONTRACT_PATHS
+    )
+    assert (
+        "reward.task_reward.no_progress_stall.weight"
+        in FORMAL_RL_REWARD_COST_RUNTIME_OVERRIDE_CONTRACT_PATHS
+    )
