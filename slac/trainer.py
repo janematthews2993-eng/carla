@@ -389,7 +389,7 @@ class Trainer:
         self._vehicle_monitor_state = {}
         self._vehicle_static_anomaly_steps = 100
         self._vehicle_repeat_anomaly_steps = 120
-        self._vehicle_snapshot_interval_env_steps = 1000
+        self._vehicle_snapshot_interval_env_steps = 100
         self._formal_vehicle_monitor_fields = (
             "formal_env_step",
             "episode_index",
@@ -410,7 +410,6 @@ class Trainer:
             "min_front_ttc",
             "anomaly_count",
             "anomaly_vehicle_ids",
-            "vehicle_states_json",
         )
         self._formal_vehicle_anomaly_fields = (
             "formal_env_step",
@@ -3223,33 +3222,6 @@ class Trainer:
             )
             f.write("\n")
 
-    def _formal_vehicle_state_digest(self, snapshots):
-        states = []
-        for snapshot in snapshots:
-            motion = snapshot.get("motion") or {}
-            control = snapshot.get("control") or {}
-            states.append(
-                {
-                    "id": snapshot.get("id", ""),
-                    "role": snapshot.get("role", ""),
-                    "type_id": snapshot.get("type_id", ""),
-                    "alive": bool(snapshot.get("is_alive", True)),
-                    "speed_mps": self._monitor_float(snapshot.get("speed_mps", 0.0)),
-                    "turn": motion.get("turn_state", ""),
-                    "speed_state": motion.get("speed_state", ""),
-                    "accel_mps2": self._monitor_float(
-                        motion.get("longitudinal_accel_mps2", 0.0)
-                    ),
-                    "yaw_rate_deg_s": self._monitor_float(
-                        motion.get("yaw_rate_deg_s", 0.0)
-                    ),
-                    "throttle": self._monitor_float(control.get("throttle", 0.0)),
-                    "brake": self._monitor_float(control.get("brake", 0.0)),
-                    "steer": self._monitor_float(control.get("steer", 0.0)),
-                }
-            )
-        return json.dumps(states, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-
     def _record_formal_vehicle_monitor(self, step_env, info):
         if self.training_phase != "formal_rl":
             return None
@@ -3377,7 +3349,6 @@ class Trainer:
             "anomaly_vehicle_ids": "|".join(
                 str(item["vehicle_id"]) for item in anomalies
             ),
-            "vehicle_states_json": self._formal_vehicle_state_digest(snapshots),
         }
         self._append_csv_row(
             self.formal_vehicle_monitor_path,
