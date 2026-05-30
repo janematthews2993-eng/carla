@@ -183,7 +183,7 @@ USER_GRAD_CLIP_NORM = 40.0
 USER_TAU = 5e-3
 
 # 每轮训练的梯度更新步数：在学习响应和 CARLA/Pygame 实时性之间取平衡。
-USER_TRAIN_STEPS_PER_ITER = 8
+USER_TRAIN_STEPS_PER_ITER = 4
 
 # 每轮训练对应的环境步跨度：action_repeat=4，因此每个正式动作步更新一次。
 USER_ENV_STEPS_PER_TRAIN_STEP = 4
