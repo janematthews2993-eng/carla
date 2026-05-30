@@ -70,7 +70,7 @@ def _softplus_inverse_scalar(value):
 
 
 def _formal_actor_lr(lr_sac):
-    return max(1e-8, float(lr_sac))
+    return max(1e-8, float(lr_sac) * 0.3)
 
 
 class SlacAlgorithm:
@@ -303,6 +303,12 @@ class SlacAlgorithm:
         self.optim_alpha.step()
         with torch.no_grad():
             self.alpha = self.log_alpha.exp()
+            self.last_loss_actor = float(loss_actor.detach().cpu().item())
+            self.last_loss_actor_base = float(loss_actor_base.detach().cpu().item())
+            self.last_loss_actor_prior = float(loss_prior.detach().cpu().item())
+            self.last_loss_alpha = float(loss_alpha.detach().cpu().item())
+            self.last_stats_alpha = float(self.alpha.detach().cpu().item())
+            self.last_stats_entropy = float(entropy.detach().cpu().item())
         
         if self.learning_steps_sac % self.record_interval == 0:
             writer.add_scalar(LOSS_ACTOR, loss_actor.item(), self.learning_steps_sac)
@@ -802,6 +808,17 @@ class SafetyCriticSlacAlgorithm:
         self.last_collection_curriculum_info = {}
         self.formal_random_exploration_active = False
         self.last_actor_update_applied = False
+        self.last_loss_actor = None
+        self.last_loss_actor_base = None
+        self.last_loss_actor_prior = None
+        self.last_loss_alpha = None
+        self.last_stats_alpha = float(self.alpha.detach().cpu().item())
+        self.last_stats_entropy = None
+        self.last_loss_critic = None
+        self.last_loss_latent_kld = None
+        self.last_loss_latent_reward = None
+        self.last_loss_latent_image = None
+        self.last_loss_latent_cost = None
         
         self.loss_averages = defaultdict(lambda : 0)
 
@@ -1263,6 +1280,12 @@ class SafetyCriticSlacAlgorithm:
         self.optim_alpha.step()
         with torch.no_grad():
             self.alpha = self.log_alpha.exp()
+            self.last_loss_actor = float(loss_actor.detach().cpu().item())
+            self.last_loss_actor_base = float(loss_actor_base.detach().cpu().item())
+            self.last_loss_actor_prior = float(loss_prior.detach().cpu().item())
+            self.last_loss_alpha = float(loss_alpha.detach().cpu().item())
+            self.last_stats_alpha = float(self.alpha.detach().cpu().item())
+            self.last_stats_entropy = float(entropy.detach().cpu().item())
         
         if self.learning_steps_sac % self.record_interval == 0:
             writer.add_scalar(LOSS_ACTOR, loss_actor.item(), self.learning_steps_sac)
@@ -1539,6 +1562,17 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_episode_summary = None
         self.last_collection_curriculum_info = {}
         self.last_actor_update_applied = False
+        self.last_loss_actor = None
+        self.last_loss_actor_base = None
+        self.last_loss_actor_prior = None
+        self.last_loss_alpha = None
+        self.last_stats_alpha = float(self.alpha.detach().cpu().item())
+        self.last_stats_entropy = None
+        self.last_loss_critic = None
+        self.last_loss_latent_kld = None
+        self.last_loss_latent_reward = None
+        self.last_loss_latent_image = None
+        self.last_loss_latent_cost = None
         
         self.loss_averages = defaultdict(lambda : 0)
 
@@ -2347,6 +2381,11 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         (loss_kld + loss_image + loss_reward + loss_cost).backward()
         torch.nn.utils.clip_grad_norm_(self.latent.parameters(), self.grad_clip_norm)
         self.optim_latent.step()
+        with torch.no_grad():
+            self.last_loss_latent_kld = float(loss_kld.detach().cpu().item())
+            self.last_loss_latent_reward = float(loss_reward.detach().cpu().item())
+            self.last_loss_latent_image = float(loss_image.detach().cpu().item())
+            self.last_loss_latent_cost = float(loss_cost.detach().cpu().item())
 
         if self.learning_steps_latent % self.record_interval == 0:
             x_concat = self.latent.sample_latent(state_, action_)
@@ -2453,6 +2492,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         loss_critic.backward(retain_graph=False)
         torch.nn.utils.clip_grad_norm_(self.critic.parameters(), self.grad_clip_norm)
         self.optim_critic.step()
+        with torch.no_grad():
+            self.last_loss_critic = float(loss_critic.detach().cpu().item())
 
         if self.learning_steps_sac % self.record_interval== 0:
             writer.add_scalar(LOSS_CRITIC, loss_critic.item(), self.learning_steps_sac)

@@ -164,8 +164,8 @@ USER_LR_SAC = 1e-4
 # latent 学习率：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_LR_LATENT = 1e-4
 
-# 初始熵系数：对齐下载版 SAC 配置，保留正式 actor 探索。
-USER_START_ALPHA = 4e-3
+# 初始熵系数：正式 RL 无随机探索阶段，调高熵保持 actor 早期覆盖加速/减速/转向。
+USER_START_ALPHA = 2e-2
 
 # 正式 RL 不训练 safety critic / lagrange。
 USER_START_LAGRANGE = 0.0
@@ -188,9 +188,9 @@ USER_TRAIN_STEPS_PER_ITER = 4
 # 每轮训练对应的环境步跨度：action_repeat=4，因此每个正式动作步更新一次。
 USER_ENV_STEPS_PER_TRAIN_STEP = 4
 
-# actor 更新延迟与间隔：正式 RL 一旦 replay 满足 batch 就同步更新 actor。
+# actor 更新延迟与间隔：critic 每次更新，actor 延迟到每个正式动作步更新一次，避免早期策略坍塌。
 USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 4
 
 # actor 健康门控：只暂停 actor 梯度更新，继续采样、replay、latent、critic 更新；
 # 用于处理正式 RL 中高油门转向导致连续离路的异常策略坍塌。

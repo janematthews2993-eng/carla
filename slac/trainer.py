@@ -595,6 +595,17 @@ class Trainer:
             "alpha_lr",
             "lagrange_lr",
             "latent_lr",
+            "loss_actor",
+            "loss_actor_base",
+            "loss_actor_prior",
+            "loss_alpha",
+            "stats_alpha",
+            "stats_entropy",
+            "loss_critic",
+            "loss_latent_kld",
+            "loss_latent_reward",
+            "loss_latent_image",
+            "loss_latent_cost",
         )
         self._validate_training_phase_boundaries()
 
@@ -1223,6 +1234,22 @@ class Trainer:
             lr = self._optimizer_lr(optimizer_name)
             if lr is not None:
                 info[field] = lr
+        for field, attr in {
+            "loss_actor": "last_loss_actor",
+            "loss_actor_base": "last_loss_actor_base",
+            "loss_actor_prior": "last_loss_actor_prior",
+            "loss_alpha": "last_loss_alpha",
+            "stats_alpha": "last_stats_alpha",
+            "stats_entropy": "last_stats_entropy",
+            "loss_critic": "last_loss_critic",
+            "loss_latent_kld": "last_loss_latent_kld",
+            "loss_latent_reward": "last_loss_latent_reward",
+            "loss_latent_image": "last_loss_latent_image",
+            "loss_latent_cost": "last_loss_latent_cost",
+        }.items():
+            value = getattr(self.algo, attr, None)
+            if value is not None:
+                info[field] = float(value)
         if torch.cuda.is_available():
             device_index = torch.cuda.current_device()
             info["cuda_device_index"] = int(device_index)
@@ -3521,6 +3548,17 @@ class Trainer:
             "train/alpha_lr": info.get("alpha_lr"),
             "train/lagrange_lr": info.get("lagrange_lr"),
             "train/latent_lr": info.get("latent_lr"),
+            "loss/actor_live": info.get("loss_actor"),
+            "loss/actor_base_live": info.get("loss_actor_base"),
+            "loss/actor_prior_live": info.get("loss_actor_prior"),
+            "loss/alpha_live": info.get("loss_alpha"),
+            "stats/alpha_live": info.get("stats_alpha"),
+            "stats/entropy_live": info.get("stats_entropy"),
+            "loss/critic_live": info.get("loss_critic"),
+            "loss/kld_live": info.get("loss_latent_kld"),
+            "loss/reward_live": info.get("loss_latent_reward"),
+            "loss/image_live": info.get("loss_latent_image"),
+            "loss/cost_live": info.get("loss_latent_cost"),
         }
         steer_limit = float(info.get("formal_max_steer", 1.0) or 1.0)
         scalars["action/steer_saturation_rate"] = float(

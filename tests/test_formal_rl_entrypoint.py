@@ -117,7 +117,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         == train_ego_rl.USER_FORMAL_ACTOR_UPDATE_START_STEPS
     )
     assert config["formal_actor_update_start_steps"] == 0
-    assert config["formal_actor_update_interval"] == 1
+    assert config["formal_actor_update_interval"] == 4
     assert config["formal_actor_health_guard_enabled"] is False
     assert config["formal_actor_health_guard_window"] == 128
     assert config["formal_actor_health_guard_min_samples"] == 96
