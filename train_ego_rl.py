@@ -182,8 +182,8 @@ USER_GRAD_CLIP_NORM = 40.0
 # 目标网络软更新系数：控制 critic 目标网络更新速度。
 USER_TAU = 5e-3
 
-# 每轮训练的梯度更新步数：每个正式动作步做两倍 SAC/latent 更新，提升在线学习响应。
-USER_TRAIN_STEPS_PER_ITER = 8
+# 每轮训练的梯度更新步数：保持每个正式动作步更新一次，避免阻塞 Pygame/CARLA 实时循环。
+USER_TRAIN_STEPS_PER_ITER = 4
 
 # 每轮训练对应的环境步跨度：action_repeat=4，因此每个正式动作步更新一次。
 USER_ENV_STEPS_PER_TRAIN_STEP = 4

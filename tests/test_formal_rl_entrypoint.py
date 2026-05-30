@@ -147,7 +147,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["budget"] == pytest.approx(0.0)
     assert config["cost_training_enabled"] is False
     assert config["total_reward_ema_window"] == 50
-    assert config["train_steps_per_iter"] == 8
+    assert config["train_steps_per_iter"] == 4
     assert config["env_steps_per_train_step"] == 4
     assert train_ego_rl.USER_CHECKPOINT_INTERVAL == 100000
     assert args.checkpoint_interval == envcfg._resolved_checkpoint_interval(
