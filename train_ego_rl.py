@@ -164,8 +164,8 @@ USER_LR_SAC = 1e-4
 # latent 学习率：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_LR_LATENT = 1e-4
 
-# 初始熵系数：正式 RL 无随机探索时需要足够熵，避免 actor 早期塌到刹停/饱和转向。
-USER_START_ALPHA = 5e-2
+# 初始熵系数：正式 RL 无随机探索时需要更强熵，避免 actor 塌到刹停/饱和转向。
+USER_START_ALPHA = 2e-1
 
 # 正式 RL 不训练 safety critic / lagrange。
 USER_START_LAGRANGE = 0.0
