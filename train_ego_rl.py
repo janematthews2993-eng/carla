@@ -152,8 +152,9 @@ USER_HIDDEN_UNITS = (256, 256)
 # latent batch size：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_BATCH_SIZE_LATENT = 32
 
-# SAC batch size：对齐 SLAC/SAC 常用 replay 批量，提高正式 RL 样本利用稳定性。
-USER_BATCH_SIZE_SAC = 128
+# SAC batch size：正式 RL 无随机探索阶段，增大批量降低早期 bad terminal replay
+# 对 critic/actor 梯度的方差冲击。
+USER_BATCH_SIZE_SAC = 256
 
 # ------------------------------------------------------------------------------
 # 优化器与安全约束
@@ -164,8 +165,8 @@ USER_LR_SAC = 5e-5
 # latent 学习率：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_LR_LATENT = 1e-4
 
-# 初始熵系数：正式 RL 无随机探索阶段，调高熵保持 actor 早期覆盖加速/减速/转向。
-USER_START_ALPHA = 2e-2
+# 初始熵系数：正式 RL 无随机探索阶段，依靠 SAC 自身随机策略覆盖加速/减速/转向。
+USER_START_ALPHA = 1e-1
 
 # 正式 RL 不训练 safety critic / lagrange。
 USER_START_LAGRANGE = 0.0
@@ -188,9 +189,10 @@ USER_TRAIN_STEPS_PER_ITER = 4
 # 每轮训练对应的环境步跨度：action_repeat=4，因此每个正式动作步更新一次。
 USER_ENV_STEPS_PER_TRAIN_STEP = 4
 
-# actor 更新延迟与间隔：critic 每次更新，actor 保持低频但从第 0 步开始更新，避免早期策略坍塌。
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 16
+# actor 更新延迟与间隔：critic/latent 每次正式交互后更新；actor 在 critic
+# 有最小正式 replay 支撑后低频更新，避免早期 Q 噪声把策略推向持续大转向。
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 1024
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 32
 
 # actor 健康门控：只暂停 actor 梯度更新，继续采样、replay、latent、critic 更新；
 # 用于处理正式 RL 中高油门转向导致连续离路的异常策略坍塌。
