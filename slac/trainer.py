@@ -600,6 +600,8 @@ class Trainer:
             "formal_actor_health_saturated_action_rate",
             "formal_actor_health_directional_turn_rate",
             "formal_actor_health_high_throttle_turn_rate",
+            "formal_actor_health_recent_short_bad_rate",
+            "formal_actor_health_recent_short_median_length",
             "formal_actor_health_cooldown_remaining_sac",
             "formal_policy_log_std_reset",
             "formal_policy_mean_reset_accel",
@@ -904,25 +906,37 @@ class Trainer:
         )
         low_progress_rate = float(np.mean([row["low_progress"] for row in window]))
         recent_episodes = list(getattr(self, "_formal_episode_window", ()))
-        recent_episodes = recent_episodes[-30:]
         episode_bad_rate = 0.0
         episode_length_median = float("inf")
-        if len(recent_episodes) >= 30:
+        latest_episode_length = float("inf")
+        recent_short_bad_rate = 0.0
+        recent_short_median_length = float("inf")
+
+        def _episode_bad(item):
+            return max(
+                item.get("offroad", 0.0),
+                item.get("collision", 0.0),
+                item.get("solid", 0.0),
+                item.get("route_deviation", 0.0),
+            )
+
+        if recent_episodes:
+            latest_episode_length = float(recent_episodes[-1]["length"])
+        recent_episodes_30 = recent_episodes[-30:]
+        if len(recent_episodes_30) >= 30:
             episode_bad_rate = float(
-                np.mean(
-                    [
-                        max(
-                            item.get("offroad", 0.0),
-                            item.get("collision", 0.0),
-                            item.get("solid", 0.0),
-                            item.get("route_deviation", 0.0),
-                        )
-                        for item in recent_episodes
-                    ]
-                )
+                np.mean([_episode_bad(item) for item in recent_episodes_30])
             )
             episode_length_median = float(
-                np.median([item["length"] for item in recent_episodes])
+                np.median([item["length"] for item in recent_episodes_30])
+            )
+        recent_short_episodes = recent_episodes[-8:]
+        if len(recent_short_episodes) >= 6:
+            recent_short_bad_rate = float(
+                np.mean([_episode_bad(item) for item in recent_short_episodes])
+            )
+            recent_short_median_length = float(
+                np.median([item["length"] for item in recent_short_episodes])
             )
         self._formal_actor_guard_last_metrics = {
             "bad_terminal_rate": bad_terminal_rate,
@@ -932,6 +946,9 @@ class Trainer:
             "low_progress_rate": low_progress_rate,
             "episode_bad_rate": episode_bad_rate,
             "episode_length_median": episode_length_median,
+            "latest_episode_length": latest_episode_length,
+            "recent_short_bad_rate": recent_short_bad_rate,
+            "recent_short_median_length": recent_short_median_length,
         }
         saturated_collapse = (
             bad_terminal_rate
@@ -970,15 +987,29 @@ class Trainer:
         episode_failure_collapse = (
             episode_bad_rate >= 0.95
             and episode_length_median <= 60.0
+            and latest_episode_length <= 60.0
         )
-        if saturated_collapse or directional_collapse or episode_failure_collapse:
+        recent_short_failure_collapse = (
+            recent_short_bad_rate >= 0.75
+            and recent_short_median_length <= 35.0
+        )
+        if (
+            saturated_collapse
+            or directional_collapse
+            or episode_failure_collapse
+            or recent_short_failure_collapse
+        ):
             reason_prefix = (
                 "bad_terminal_and_saturated_action_rates"
                 if saturated_collapse
                 else (
                     "bad_terminal_and_directional_turn_rates"
                     if directional_collapse
-                    else "bad_episode_rate_and_short_episode_length"
+                    else (
+                        "bad_episode_rate_and_short_episode_length"
+                        if episode_failure_collapse
+                        else "recent_short_failure_streak"
+                    )
                 )
             )
             reason = (
@@ -989,7 +1020,10 @@ class Trainer:
                 f"high_throttle_turn_rate={high_throttle_turn_rate:.3f} "
                 f"low_progress_rate={low_progress_rate:.3f} "
                 f"episode_bad_rate={episode_bad_rate:.3f} "
-                f"episode_length_median={episode_length_median:.1f}"
+                f"episode_length_median={episode_length_median:.1f} "
+                f"latest_episode_length={latest_episode_length:.1f} "
+                f"recent_short_bad_rate={recent_short_bad_rate:.3f} "
+                f"recent_short_median_length={recent_short_median_length:.1f}"
             )
             self._formal_actor_guard_last_reason = reason
             self._formal_actor_guard_cooldown_until_sac = (
@@ -1009,6 +1043,9 @@ class Trainer:
                     "low_progress_rate": low_progress_rate,
                     "episode_bad_rate": episode_bad_rate,
                     "episode_length_median": episode_length_median,
+                    "latest_episode_length": latest_episode_length,
+                    "recent_short_bad_rate": recent_short_bad_rate,
+                    "recent_short_median_length": recent_short_median_length,
                     "cooldown_sac_steps": int(
                         getattr(
                             self,
@@ -1049,6 +1086,12 @@ class Trainer:
             ),
             "formal_actor_health_high_throttle_turn_rate": float(
                 metrics.get("high_throttle_turn_rate", 0.0)
+            ),
+            "formal_actor_health_recent_short_bad_rate": float(
+                metrics.get("recent_short_bad_rate", 0.0)
+            ),
+            "formal_actor_health_recent_short_median_length": float(
+                metrics.get("recent_short_median_length", 0.0)
             ),
             "formal_actor_health_cooldown_remaining_sac": int(cooldown_remaining),
         }

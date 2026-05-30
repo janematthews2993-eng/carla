@@ -161,8 +161,8 @@ USER_BATCH_SIZE_SAC = 128
 # SAC 学习率：对齐下载版配置；actor/critic/alpha 使用同一正式 RL 学习率。
 USER_LR_SAC = 1e-4
 
-# actor 学习率缩放：critic/latent 继续满频更新，actor 小步更新，避免早期 Q 误差把策略推满。
-USER_FORMAL_ACTOR_LR_SCALE = 0.05
+# actor 学习率缩放：critic/latent 继续满频更新，actor 极小步更新，避免早期 Q 误差快速改坏策略。
+USER_FORMAL_ACTOR_LR_SCALE = 0.01
 
 # latent 学习率：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_LR_LATENT = 1e-4
@@ -191,10 +191,10 @@ USER_TRAIN_STEPS_PER_ITER = 1
 # 每轮训练对应的环境步跨度：每个底层 env step 都触发 SLAC 更新计数。
 USER_ENV_STEPS_PER_TRAIN_STEP = 1
 
-# actor 更新延迟与间隔：每个 CARLA 高层步有 4 个底层 env step，actor 每 4 次 SAC 更新一次，
-# 等效下载版每步一次 actor 更新；critic/latent 仍保持每底层 env step 更新。
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 2048
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 16
+# actor 更新延迟与间隔：actor 恢复后连续短失败，说明当前瓶颈是策略更新过猛；
+# critic/latent 仍满频更新，actor 低频小步跟随。
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 8192
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 64
 
 # 正式 RL 初始策略分布方差：不限制动作范围，只降低 actor 起步采样方差。
 USER_FORMAL_POLICY_LOG_STD_RESET = -2.00
@@ -212,7 +212,7 @@ USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE = 0.15
 USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE = 0.05
 USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE = 0.25
 USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE = 0.15
-USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = 4096
+USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = 2048
 
 # 每步监测 CSV 分批写盘，避免 open/write/close 阻塞 CARLA/Pygame 实时循环。
 USER_FORMAL_CSV_FLUSH_ROWS = 128
