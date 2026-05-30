@@ -73,7 +73,7 @@ def _formal_actor_lr(lr_sac):
     return max(1e-8, float(lr_sac))
 
 
-def _set_policy_log_std_bias(policy, action_dim, log_std_bias):
+def _reset_policy_output_bias(policy, action_dim, log_std_bias, mean_biases=None):
     net = getattr(policy, "net", None)
     if net is None or "last_linear" not in net._modules:
         return False
@@ -82,9 +82,24 @@ def _set_policy_log_std_bias(policy, action_dim, log_std_bias):
     if last.bias is None or last.bias.numel() < action_dim * 2:
         return False
     with torch.no_grad():
+        if mean_biases is not None:
+            mean_bias = torch.as_tensor(
+                mean_biases,
+                dtype=last.bias.dtype,
+                device=last.bias.device,
+            )
+            if mean_bias.numel() != action_dim:
+                return False
+            mean_bias = torch.clamp(mean_bias, -0.95, 0.95)
+            last.weight[:action_dim, :].zero_()
+            last.bias[:action_dim].copy_(torch.atanh(mean_bias))
         last.weight[action_dim:, :].zero_()
         last.bias[action_dim:].fill_(float(log_std_bias))
     return True
+
+
+def _set_policy_log_std_bias(policy, action_dim, log_std_bias):
+    return _reset_policy_output_bias(policy, action_dim, log_std_bias)
 
 
 class SlacAlgorithm:
@@ -856,6 +871,14 @@ class SafetyCriticSlacAlgorithm:
             self.actor,
             int(np.prod(self.action_shape)),
             log_std_bias,
+        )
+
+    def reset_policy_output(self, log_std_bias, mean_biases=None):
+        return _reset_policy_output_bias(
+            self.actor,
+            int(np.prod(self.action_shape)),
+            log_std_bias,
+            mean_biases,
         )
 
     def _unscale_action_tensor(self, action):

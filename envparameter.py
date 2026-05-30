@@ -1923,6 +1923,11 @@ def make_algorithm_config(phase, runtime_config):
                     "formal_policy_log_std_reset",
                     None,
                 ),
+                "formal_policy_mean_reset": _runtime_optional(
+                    runtime_config,
+                    "formal_policy_mean_reset",
+                    None,
+                ),
                 "formal_actor_health_guard_enabled": _runtime_optional(
                     runtime_config, "formal_actor_health_guard_enabled", False
                 ),

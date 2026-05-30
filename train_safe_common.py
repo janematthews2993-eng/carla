@@ -1056,6 +1056,17 @@ def _validate_split_training_entrypoint_config(args, config):
                 raise ValueError(
                     "train_ego_rl.py formal_policy_log_std_reset must be in [-5, 0.5]."
                 )
+        policy_mean_reset = config.get("formal_policy_mean_reset")
+        if policy_mean_reset is not None:
+            if len(policy_mean_reset) != 2:
+                raise ValueError(
+                    "train_ego_rl.py formal_policy_mean_reset must contain accel and steer."
+                )
+            for value in policy_mean_reset:
+                if not -0.95 <= float(value) <= 0.95:
+                    raise ValueError(
+                        "train_ego_rl.py formal_policy_mean_reset values must be in [-0.95, 0.95]."
+                    )
         if int(config.get("formal_failure_warning_interval_env_steps", 1)) < 1:
             raise ValueError(
                 "train_ego_rl.py formal_failure_warning_interval_env_steps must be >= 1."
@@ -1372,6 +1383,7 @@ def _run_scenario(args, scenario, device):
                 config.get("formal_actor_health_guard_cooldown_sac_steps", 0)
             ),
             formal_policy_log_std_reset=config.get("formal_policy_log_std_reset"),
+            formal_policy_mean_reset=config.get("formal_policy_mean_reset"),
             formal_csv_flush_rows=int(config.get("formal_csv_flush_rows", 32)),
             formal_resource_monitor_interval_seconds=float(
                 config.get("formal_resource_monitor_interval_seconds", 10.0)

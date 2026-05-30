@@ -175,6 +175,7 @@ class TrainerSettings:
     formal_actor_health_guard_high_throttle_turn_rate: float = 0.35
     formal_actor_health_guard_cooldown_sac_steps: int = 768
     formal_policy_log_std_reset: object = None
+    formal_policy_mean_reset: object = None
     formal_csv_flush_rows: int = 32
     formal_resource_monitor_interval_seconds: float = 10.0
     formal_failure_warning_interval_env_steps: int = 1000
@@ -386,6 +387,7 @@ class Trainer:
             int(settings.formal_actor_health_guard_cooldown_sac_steps),
         )
         self.formal_policy_log_std_reset = settings.formal_policy_log_std_reset
+        self.formal_policy_mean_reset = settings.formal_policy_mean_reset
         self._formal_actor_health_window = deque(
             maxlen=self.formal_actor_health_guard_window
         )
@@ -600,6 +602,8 @@ class Trainer:
             "formal_actor_health_high_throttle_turn_rate",
             "formal_actor_health_cooldown_remaining_sac",
             "formal_policy_log_std_reset",
+            "formal_policy_mean_reset_accel",
+            "formal_policy_mean_reset_steer",
             "formal_training_update_wall_time_s",
             "formal_visual_pump_between_updates",
             "cost_training_enabled",
@@ -1244,17 +1248,26 @@ class Trainer:
         value = getattr(self, "formal_policy_log_std_reset", None)
         if value is None:
             return
-        reset_policy_log_std = getattr(self.algo, "reset_policy_log_std", None)
-        if reset_policy_log_std is None:
-            return
         log_std = float(np.clip(float(value), -5.0, 0.5))
-        applied = bool(reset_policy_log_std(log_std))
+        mean_bias = getattr(self, "formal_policy_mean_reset", None)
+        reset_policy_output = getattr(self.algo, "reset_policy_output", None)
+        reset_policy_log_std = getattr(self.algo, "reset_policy_log_std", None)
+        if reset_policy_output is not None:
+            mean_biases = None
+            if mean_bias is not None:
+                mean_biases = [float(item) for item in mean_bias]
+            applied = bool(reset_policy_output(log_std, mean_biases))
+        elif reset_policy_log_std is not None:
+            applied = bool(reset_policy_log_std(log_std))
+        else:
+            return
         self._runtime_event(
             "formal_policy_exploration_reset",
             {
                 "applied": applied,
                 "log_std": log_std,
                 "std": float(np.exp(log_std)),
+                "mean_bias": None if mean_bias is None else list(mean_bias),
             },
         )
 
@@ -1397,6 +1410,10 @@ class Trainer:
         policy_log_std_reset = getattr(self, "formal_policy_log_std_reset", None)
         if policy_log_std_reset is not None:
             info["formal_policy_log_std_reset"] = float(policy_log_std_reset)
+        policy_mean_reset = getattr(self, "formal_policy_mean_reset", None)
+        if policy_mean_reset is not None:
+            info["formal_policy_mean_reset_accel"] = float(policy_mean_reset[0])
+            info["formal_policy_mean_reset_steer"] = float(policy_mean_reset[1])
         info["formal_actor_updated_this_step"] = bool(
             getattr(self.algo, "last_actor_update_applied", False)
         )

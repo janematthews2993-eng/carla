@@ -164,8 +164,8 @@ USER_LR_SAC = 1e-4
 # latent 学习率：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_LR_LATENT = 1e-4
 
-# 初始熵系数：对齐下载版 SAC 口径；正式 RL 无随机探索时避免 actor 起步像随机大转向。
-USER_START_ALPHA = 4e-3
+# 初始熵系数：正式 RL 无随机探索时需要更强熵压制，避免 actor 被早期 critic 推到 tanh 饱和。
+USER_START_ALPHA = 3e-2
 
 # 正式 RL 不训练 safety critic / lagrange。
 USER_START_LAGRANGE = 0.0
@@ -188,24 +188,28 @@ USER_TRAIN_STEPS_PER_ITER = 1
 # 每轮训练对应的环境步跨度：每个底层 env step 都触发 SLAC 更新计数。
 USER_ENV_STEPS_PER_TRAIN_STEP = 1
 
-# actor 更新延迟与间隔：正式 RL 从第一批可采样 replay 起同步更新 actor。
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
+# actor 更新延迟与间隔：每个 CARLA 高层步有 4 个底层 env step，actor 每 4 次 SAC 更新一次，
+# 等效下载版每步一次 actor 更新；critic/latent 仍保持每底层 env step 更新。
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 512
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 4
 
 # 正式 RL 初始策略分布方差：不限制动作范围，只降低 actor 起步采样方差。
-USER_FORMAL_POLICY_LOG_STD_RESET = -1.25
+USER_FORMAL_POLICY_LOG_STD_RESET = -2.00
 
-# actor 健康门控默认关闭，避免正式 RL 额外暂停 actor 学习；异常只记录监测日志。
-USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = False
-USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 128
-USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 96
+# 正式 RL 初始策略输出头：仅重置初始 actor 均值，不限制后续动作输出范围。
+USER_FORMAL_POLICY_MEAN_RESET = (0.25, 0.00)
+
+# actor 健康门控只在饱和坏终止异常时暂停 actor 更新，critic/latent 继续更新。
+USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = True
+USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 96
+USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 64
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES = 8
 USER_FORMAL_ACTOR_HEALTH_GUARD_BAD_TERMINAL_RATE = 0.08
 USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE = 0.45
 USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE = 0.16
 USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE = 0.45
 USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE = 0.45
-USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = 2048
+USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = 1024
 
 # 每步监测 CSV 分批写盘，避免 open/write/close 阻塞 CARLA/Pygame 实时循环。
 USER_FORMAL_CSV_FLUSH_ROWS = 128
@@ -277,6 +281,7 @@ USER_RUNTIME_CONFIG = {
     "formal_actor_update_start_steps": USER_FORMAL_ACTOR_UPDATE_START_STEPS,
     "formal_actor_update_interval": USER_FORMAL_ACTOR_UPDATE_INTERVAL,
     "formal_policy_log_std_reset": USER_FORMAL_POLICY_LOG_STD_RESET,
+    "formal_policy_mean_reset": USER_FORMAL_POLICY_MEAN_RESET,
     "formal_actor_health_guard_enabled": USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED,
     "formal_actor_health_guard_window": USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW,
     "formal_actor_health_guard_min_samples": (
@@ -1400,8 +1405,10 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"FORMAL_ACTOR_UPDATE_START_STEPS={USER_FORMAL_ACTOR_UPDATE_START_STEPS}")
     print(f"FORMAL_ACTOR_UPDATE_INTERVAL={USER_FORMAL_ACTOR_UPDATE_INTERVAL}")
     print(f"FORMAL_POLICY_LOG_STD_RESET={USER_FORMAL_POLICY_LOG_STD_RESET}")
+    print(f"FORMAL_POLICY_MEAN_RESET={USER_FORMAL_POLICY_MEAN_RESET}")
     print(
         "FORMAL_ACTOR_HEALTH_GUARD="
+        f"enabled={USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED} "
         f"bad={USER_FORMAL_ACTOR_HEALTH_GUARD_BAD_TERMINAL_RATE} "
         f"saturated={USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE} "
         "directional_bad="
@@ -1465,6 +1472,8 @@ def _run_formal_rl_preflight(argv=None):
         f"{USER_FORMAL_ACTOR_UPDATE_START_STEPS} "
         f"formal_actor_update_interval={USER_FORMAL_ACTOR_UPDATE_INTERVAL} "
         f"formal_policy_log_std_reset={USER_FORMAL_POLICY_LOG_STD_RESET} "
+        f"formal_policy_mean_reset={USER_FORMAL_POLICY_MEAN_RESET} "
+        f"formal_actor_health_guard_enabled={USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED} "
         "formal_actor_health_guard_directional_bad_terminal_rate="
         f"{USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE} "
         "formal_actor_health_guard_directional_turn_rate="
