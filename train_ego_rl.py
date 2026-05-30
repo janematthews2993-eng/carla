@@ -159,7 +159,7 @@ USER_BATCH_SIZE_SAC = 128
 # 优化器与安全约束
 # ------------------------------------------------------------------------------
 # SAC 学习率：对齐 envmodel/下载版训练口径，actor 不再额外降学习率。
-USER_LR_SAC = 1e-4
+USER_LR_SAC = 5e-5
 
 # latent 学习率：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_LR_LATENT = 1e-4
@@ -194,7 +194,7 @@ USER_FORMAL_ACTOR_UPDATE_INTERVAL = 16
 
 # actor 健康门控：只暂停 actor 梯度更新，继续采样、replay、latent、critic 更新；
 # 用于处理正式 RL 中高油门转向导致连续离路的异常策略坍塌。
-USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = True
+USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = False
 USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 128
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 96
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES = 8
