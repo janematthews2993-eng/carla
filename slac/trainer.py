@@ -969,18 +969,7 @@ class Trainer:
         )
         episode_failure_collapse = (
             episode_bad_rate >= 0.95
-            and episode_length_median <= 20.0
-            and (
-                saturated_action_rate
-                >= float(
-                    getattr(
-                        self,
-                        "formal_actor_health_guard_saturated_action_rate",
-                        1.0,
-                    )
-                )
-                or low_progress_rate >= 0.60
-            )
+            and episode_length_median <= 60.0
         )
         if saturated_collapse or directional_collapse or episode_failure_collapse:
             reason_prefix = (
