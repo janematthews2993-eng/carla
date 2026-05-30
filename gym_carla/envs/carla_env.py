@@ -1673,7 +1673,7 @@ class CarlaEnv(gym.Env):
                                 self._reset_envmodel_warmup_action_active = False
                         else:
                             self._set_ego_forward_speed(self.reset_start_speed)
-                        frame = self.world.tick()
+                        frame = self._tick_world()
                         self._set_spectator()
                         self._wait_for_sensor_frame(frame)
                         if (
@@ -4679,7 +4679,7 @@ class CarlaEnv(gym.Env):
 
             for substep in range(self.physics_ticks_per_step):
                 self.ego.apply_control(act)
-                frame = self.world.tick()
+                frame = self._tick_world()
                 self._wait_for_sensor_frame(frame)
                 self._set_spectator()
                 tick_records.append(
@@ -4974,6 +4974,15 @@ class CarlaEnv(gym.Env):
         except Exception:
             pass
 
+    def _tick_world(self, timeout=None):
+        if self.world is None:
+            raise RuntimeError("CARLA world is not initialized.")
+        seconds = float(self.carla_client_timeout if timeout is None else timeout)
+        try:
+            return self.world.tick(seconds=seconds)
+        except TypeError:
+            return self.world.tick(seconds)
+
     def _active_client_timeout(self):
         if getattr(self, "collection_mode", True):
             return self.carla_client_timeout
@@ -5060,7 +5069,7 @@ class CarlaEnv(gym.Env):
             if closing:
                 self._set_client_timeout(self.carla_destroy_timeout)
             try:
-                self.world.tick()
+                self._tick_world(timeout=self.carla_destroy_timeout)
             except CARLA_TIMEOUT_EXCEPTION_TYPES as exc:
                 self.carla_timeout_count += 1
                 if closing:
