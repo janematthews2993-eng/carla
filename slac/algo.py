@@ -69,8 +69,8 @@ def _softplus_inverse_scalar(value):
     return math.log(math.expm1(value))
 
 
-def _formal_actor_lr(lr_sac):
-    return max(1e-8, float(lr_sac))
+def _formal_actor_lr(lr_sac, scale=1.0):
+    return max(1e-8, float(lr_sac) * float(np.clip(scale, 1e-6, 1.0)))
 
 
 def _reset_policy_output_bias(policy, action_dim, log_std_bias, mean_biases=None):
@@ -122,6 +122,7 @@ class SlacAlgorithm:
         buffer_size=10 ** 5,
         num_sequences=8,
         lr_sac=3e-4,
+        formal_actor_lr_scale=1.0,
         lr_latent=1e-4,
         lr_lagrange=1e-3,
         feature_dim=256,
@@ -748,7 +749,9 @@ class SafetyCriticSlacAlgorithm:
 
         # Optimizers.
         self.optim_actor = Adam(
-            self.actor.parameters(), lr=_formal_actor_lr(lr_sac), weight_decay=0.0
+            self.actor.parameters(),
+            lr=_formal_actor_lr(lr_sac, formal_actor_lr_scale),
+            weight_decay=0.0,
         )
         self.optim_critic = Adam(self.critic.parameters(), lr=lr_sac, weight_decay=0.0)
         self.optim_safety_critic = Adam(self.safety_critic.parameters(), lr=lr_sac, weight_decay=0.0)
@@ -779,6 +782,7 @@ class SafetyCriticSlacAlgorithm:
         self.gamma = gamma
         self.gamma_c = gamma_c
         self.lr_sac = float(lr_sac)
+        self.formal_actor_lr_scale = float(np.clip(formal_actor_lr_scale, 1e-6, 1.0))
         self.lr_latent = float(lr_latent)
         self.batch_size_sac = batch_size_sac
         self.batch_size_latent = batch_size_latent
@@ -1416,6 +1420,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         buffer_size=10 ** 5,
         num_sequences=8,
         lr_sac=3e-4,
+        formal_actor_lr_scale=1.0,
         lr_latent=1e-4,
         lr_lagrange=1e-3,
         feature_dim=256,
@@ -1504,7 +1509,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             self.lagrange = torch.nn.functional.softplus(self.raw_lag)
         # Optimizers.
         self.optim_actor = Adam(
-            self.actor.parameters(), lr=_formal_actor_lr(lr_sac), weight_decay=0.0
+            self.actor.parameters(),
+            lr=_formal_actor_lr(lr_sac, formal_actor_lr_scale),
+            weight_decay=0.0,
         )
         self.optim_critic = Adam(self.critic.parameters(), lr=lr_sac, weight_decay=0.0)
         self.optim_safety_critic = Adam(self.safety_critic.parameters(), lr=lr_sac, weight_decay=0.0)
@@ -1535,6 +1542,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.gamma = gamma
         self.gamma_c = gamma_c
         self.lr_sac = float(lr_sac)
+        self.formal_actor_lr_scale = float(np.clip(formal_actor_lr_scale, 1e-6, 1.0))
         self.lr_latent = float(lr_latent)
         self.batch_size_sac = batch_size_sac
         self.batch_size_latent = batch_size_latent

@@ -161,11 +161,14 @@ USER_BATCH_SIZE_SAC = 128
 # SAC 学习率：对齐下载版配置；actor/critic/alpha 使用同一正式 RL 学习率。
 USER_LR_SAC = 1e-4
 
+# actor 学习率缩放：critic/latent 继续满频更新，actor 小步更新，避免早期 Q 误差把策略推满。
+USER_FORMAL_ACTOR_LR_SCALE = 0.20
+
 # latent 学习率：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_LR_LATENT = 1e-4
 
 # 初始熵系数：正式 RL 无随机探索时需要更强熵压制，避免 actor 被早期 critic 推到 tanh 饱和。
-USER_START_ALPHA = 3e-2
+USER_START_ALPHA = 8e-2
 
 # 正式 RL 不训练 safety critic / lagrange。
 USER_START_LAGRANGE = 0.0
@@ -190,8 +193,8 @@ USER_ENV_STEPS_PER_TRAIN_STEP = 1
 
 # actor 更新延迟与间隔：每个 CARLA 高层步有 4 个底层 env step，actor 每 4 次 SAC 更新一次，
 # 等效下载版每步一次 actor 更新；critic/latent 仍保持每底层 env step 更新。
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 512
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 4
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 1024
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 8
 
 # 正式 RL 初始策略分布方差：不限制动作范围，只降低 actor 起步采样方差。
 USER_FORMAL_POLICY_LOG_STD_RESET = -2.00
@@ -269,6 +272,7 @@ USER_RUNTIME_CONFIG = {
     "batch_size_latent": USER_BATCH_SIZE_LATENT,
     "batch_size_sac": USER_BATCH_SIZE_SAC,
     "lr_sac": USER_LR_SAC,
+    "formal_actor_lr_scale": USER_FORMAL_ACTOR_LR_SCALE,
     "lr_latent": USER_LR_LATENT,
     "start_alpha": USER_START_ALPHA,
     "start_lagrange": USER_START_LAGRANGE,
@@ -1355,7 +1359,7 @@ def _print_formal_rl_startup_banner(metadata):
         f"env_steps_per_train_step={USER_ENV_STEPS_PER_TRAIN_STEP} "
         f"batch_size_sac={USER_BATCH_SIZE_SAC} "
         f"batch_size_latent={USER_BATCH_SIZE_LATENT} "
-        f"lr_sac={USER_LR_SAC} "
+        f"lr_sac={USER_LR_SAC} actor_lr={USER_LR_SAC * USER_FORMAL_ACTOR_LR_SCALE} "
         f"lr_latent={USER_LR_LATENT} "
         f"start_alpha={USER_START_ALPHA}"
     )
@@ -1461,6 +1465,8 @@ def _run_formal_rl_preflight(argv=None):
         f"batch_size_sac={USER_BATCH_SIZE_SAC} "
         f"batch_size_latent={USER_BATCH_SIZE_LATENT} "
         f"lr_sac={USER_LR_SAC} "
+        f"formal_actor_lr_scale={USER_FORMAL_ACTOR_LR_SCALE} "
+        f"actor_lr={USER_LR_SAC * USER_FORMAL_ACTOR_LR_SCALE} "
         f"lr_latent={USER_LR_LATENT} "
         f"start_alpha={USER_START_ALPHA} "
         f"formal_action_warmup_steps={USER_FORMAL_ACTION_WARMUP_STEPS} "

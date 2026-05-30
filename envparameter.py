@@ -1807,6 +1807,11 @@ def make_algorithm_config(phase, runtime_config):
         "batch_size_latent": _runtime_value(runtime_config, "batch_size_latent"),
         "batch_size_sac": _runtime_value(runtime_config, "batch_size_sac"),
         "lr_sac": _runtime_value(runtime_config, "lr_sac"),
+        "formal_actor_lr_scale": _runtime_optional(
+            runtime_config,
+            "formal_actor_lr_scale",
+            1.0,
+        ),
         "lr_latent": _runtime_value(runtime_config, "lr_latent"),
         "lr_lagrange": _runtime_optional(runtime_config, "lr_lagrange", 1e-3),
         "start_alpha": _runtime_value(runtime_config, "start_alpha"),

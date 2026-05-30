@@ -1007,6 +1007,7 @@ class Trainer:
                 sac_step
                 + int(getattr(self, "formal_actor_health_guard_cooldown_sac_steps", 0))
             )
+            self._reset_formal_policy_exploration_for_restart()
             self._runtime_event(
                 "formal_actor_health_guard_cooldown",
                 {
@@ -1187,7 +1188,14 @@ class Trainer:
         if lr_sac is None or lr_latent is None:
             return
         optimizer_targets = {
-            "actor": ("optim_actor", "sched_actor", _formal_actor_lr(lr_sac)),
+            "actor": (
+                "optim_actor",
+                "sched_actor",
+                _formal_actor_lr(
+                    lr_sac,
+                    getattr(self.algo, "formal_actor_lr_scale", 1.0),
+                ),
+            ),
             "critic": ("optim_critic", "sched_critic", max(1e-8, float(lr_sac))),
             "safety_critic": (
                 "optim_safety_critic",
@@ -1270,6 +1278,10 @@ class Trainer:
                 "mean_bias": None if mean_bias is None else list(mean_bias),
             },
         )
+        if applied and mean_bias is not None:
+            optim_actor = getattr(self.algo, "optim_actor", None)
+            if optim_actor is not None:
+                optim_actor.state.clear()
 
     def _snapshot_formal_control_state(self):
         if self.training_phase != "formal_rl":

@@ -514,6 +514,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
             "algorithm_learning": {
                 "batch_size_sac": int(config["batch_size_sac"]),
                 "lr_sac": float(config["lr_sac"]),
+                "formal_actor_lr_scale": float(
+                    config.get("formal_actor_lr_scale", 1.0)
+                ),
                 "lr_latent": float(config["lr_latent"]),
                 "start_alpha": float(config["start_alpha"]),
                 "start_lagrange": float(config["start_lagrange"]),
@@ -1049,6 +1052,11 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_resource_monitor_interval_seconds must be > 0."
             )
+        actor_lr_scale = float(config.get("formal_actor_lr_scale", 1.0))
+        if actor_lr_scale <= 0.0 or actor_lr_scale > 1.0:
+            raise ValueError(
+                "train_ego_rl.py formal_actor_lr_scale must be in (0, 1]."
+            )
         policy_log_std_reset = config.get("formal_policy_log_std_reset")
         if policy_log_std_reset is not None:
             policy_log_std_reset = float(policy_log_std_reset)
@@ -1246,6 +1254,7 @@ def _run_scenario(args, scenario, device):
         num_sequences=config["num_sequences"],
         buffer_size=config["buffer_size"],
         lr_sac=config["lr_sac"],
+        formal_actor_lr_scale=float(config.get("formal_actor_lr_scale", 1.0)),
         lr_latent=config["lr_latent"],
         lr_lagrange=config.get("lr_lagrange", 1e-3),
         feature_dim=config["feature_dim"],
