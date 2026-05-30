@@ -5339,6 +5339,7 @@ class CarlaEnv(gym.Env):
             "reward_yaw_align": 0.0,
             "reward_speed_tracking": 0.0,
             "reward_clearance_alive": 0.0,
+            "reward_no_progress_stall": 0.0,
         }
         dense_reward = base_reward
         if bool(getattr(self, "isSuccess", False)) or str(
@@ -5430,6 +5431,28 @@ class CarlaEnv(gym.Env):
         components["reward_clearance_alive"] = float(
             getattr(self, "reward_clearance_alive_weight", 0.08)
         ) * float(np.clip(front_distance / clearance_distance, 0.0, 1.0))
+        no_progress_weight = float(
+            getattr(self, "reward_no_progress_stall_weight", 0.0)
+        )
+        if no_progress_weight > 0.0:
+            safety_distance = max(
+                float(getattr(self, "_last_adaptive_safety_distance", 0.0)),
+                float(traffic.get("safety_distance", 0.0))
+                if isinstance(traffic, dict)
+                else 0.0,
+            )
+            blocked_by_front = bool(
+                math.isfinite(front_distance)
+                and front_distance <= max(6.0, safety_distance)
+            )
+            no_progress_stall = bool(
+                progress_delta <= float(getattr(self, "stuck_progress_epsilon", 0.02))
+                and speed_mps <= float(getattr(self, "stuck_speed_threshold", 0.35))
+                and not bool(getattr(self, "formal_emergency_blocked", False))
+                and not blocked_by_front
+            )
+            if no_progress_stall:
+                components["reward_no_progress_stall"] = -no_progress_weight
         dense_reward += sum(
             value for key, value in components.items() if key not in (
                 "reward_waypoint_update",
@@ -5537,6 +5560,15 @@ class CarlaEnv(gym.Env):
                             getattr(self, "reward_clearance_distance_m", 10.0)
                         ),
                         "formula": "weight * clamp(front_distance / distance_m, 0, 1)",
+                    },
+                    "no_progress_stall": {
+                        "weight": float(
+                            getattr(self, "reward_no_progress_stall_weight", 0.0)
+                        ),
+                        "formula": (
+                            "-weight when low_speed and route_progress_delta <= "
+                            "stuck_progress_epsilon and not front_blocked"
+                        ),
                     },
                     "goal_success": float(getattr(self, "reward_goal_success", 20.0)),
                     "dense_reward_clip": [
