@@ -189,8 +189,8 @@ USER_TRAIN_STEPS_PER_ITER = 4
 USER_ENV_STEPS_PER_TRAIN_STEP = 4
 
 # actor 更新延迟与间隔：正式 RL 从第一批可采样 replay 起同步更新 actor。
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 2048
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 2
 
 # actor 健康门控：只暂停 actor 梯度更新，继续采样、replay、latent、critic 更新；
 # 用于处理正式 RL 中高油门转向导致连续离路的异常策略坍塌。
