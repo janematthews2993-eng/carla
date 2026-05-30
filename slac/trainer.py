@@ -944,14 +944,6 @@ class Trainer:
                         1.0,
                     )
                 )
-                or high_throttle_turn_rate
-                >= float(
-                    getattr(
-                        self,
-                        "formal_actor_health_guard_high_throttle_turn_rate",
-                        1.0,
-                    )
-                )
                 or low_progress_rate >= 0.60
             )
         )
