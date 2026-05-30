@@ -1043,6 +1043,12 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_actor_health_guard_cooldown_sac_steps must be >= 0."
             )
+        if int(config.get("formal_csv_flush_rows", 1)) < 1:
+            raise ValueError("train_ego_rl.py formal_csv_flush_rows must be >= 1.")
+        if int(config.get("formal_failure_warning_interval_env_steps", 1)) < 1:
+            raise ValueError(
+                "train_ego_rl.py formal_failure_warning_interval_env_steps must be >= 1."
+            )
         if bool(config.get("freeze_latent_during_formal_rl", False)):
             raise ValueError(
                 "train_ego_rl.py formal SAC must continue updating latent/envmodel."
@@ -1353,6 +1359,10 @@ def _run_scenario(args, scenario, device):
             ),
             formal_actor_health_guard_cooldown_sac_steps=int(
                 config.get("formal_actor_health_guard_cooldown_sac_steps", 0)
+            ),
+            formal_csv_flush_rows=int(config.get("formal_csv_flush_rows", 32)),
+            formal_failure_warning_interval_env_steps=int(
+                config.get("formal_failure_warning_interval_env_steps", 1000)
             ),
         ),
     )

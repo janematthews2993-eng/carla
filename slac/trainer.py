@@ -173,6 +173,8 @@ class TrainerSettings:
     formal_actor_health_guard_directional_turn_rate: float = 0.55
     formal_actor_health_guard_high_throttle_turn_rate: float = 0.35
     formal_actor_health_guard_cooldown_sac_steps: int = 768
+    formal_csv_flush_rows: int = 32
+    formal_failure_warning_interval_env_steps: int = 1000
 
 
 class Trainer:
@@ -280,6 +282,8 @@ class Trainer:
             self.results_dir,
             "formal_vehicle_snapshots.ndjson",
         )
+        self._csv_row_buffers = {}
+        self._csv_buffer_flush_rows = max(1, int(settings.formal_csv_flush_rows))
         self.progress_path = os.path.join(self.results_dir, "progress.json")
         self.checkpoint_path = os.path.join(self.checkpoint_dir, "latest.pt")
         self.replay_buffer_path = os.path.join(self.replay_buffer_dir, "latest.pt")
@@ -382,6 +386,12 @@ class Trainer:
             "high_throttle_turn_rate": 0.0,
         }
         self._formal_actor_updates_applied = 0
+        self._last_formal_failure_warning_step = -10**12
+        self._last_formal_failure_warning_signature = None
+        self._formal_failure_warning_interval_env_steps = max(
+            1,
+            int(settings.formal_failure_warning_interval_env_steps),
+        )
         self._last_formal_training_update_wall_time_s = 0.0
         self._formal_visual_pump_between_updates = True
         self._formal_reward_window_name = "Formal RL Total Reward"
@@ -2669,6 +2679,7 @@ class Trainer:
             shutil.rmtree(path, ignore_errors=True)
 
     def _save_checkpoint(self, phase, collection_step, latent_pretrain_step, train_step, episode_t):
+        self._flush_csv_buffers()
         self._remember_progress(phase, collection_step, latent_pretrain_step, train_step, episode_t)
         replay_buffer_path = self._save_replay_buffer_snapshot(
             phase,
@@ -3210,13 +3221,48 @@ class Trainer:
             min_ttc = ttc if min_ttc is None else min(min_ttc, ttc)
         return min_ttc
 
-    def _append_csv_row(self, path, fields, row):
+    def _write_csv_rows(self, path, fields, rows):
         write_header = not os.path.exists(path) or os.path.getsize(path) == 0
         with open(path, "a", newline="", encoding="utf-8") as f:
             writer = csv.DictWriter(f, fieldnames=fields)
             if write_header:
                 writer.writeheader()
-            writer.writerow({field: row.get(field, "") for field in fields})
+            for row in rows:
+                writer.writerow({field: row.get(field, "") for field in fields})
+
+    def _flush_csv_buffer(self, path):
+        buffers = getattr(self, "_csv_row_buffers", None)
+        if not buffers or path not in buffers:
+            return
+        fields, rows = buffers[path]
+        if not rows:
+            return
+        buffers[path] = (fields, [])
+        self._write_csv_rows(path, fields, rows)
+
+    def _flush_csv_buffers(self):
+        buffers = getattr(self, "_csv_row_buffers", None)
+        if not buffers:
+            return
+        for path in list(buffers):
+            self._flush_csv_buffer(path)
+
+    def _append_csv_row(self, path, fields, row):
+        buffers = getattr(self, "_csv_row_buffers", None)
+        if buffers is None:
+            self._write_csv_rows(path, fields, [row])
+            return
+        field_tuple = tuple(fields)
+        if path not in buffers:
+            buffers[path] = (field_tuple, [])
+        stored_fields, rows = buffers[path]
+        if tuple(stored_fields) != field_tuple:
+            self._flush_csv_buffer(path)
+            buffers[path] = (field_tuple, [])
+            rows = buffers[path][1]
+        rows.append(dict(row))
+        if len(rows) >= int(getattr(self, "_csv_buffer_flush_rows", 1)):
+            self._flush_csv_buffer(path)
 
     def _record_formal_vehicle_snapshot(self, step_env, snapshots, summary):
         interval = max(1, int(self._vehicle_snapshot_interval_env_steps))
@@ -3397,15 +3443,11 @@ class Trainer:
             if isinstance(value, np.generic):
                 value = value.item()
             row[field] = value
-        write_header = (
-            not os.path.exists(self.formal_step_debug_path)
-            or os.path.getsize(self.formal_step_debug_path) == 0
+        self._append_csv_row(
+            self.formal_step_debug_path,
+            self._formal_step_debug_fields,
+            row,
         )
-        with open(self.formal_step_debug_path, "a", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=self._formal_step_debug_fields)
-            if write_header:
-                writer.writeheader()
-            writer.writerow(row)
 
     def _ensure_formal_step_debug_schema(self):
         if (
@@ -3786,22 +3828,48 @@ class Trainer:
                         terminal_reason_counts[reason] = (
                             terminal_reason_counts.get(reason, 0) + 1
                         )
-                    debug_path = os.path.abspath(self.formal_step_debug_path)
-                    payload = {
-                        "step_env": int(step_env),
-                        "bad_rate_30": bad_rate,
-                        "median_length_30": median_length,
-                        "terminal_reason_counts_30": terminal_reason_counts,
-                        "formal_step_debug_path": debug_path,
-                    }
-                    self._runtime_event("formal_rl_early_failure_warning", payload)
-                    print(
-                        "Formal RL early failure warning: "
-                        f"bad_rate_30={bad_rate:.3f} "
-                        f"median_length_30={median_length:.1f} "
-                        f"terminal_reason_counts_30={terminal_reason_counts}. "
-                        f"Continue training; debug={debug_path}"
+                    signature = tuple(sorted(terminal_reason_counts.items()))
+                    last_step = int(
+                        getattr(self, "_last_formal_failure_warning_step", -10**12)
                     )
+                    interval = int(
+                        getattr(
+                            self,
+                            "_formal_failure_warning_interval_env_steps",
+                            1000,
+                        )
+                    )
+                    warning_due = (
+                        int(step_env) - last_step >= interval
+                        or signature
+                        != getattr(
+                            self,
+                            "_last_formal_failure_warning_signature",
+                            None,
+                        )
+                    )
+                    if warning_due:
+                        self._last_formal_failure_warning_step = int(step_env)
+                        self._last_formal_failure_warning_signature = signature
+                        debug_path = os.path.abspath(self.formal_step_debug_path)
+                        payload = {
+                            "step_env": int(step_env),
+                            "bad_rate_30": bad_rate,
+                            "median_length_30": median_length,
+                            "terminal_reason_counts_30": terminal_reason_counts,
+                            "formal_step_debug_path": debug_path,
+                        }
+                        self._runtime_event(
+                            "formal_rl_early_failure_warning",
+                            payload,
+                        )
+                        print(
+                            "Formal RL early failure warning: "
+                            f"bad_rate_30={bad_rate:.3f} "
+                            f"median_length_30={median_length:.1f} "
+                            f"terminal_reason_counts_30={terminal_reason_counts}. "
+                            f"Continue training; debug={debug_path}"
+                        )
         if reward_return is not None:
             self._update_formal_reward_window(step_env, reward_return, cost_return)
 
@@ -4497,6 +4565,10 @@ class Trainer:
             self._runtime_exception("trainer_train_exception", exc)
             raise
         finally:
+            try:
+                self._flush_csv_buffers()
+            except (OSError, RuntimeError, ValueError) as flush_exc:
+                print(f"Failed to flush CSV buffers: {flush_exc}", file=sys.stderr)
             logger = current_run_logger() or self.runtime_logger
             if logger is not None:
                 logger.flush()
@@ -4579,6 +4651,10 @@ class Trainer:
                     print(f"Failed to save emergency checkpoint: {save_exc}")
                 raise
             finally:
+                try:
+                    self._flush_csv_buffers()
+                except (OSError, RuntimeError, ValueError) as flush_exc:
+                    print(f"Failed to flush CSV buffers: {flush_exc}", file=sys.stderr)
                 self.writer.flush()
                 sleep(1)
             return
@@ -4668,6 +4744,10 @@ class Trainer:
                 print(f"Failed to save emergency checkpoint: {save_exc}")
             raise
         finally:
+            try:
+                self._flush_csv_buffers()
+            except (OSError, RuntimeError, ValueError) as flush_exc:
+                print(f"Failed to flush CSV buffers: {flush_exc}", file=sys.stderr)
             self.writer.flush()
             sleep(1)
     

@@ -204,8 +204,14 @@ USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE = 0.45
 USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE = 0.45
 USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = 2048
 
-# 是否只在控制台输出简洁进度。
-USER_CONSOLE_PROGRESS_ONLY = False
+# 每步监测 CSV 分批写盘，避免 open/write/close 阻塞 CARLA/Pygame 实时循环。
+USER_FORMAL_CSV_FLUSH_ROWS = 32
+
+# 早期失败告警限频；失败统计继续记录到 TensorBoard/CSV，避免控制台日志洪泛。
+USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS = 1000
+
+# 是否只在控制台输出简洁进度；Pygame 与总奖励窗口仍由 envparameter.py 控制开启。
+USER_CONSOLE_PROGRESS_ONLY = True
 
 # 运行配置汇总：由上方 USER_* 参数自动组装，通常不要直接修改该字典。
 USER_RUNTIME_CONFIG = {
@@ -289,6 +295,10 @@ USER_RUNTIME_CONFIG = {
     ),
     "formal_actor_health_guard_cooldown_sac_steps": (
         USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS
+    ),
+    "formal_csv_flush_rows": USER_FORMAL_CSV_FLUSH_ROWS,
+    "formal_failure_warning_interval_env_steps": (
+        USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS
     ),
     "rl_training_start_button": USER_RL_TRAINING_START_BUTTON,
     "rl_training_start_button_options": USER_RL_TRAINING_START_BUTTON_OPTIONS,

@@ -149,12 +149,14 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["total_reward_ema_window"] == 50
     assert config["train_steps_per_iter"] == 4
     assert config["env_steps_per_train_step"] == 4
+    assert config["formal_csv_flush_rows"] == 32
+    assert config["formal_failure_warning_interval_env_steps"] == 1000
     assert train_ego_rl.USER_CHECKPOINT_INTERVAL == 100000
     assert args.checkpoint_interval == envcfg._resolved_checkpoint_interval(
         train_ego_rl.USER_RUNTIME_CONFIG
     )
     assert args.checkpoint_interval == 100000
-    assert args.console_progress_only is False
+    assert args.console_progress_only is True
     assert os.path.realpath(args.env_model_dir) == os.path.realpath(
         os.path.join(ROOT_DIR, "envmodel")
     )
@@ -1184,6 +1186,26 @@ def test_formal_step_debug_rotates_legacy_header(tmp_path):
     backups = list(tmp_path.glob("formal_step_debug.csv.schema-*.bak"))
     assert backups
     assert not path.exists()
+
+
+def test_formal_csv_rows_flush_in_batches(tmp_path):
+    path = tmp_path / "formal_step_debug.csv"
+    trainer = object.__new__(Trainer)
+    trainer._csv_row_buffers = {}
+    trainer._csv_buffer_flush_rows = 2
+
+    trainer._append_csv_row(str(path), ("formal_env_step", "actor_lr"), {
+        "formal_env_step": 4,
+        "actor_lr": 0.1,
+    })
+    assert not path.exists()
+
+    trainer._append_csv_row(str(path), ("formal_env_step", "actor_lr"), {
+        "formal_env_step": 8,
+        "actor_lr": 0.2,
+    })
+    lines = path.read_text(encoding="utf-8").strip().splitlines()
+    assert lines == ["formal_env_step,actor_lr", "4,0.1", "8,0.2"]
 
 
 def test_vscode_default_launch_is_formal_only():

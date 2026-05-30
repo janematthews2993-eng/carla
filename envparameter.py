@@ -1966,6 +1966,16 @@ def make_algorithm_config(phase, runtime_config):
                     "formal_actor_health_guard_cooldown_sac_steps",
                     768,
                 ),
+                "formal_csv_flush_rows": _runtime_optional(
+                    runtime_config,
+                    "formal_csv_flush_rows",
+                    32,
+                ),
+                "formal_failure_warning_interval_env_steps": _runtime_optional(
+                    runtime_config,
+                    "formal_failure_warning_interval_env_steps",
+                    1000,
+                ),
                 "freeze_latent_during_formal_rl": (
                     _runtime_value(runtime_config, "freeze_latent_during_formal_rl")
                 ),
