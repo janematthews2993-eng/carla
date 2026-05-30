@@ -21,7 +21,7 @@ class _Env:
 
 
 def test_formal_actor_lr_is_stable_fraction_of_critic_lr():
-    assert _formal_actor_lr(1e-4) == pytest.approx(3e-5)
+    assert _formal_actor_lr(1e-4) == pytest.approx(1e-5)
 
 
 def test_formal_policy_initial_exploration_std_is_not_collapsed():

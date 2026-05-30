@@ -165,7 +165,7 @@ USER_LR_SAC = 1e-4
 USER_LR_LATENT = 1e-4
 
 # 初始熵系数：正式 RL 无随机探索阶段，调高熵保持 actor 早期覆盖加速/减速/转向。
-USER_START_ALPHA = 2e-2
+USER_START_ALPHA = 5e-2
 
 # 正式 RL 不训练 safety critic / lagrange。
 USER_START_LAGRANGE = 0.0
@@ -176,8 +176,8 @@ USER_LR_LAGRANGE = 0.0
 # cost 预算已由 total_reward 惩罚替代。
 USER_BUDGET = 0.0
 
-# 梯度裁剪阈值：防止正式 RL 网络更新时梯度过大。
-USER_GRAD_CLIP_NORM = 10.0
+# 梯度裁剪阈值：防止正式 RL 早期 actor/critic 梯度把策略推向满油门满舵。
+USER_GRAD_CLIP_NORM = 2.5
 
 # 目标网络软更新系数：控制 critic 目标网络更新速度。
 USER_TAU = 5e-3
@@ -188,13 +188,13 @@ USER_TRAIN_STEPS_PER_ITER = 4
 # 每轮训练对应的环境步跨度：action_repeat=4，因此每个正式动作步更新一次。
 USER_ENV_STEPS_PER_TRAIN_STEP = 4
 
-# actor 更新延迟与间隔：critic 每次更新，actor 延迟到每个正式动作步更新一次，避免早期策略坍塌。
+# actor 更新延迟与间隔：critic 每次更新，actor 保持低频但从第 0 步开始更新，避免早期策略坍塌。
 USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 4
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 16
 
 # actor 健康门控：只暂停 actor 梯度更新，继续采样、replay、latent、critic 更新；
 # 用于处理正式 RL 中高油门转向导致连续离路的异常策略坍塌。
-USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = False
+USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = True
 USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 128
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 96
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES = 8
@@ -203,7 +203,7 @@ USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE = 0.45
 USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE = 0.16
 USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE = 0.35
 USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE = 0.15
-USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = 4096
+USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = 2048
 
 # 是否只在控制台输出简洁进度。
 USER_CONSOLE_PROGRESS_ONLY = False

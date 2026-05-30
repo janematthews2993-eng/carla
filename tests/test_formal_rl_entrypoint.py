@@ -117,8 +117,8 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         == train_ego_rl.USER_FORMAL_ACTOR_UPDATE_START_STEPS
     )
     assert config["formal_actor_update_start_steps"] == 0
-    assert config["formal_actor_update_interval"] == 4
-    assert config["formal_actor_health_guard_enabled"] is False
+    assert config["formal_actor_update_interval"] == 16
+    assert config["formal_actor_health_guard_enabled"] is True
     assert config["formal_actor_health_guard_window"] == 128
     assert config["formal_actor_health_guard_min_samples"] == 96
     assert config["formal_actor_health_guard_min_actor_updates"] == 8
@@ -135,7 +135,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config[
         "formal_actor_health_guard_high_throttle_turn_rate"
     ] == pytest.approx(0.15)
-    assert config["formal_actor_health_guard_cooldown_sac_steps"] == 4096
+    assert config["formal_actor_health_guard_cooldown_sac_steps"] == 2048
     assert config["freeze_latent_during_formal_rl"] is False
     assert config["batch_size_sac"] == 128
     assert config["lr_sac"] == pytest.approx(1e-4)
