@@ -5506,7 +5506,7 @@ class CarlaEnv(gym.Env):
         return total_reward
 
     def reward_cost_contract(self):
-        return {
+        contract = {
             "schema_version": 5,
             "environment": "CarlaEnv",
             "reward": {
@@ -5826,6 +5826,9 @@ class CarlaEnv(gym.Env):
                 "action_high": self.action_space.high.astype(float).tolist(),
             },
         }
+        if float(getattr(self, "reward_no_progress_stall_weight", 0.0)) <= 0.0:
+            contract["reward"]["task_reward"].pop("no_progress_stall", None)
+        return contract
 
     def _get_step_info(self, route_guided_used):
         route_guided_used = bool(route_guided_used)
