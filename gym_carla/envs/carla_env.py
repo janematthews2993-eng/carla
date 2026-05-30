@@ -4690,12 +4690,6 @@ class CarlaEnv(gym.Env):
                         route_guided_used=route_guided_used,
                     )
                 )
-                if self.enable_display and substep < self.physics_ticks_per_step - 1:
-                    self.local_birdeye_render.waypoints = self.local_waypoints
-                    self.local_birdeye_render.render()
-                    self.lidar.birdeye = self.local_birdeye_render.data
-                    self.display_manager.render()
-
             self.local_birdeye_render.waypoints = self.local_waypoints
 
             # Render
