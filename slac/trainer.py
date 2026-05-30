@@ -174,6 +174,7 @@ class TrainerSettings:
     formal_actor_health_guard_directional_turn_rate: float = 0.55
     formal_actor_health_guard_high_throttle_turn_rate: float = 0.35
     formal_actor_health_guard_cooldown_sac_steps: int = 768
+    formal_policy_log_std_reset: object = None
     formal_csv_flush_rows: int = 32
     formal_resource_monitor_interval_seconds: float = 10.0
     formal_failure_warning_interval_env_steps: int = 1000
@@ -384,6 +385,7 @@ class Trainer:
             0,
             int(settings.formal_actor_health_guard_cooldown_sac_steps),
         )
+        self.formal_policy_log_std_reset = settings.formal_policy_log_std_reset
         self._formal_actor_health_window = deque(
             maxlen=self.formal_actor_health_guard_window
         )
@@ -597,6 +599,7 @@ class Trainer:
             "formal_actor_health_directional_turn_rate",
             "formal_actor_health_high_throttle_turn_rate",
             "formal_actor_health_cooldown_remaining_sac",
+            "formal_policy_log_std_reset",
             "formal_training_update_wall_time_s",
             "formal_visual_pump_between_updates",
             "cost_training_enabled",
@@ -1235,6 +1238,26 @@ class Trainer:
             {"start_alpha": float(start_alpha)},
         )
 
+    def _reset_formal_policy_exploration_for_restart(self):
+        if self.training_phase != "formal_rl":
+            return
+        value = getattr(self, "formal_policy_log_std_reset", None)
+        if value is None:
+            return
+        reset_policy_log_std = getattr(self.algo, "reset_policy_log_std", None)
+        if reset_policy_log_std is None:
+            return
+        log_std = float(np.clip(float(value), -5.0, 0.5))
+        applied = bool(reset_policy_log_std(log_std))
+        self._runtime_event(
+            "formal_policy_exploration_reset",
+            {
+                "applied": applied,
+                "log_std": log_std,
+                "std": float(np.exp(log_std)),
+            },
+        )
+
     def _snapshot_formal_control_state(self):
         if self.training_phase != "formal_rl":
             return None
@@ -1371,6 +1394,9 @@ class Trainer:
         info["formal_actor_update_interval"] = int(
             getattr(self.algo, "formal_actor_update_interval", 1)
         )
+        policy_log_std_reset = getattr(self, "formal_policy_log_std_reset", None)
+        if policy_log_std_reset is not None:
+            info["formal_policy_log_std_reset"] = float(policy_log_std_reset)
         info["formal_actor_updated_this_step"] = bool(
             getattr(self.algo, "last_actor_update_applied", False)
         )
@@ -2742,6 +2768,7 @@ class Trainer:
         self._restore_algo_state(handoff_algo)
         self._reset_formal_learning_state_after_handoff(fresh_learning_state)
         self._reset_formal_entropy_temperature_for_restart()
+        self._reset_formal_policy_exploration_for_restart()
         self._restore_random_state(handoff_payload)
         self.algo.buffer = replay_payload["buffer"]
         self._move_buffer_to_device()

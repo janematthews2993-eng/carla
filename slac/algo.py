@@ -73,6 +73,20 @@ def _formal_actor_lr(lr_sac):
     return max(1e-8, float(lr_sac))
 
 
+def _set_policy_log_std_bias(policy, action_dim, log_std_bias):
+    net = getattr(policy, "net", None)
+    if net is None or "last_linear" not in net._modules:
+        return False
+    last = net._modules["last_linear"]
+    action_dim = int(action_dim)
+    if last.bias is None or last.bias.numel() < action_dim * 2:
+        return False
+    with torch.no_grad():
+        last.weight[action_dim:, :].zero_()
+        last.bias[action_dim:].fill_(float(log_std_bias))
+    return True
+
+
 class SlacAlgorithm:
     """
     Stochactic Latent Actor-Critic(SLAC).
@@ -836,6 +850,13 @@ class SafetyCriticSlacAlgorithm:
 
     def _scale_action_tensor(self, action):
         return action * self.action_scale + self.action_bias
+
+    def reset_policy_log_std(self, log_std_bias):
+        return _set_policy_log_std_bias(
+            self.actor,
+            int(np.prod(self.action_shape)),
+            log_std_bias,
+        )
 
     def _unscale_action_tensor(self, action):
         return torch.clamp((action - self.action_bias) / self.action_scale, -1.0, 1.0)

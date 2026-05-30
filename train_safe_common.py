@@ -1049,6 +1049,13 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_resource_monitor_interval_seconds must be > 0."
             )
+        policy_log_std_reset = config.get("formal_policy_log_std_reset")
+        if policy_log_std_reset is not None:
+            policy_log_std_reset = float(policy_log_std_reset)
+            if not -5.0 <= policy_log_std_reset <= 0.5:
+                raise ValueError(
+                    "train_ego_rl.py formal_policy_log_std_reset must be in [-5, 0.5]."
+                )
         if int(config.get("formal_failure_warning_interval_env_steps", 1)) < 1:
             raise ValueError(
                 "train_ego_rl.py formal_failure_warning_interval_env_steps must be >= 1."
@@ -1364,6 +1371,7 @@ def _run_scenario(args, scenario, device):
             formal_actor_health_guard_cooldown_sac_steps=int(
                 config.get("formal_actor_health_guard_cooldown_sac_steps", 0)
             ),
+            formal_policy_log_std_reset=config.get("formal_policy_log_std_reset"),
             formal_csv_flush_rows=int(config.get("formal_csv_flush_rows", 32)),
             formal_resource_monitor_interval_seconds=float(
                 config.get("formal_resource_monitor_interval_seconds", 10.0)

@@ -192,6 +192,9 @@ USER_ENV_STEPS_PER_TRAIN_STEP = 1
 USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
 USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
 
+# 正式 RL 初始策略分布方差：不限制动作范围，只降低 actor 起步采样方差。
+USER_FORMAL_POLICY_LOG_STD_RESET = -1.25
+
 # actor 健康门控默认关闭，避免正式 RL 额外暂停 actor 学习；异常只记录监测日志。
 USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = False
 USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 128
@@ -273,6 +276,7 @@ USER_RUNTIME_CONFIG = {
     "env_steps_per_train_step": USER_ENV_STEPS_PER_TRAIN_STEP,
     "formal_actor_update_start_steps": USER_FORMAL_ACTOR_UPDATE_START_STEPS,
     "formal_actor_update_interval": USER_FORMAL_ACTOR_UPDATE_INTERVAL,
+    "formal_policy_log_std_reset": USER_FORMAL_POLICY_LOG_STD_RESET,
     "formal_actor_health_guard_enabled": USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED,
     "formal_actor_health_guard_window": USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW,
     "formal_actor_health_guard_min_samples": (
@@ -1395,6 +1399,7 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"FORMAL_ONLINE_REPLAY_ACTION_PRIOR={USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR}")
     print(f"FORMAL_ACTOR_UPDATE_START_STEPS={USER_FORMAL_ACTOR_UPDATE_START_STEPS}")
     print(f"FORMAL_ACTOR_UPDATE_INTERVAL={USER_FORMAL_ACTOR_UPDATE_INTERVAL}")
+    print(f"FORMAL_POLICY_LOG_STD_RESET={USER_FORMAL_POLICY_LOG_STD_RESET}")
     print(
         "FORMAL_ACTOR_HEALTH_GUARD="
         f"bad={USER_FORMAL_ACTOR_HEALTH_GUARD_BAD_TERMINAL_RATE} "
@@ -1459,6 +1464,7 @@ def _run_formal_rl_preflight(argv=None):
         "formal_actor_update_start_steps="
         f"{USER_FORMAL_ACTOR_UPDATE_START_STEPS} "
         f"formal_actor_update_interval={USER_FORMAL_ACTOR_UPDATE_INTERVAL} "
+        f"formal_policy_log_std_reset={USER_FORMAL_POLICY_LOG_STD_RESET} "
         "formal_actor_health_guard_directional_bad_terminal_rate="
         f"{USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE} "
         "formal_actor_health_guard_directional_turn_rate="
