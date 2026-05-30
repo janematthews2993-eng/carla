@@ -286,6 +286,8 @@ class SlacAlgorithm:
         action, log_pi = self.actor.sample(feature_action)
         q1, q2 = self.critic(z, action)
         loss_actor = -torch.mean(torch.min(q1, q2) - self.alpha * log_pi)
+        loss_actor_base = loss_actor
+        loss_prior = torch.zeros((), device=loss_actor.device, dtype=loss_actor.dtype)
 
         assert torch.isnan(loss_actor).sum() == 0, print(loss_actor)
         assert torch.isinf(loss_actor).sum() == 0, print(loss_actor)
@@ -564,6 +566,8 @@ class LatentPolicySlac:
         action, log_pi = self.actor.sample(z)
         q1, q2 = self.critic(z, action)
         loss_actor = -torch.mean(torch.min(q1, q2) - self.alpha * log_pi)
+        loss_actor_base = loss_actor
+        loss_prior = torch.zeros((), device=loss_actor.device, dtype=loss_actor.dtype)
 
         self.optim_actor.zero_grad()
         loss_actor.backward(retain_graph=False)
@@ -1270,6 +1274,8 @@ class SafetyCriticSlacAlgorithm:
             torch.min(q1, q2) - self.alpha * log_pi - cost_penalty,
             dim=0,
         )
+        loss_actor_base = loss_actor
+        loss_prior = torch.zeros((), device=loss_actor.device, dtype=loss_actor.dtype)
 
         self.optim_actor.zero_grad()
         loss_actor.backward(retain_graph=False)

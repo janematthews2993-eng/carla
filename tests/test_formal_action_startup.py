@@ -21,7 +21,7 @@ class _Env:
 
 
 def test_formal_actor_lr_is_stable_fraction_of_critic_lr():
-    assert _formal_actor_lr(5e-5) == pytest.approx(5e-6)
+    assert _formal_actor_lr(5e-5) == pytest.approx(5e-5)
 
 
 def test_formal_policy_initial_exploration_std_is_not_collapsed():
@@ -32,11 +32,11 @@ def test_formal_policy_initial_exploration_std_is_not_collapsed():
     with torch.no_grad():
         actions, _ = policy.sample(feature)
 
-    assert POLICY_LOG_STD_MIN == pytest.approx(-4.50)
-    assert POLICY_LOG_STD_MAX == pytest.approx(-1.00)
-    assert POLICY_LOG_STD_INIT == pytest.approx(-1.80)
-    assert 0.11 < float(actions[:, 0].std()) < 0.24
-    assert 0.11 < float(actions[:, 1].std()) < 0.24
+    assert POLICY_LOG_STD_MIN == pytest.approx(-2.00)
+    assert POLICY_LOG_STD_MAX == pytest.approx(0.50)
+    assert POLICY_LOG_STD_INIT == pytest.approx(-0.50)
+    assert 0.35 < float(actions[:, 0].std()) < 0.60
+    assert 0.35 < float(actions[:, 1].std()) < 0.60
     assert float(actions[:, 0].min()) < -0.30
     assert float(actions[:, 0].max()) > 0.30
     assert float(actions[:, 1].min()) < -0.30

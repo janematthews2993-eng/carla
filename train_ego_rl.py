@@ -182,19 +182,18 @@ USER_GRAD_CLIP_NORM = 40.0
 # 目标网络软更新系数：控制 critic 目标网络更新速度。
 USER_TAU = 5e-3
 
-# 每轮训练的梯度更新步数：在学习响应和 CARLA/Pygame 实时性之间取平衡。
-USER_TRAIN_STEPS_PER_ITER = 4
+# 每轮训练的梯度更新步数：每个正式动作步做两倍 SAC/latent 更新，提升在线学习响应。
+USER_TRAIN_STEPS_PER_ITER = 8
 
 # 每轮训练对应的环境步跨度：action_repeat=4，因此每个正式动作步更新一次。
 USER_ENV_STEPS_PER_TRAIN_STEP = 4
 
 # actor 更新延迟与间隔：正式 RL 从第一批可采样 replay 起同步更新 actor。
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 8192
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1024
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
 
-# actor 健康门控：只暂停 actor 梯度更新，继续采样、replay、latent、critic 更新；
-# 用于处理正式 RL 中高油门转向导致连续离路的异常策略坍塌。
-USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = True
+# actor 健康门控默认关闭，避免正式 RL 额外暂停 actor 学习；异常只记录监测日志。
+USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = False
 USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 128
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 96
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES = 8

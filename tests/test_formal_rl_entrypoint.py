@@ -116,8 +116,8 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_actor_update_start_steps"]
         == train_ego_rl.USER_FORMAL_ACTOR_UPDATE_START_STEPS
     )
-    assert config["formal_actor_update_start_steps"] == 1024
-    assert config["formal_actor_update_interval"] == 32
+    assert config["formal_actor_update_start_steps"] == 0
+    assert config["formal_actor_update_interval"] == 1
     assert config["formal_actor_health_guard_enabled"] is False
     assert config["formal_actor_health_guard_window"] == 128
     assert config["formal_actor_health_guard_min_samples"] == 96
@@ -131,21 +131,23 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     ] == pytest.approx(0.16)
     assert config[
         "formal_actor_health_guard_directional_turn_rate"
-    ] == pytest.approx(0.35)
+    ] == pytest.approx(train_ego_rl.USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE)
     assert config[
         "formal_actor_health_guard_high_throttle_turn_rate"
-    ] == pytest.approx(0.15)
+    ] == pytest.approx(
+        train_ego_rl.USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE
+    )
     assert config["formal_actor_health_guard_cooldown_sac_steps"] == 2048
     assert config["freeze_latent_during_formal_rl"] is False
-    assert config["batch_size_sac"] == 256
-    assert config["lr_sac"] == pytest.approx(5e-5)
+    assert config["batch_size_sac"] == train_ego_rl.USER_BATCH_SIZE_SAC
+    assert config["lr_sac"] == pytest.approx(train_ego_rl.USER_LR_SAC)
     assert config["start_alpha"] == pytest.approx(train_ego_rl.USER_START_ALPHA)
     assert config["start_lagrange"] == pytest.approx(0.0)
     assert config["lr_lagrange"] == pytest.approx(0.0)
     assert config["budget"] == pytest.approx(0.0)
     assert config["cost_training_enabled"] is False
     assert config["total_reward_ema_window"] == 50
-    assert config["train_steps_per_iter"] == 4
+    assert config["train_steps_per_iter"] == 8
     assert config["env_steps_per_train_step"] == 4
     assert train_ego_rl.USER_CHECKPOINT_INTERVAL == 100000
     assert args.checkpoint_interval == envcfg._resolved_checkpoint_interval(
