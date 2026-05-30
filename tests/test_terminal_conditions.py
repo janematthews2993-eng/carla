@@ -609,7 +609,7 @@ def test_formal_no_progress_stuck_adds_terminal_cost(monkeypatch):
     assert cost["cost"] == pytest.approx(25.0)
 
 
-def test_formal_no_progress_stuck_cost_ramps_before_terminal(monkeypatch):
+def test_formal_no_progress_stuck_cost_waits_for_terminal(monkeypatch):
     env = object.__new__(CarlaEnv)
     env.collection_mode = False
     env.terminal_reason = ""
@@ -644,8 +644,8 @@ def test_formal_no_progress_stuck_cost_ramps_before_terminal(monkeypatch):
 
     cost = env._get_cost()
 
-    assert cost["cost_stuck"] == pytest.approx(7.5)
-    assert cost["cost"] == pytest.approx(7.5)
+    assert cost["cost_stuck"] == pytest.approx(0.0)
+    assert cost["cost"] == pytest.approx(0.0)
 
 
 def test_formal_no_progress_stuck_cost_not_suppressed_by_near_collision(monkeypatch):
@@ -903,7 +903,7 @@ def test_formal_cost_adds_near_collision_and_action_smoothness(monkeypatch):
     assert env._last_cost_components["cost"] == pytest.approx(cost["cost"])
 
 
-def test_near_collision_cost_ignores_stationary_ttc_noise(monkeypatch):
+def test_near_collision_cost_matches_envmodel_ttc_formula(monkeypatch):
     env = object.__new__(CarlaEnv)
     env.collection_mode = False
     env.terminal_reason = ""
@@ -950,7 +950,7 @@ def test_near_collision_cost_ignores_stationary_ttc_noise(monkeypatch):
 
     cost = env._get_cost()
 
-    assert cost["cost_near_collision"] == pytest.approx(0.0)
+    assert cost["cost_near_collision"] == pytest.approx(9.466666666666665)
 
 
 def test_reward_cost_contract_exposes_formal_safety_terms():

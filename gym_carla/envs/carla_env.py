@@ -5583,8 +5583,7 @@ class CarlaEnv(gym.Env):
                     "value": float(getattr(self, "cost_stuck_terminal_value", 25.0)),
                     "trigger": (
                         "formal_no_progress_terminal_reason_in_"
-                        "actor_brake_no_progress_stuck_or_idle_no_action_stuck_"
-                        "and_not_emergency_blocked"
+                        "actor_brake_no_progress_stuck_or_idle_no_action_stuck"
                     ),
                 },
                 "near_collision": {
@@ -5599,8 +5598,7 @@ class CarlaEnv(gym.Env):
                     "ttc_s": float(getattr(self, "cost_near_collision_ttc_s", 3.0)),
                     "formula": (
                         "min(max_value, base + gain * max("
-                        "distance_risk, ttc_risk) * "
-                        "clamp(speed_mps / 1mps, 0, 1))"
+                        "distance_risk, ttc_risk))"
                     ),
                 },
                 "action_smooth": {
@@ -6247,14 +6245,6 @@ class CarlaEnv(gym.Env):
             1e-6,
             float(getattr(self, "cost_near_collision_ttc_s", 3.0)),
         )
-        near_speed_gate = float(
-            np.clip(
-                speed_mps
-                / max(1.0, float(getattr(self, "stuck_speed_threshold", 0.35))),
-                0.0,
-                1.0,
-            )
-        )
         distance_risk = 0.0
         if math.isfinite(front_distance):
             distance_risk = float(
@@ -6263,7 +6253,7 @@ class CarlaEnv(gym.Env):
         ttc_risk = 0.0
         if math.isfinite(front_ttc):
             ttc_risk = float(np.clip((near_ttc - front_ttc) / near_ttc, 0.0, 1.0))
-        near_risk = max(distance_risk, ttc_risk) * near_speed_gate
+        near_risk = max(distance_risk, ttc_risk)
         if near_risk > 0.0:
             cost["cost_near_collision"] = min(
                 float(getattr(self, "cost_near_collision_max", 10.0)),
@@ -6337,33 +6327,12 @@ class CarlaEnv(gym.Env):
 
         cost["cost_stuck"] = 0.0
         stuck_terminal_value = float(getattr(self, "cost_stuck_terminal_value", 25.0))
-        if not self.collection_mode and not bool(
-            getattr(self, "formal_emergency_blocked", False)
-        ):
+        if not self.collection_mode:
             if self.terminal_reason in (
                 "actor_brake_no_progress_stuck",
                 "idle_no_action_stuck",
             ):
                 cost["cost_stuck"] = stuck_terminal_value
-            else:
-                static_no_progress_steps = min(
-                    int(getattr(self, "zero_throttle_consecutive_steps", 0)),
-                    int(getattr(self, "progress_stall_consecutive_steps", 0)),
-                    int(getattr(self, "stuck_consecutive_steps", 0)),
-                )
-                if static_no_progress_steps > 0:
-                    stuck_threshold = max(
-                        1,
-                        int(getattr(self, "stuck_terminal_grace_steps", 1)),
-                    )
-                    static_ratio = float(
-                        np.clip(
-                            static_no_progress_steps / stuck_threshold,
-                            0.0,
-                            1.0,
-                        )
-                    )
-                    cost["cost_stuck"] = stuck_terminal_value * static_ratio
 
         cost["cost_terminal_out"] = 0.0
         if (
