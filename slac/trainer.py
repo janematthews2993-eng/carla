@@ -867,6 +867,7 @@ class Trainer:
             high_throttle_left_turn_rate,
             high_throttle_right_turn_rate,
         )
+        low_progress_rate = float(np.mean([row["low_progress"] for row in window]))
         recent_episodes = list(getattr(self, "_formal_episode_window", ()))
         recent_episodes = recent_episodes[-30:]
         episode_bad_rate = 0.0
@@ -893,6 +894,7 @@ class Trainer:
             "saturated_action_rate": saturated_action_rate,
             "directional_turn_rate": directional_turn_rate,
             "high_throttle_turn_rate": high_throttle_turn_rate,
+            "low_progress_rate": low_progress_rate,
             "episode_bad_rate": episode_bad_rate,
             "episode_length_median": episode_length_median,
         }
@@ -931,7 +933,27 @@ class Trainer:
             )
         )
         episode_failure_collapse = (
-            episode_bad_rate >= 0.90 and episode_length_median <= 80.0
+            episode_bad_rate >= 0.95
+            and episode_length_median <= 20.0
+            and (
+                saturated_action_rate
+                >= float(
+                    getattr(
+                        self,
+                        "formal_actor_health_guard_saturated_action_rate",
+                        1.0,
+                    )
+                )
+                or high_throttle_turn_rate
+                >= float(
+                    getattr(
+                        self,
+                        "formal_actor_health_guard_high_throttle_turn_rate",
+                        1.0,
+                    )
+                )
+                or low_progress_rate >= 0.60
+            )
         )
         if saturated_collapse or directional_collapse or episode_failure_collapse:
             reason_prefix = (
@@ -949,6 +971,7 @@ class Trainer:
                 f"saturated_action_rate={saturated_action_rate:.3f} "
                 f"directional_turn_rate={directional_turn_rate:.3f} "
                 f"high_throttle_turn_rate={high_throttle_turn_rate:.3f} "
+                f"low_progress_rate={low_progress_rate:.3f} "
                 f"episode_bad_rate={episode_bad_rate:.3f} "
                 f"episode_length_median={episode_length_median:.1f}"
             )
@@ -966,6 +989,7 @@ class Trainer:
                     "saturated_action_rate": saturated_action_rate,
                     "directional_turn_rate": directional_turn_rate,
                     "high_throttle_turn_rate": high_throttle_turn_rate,
+                    "low_progress_rate": low_progress_rate,
                     "episode_bad_rate": episode_bad_rate,
                     "episode_length_median": episode_length_median,
                     "cooldown_sac_steps": int(
