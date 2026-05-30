@@ -165,7 +165,7 @@ USER_LR_SAC = 1e-4
 USER_LR_LATENT = 1e-4
 
 # 初始熵系数：正式 RL 无随机探索阶段，调高熵保持 actor 早期覆盖加速/减速/转向。
-USER_START_ALPHA = 5e-2
+USER_START_ALPHA = 2e-2
 
 # 正式 RL 不训练 safety critic / lagrange。
 USER_START_LAGRANGE = 0.0

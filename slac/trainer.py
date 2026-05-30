@@ -865,11 +865,34 @@ class Trainer:
             high_throttle_left_turn_rate,
             high_throttle_right_turn_rate,
         )
+        recent_episodes = list(getattr(self, "_formal_episode_window", ()))
+        recent_episodes = recent_episodes[-30:]
+        episode_bad_rate = 0.0
+        episode_length_median = float("inf")
+        if len(recent_episodes) >= 30:
+            episode_bad_rate = float(
+                np.mean(
+                    [
+                        max(
+                            item.get("offroad", 0.0),
+                            item.get("collision", 0.0),
+                            item.get("solid", 0.0),
+                            item.get("route_deviation", 0.0),
+                        )
+                        for item in recent_episodes
+                    ]
+                )
+            )
+            episode_length_median = float(
+                np.median([item["length"] for item in recent_episodes])
+            )
         self._formal_actor_guard_last_metrics = {
             "bad_terminal_rate": bad_terminal_rate,
             "saturated_action_rate": saturated_action_rate,
             "directional_turn_rate": directional_turn_rate,
             "high_throttle_turn_rate": high_throttle_turn_rate,
+            "episode_bad_rate": episode_bad_rate,
+            "episode_length_median": episode_length_median,
         }
         saturated_collapse = (
             bad_terminal_rate
@@ -905,18 +928,27 @@ class Trainer:
                 )
             )
         )
-        if saturated_collapse or directional_collapse:
+        episode_failure_collapse = (
+            episode_bad_rate >= 0.90 and episode_length_median <= 80.0
+        )
+        if saturated_collapse or directional_collapse or episode_failure_collapse:
             reason_prefix = (
                 "bad_terminal_and_saturated_action_rates"
                 if saturated_collapse
-                else "bad_terminal_and_directional_turn_rates"
+                else (
+                    "bad_terminal_and_directional_turn_rates"
+                    if directional_collapse
+                    else "bad_episode_rate_and_short_episode_length"
+                )
             )
             reason = (
                 f"{reason_prefix} "
                 f"bad_terminal_rate={bad_terminal_rate:.3f} "
                 f"saturated_action_rate={saturated_action_rate:.3f} "
                 f"directional_turn_rate={directional_turn_rate:.3f} "
-                f"high_throttle_turn_rate={high_throttle_turn_rate:.3f}"
+                f"high_throttle_turn_rate={high_throttle_turn_rate:.3f} "
+                f"episode_bad_rate={episode_bad_rate:.3f} "
+                f"episode_length_median={episode_length_median:.1f}"
             )
             self._formal_actor_guard_last_reason = reason
             self._formal_actor_guard_cooldown_until_sac = (
@@ -932,6 +964,8 @@ class Trainer:
                     "saturated_action_rate": saturated_action_rate,
                     "directional_turn_rate": directional_turn_rate,
                     "high_throttle_turn_rate": high_throttle_turn_rate,
+                    "episode_bad_rate": episode_bad_rate,
+                    "episode_length_median": episode_length_median,
                     "cooldown_sac_steps": int(
                         getattr(
                             self,
@@ -3664,6 +3698,9 @@ class Trainer:
                 "offroad": float(episode_summary.get("offroad", 0.0)),
                 "collision": float(episode_summary.get("collision", 0.0)),
                 "solid": float(episode_summary.get("solid_or_offroad_wheel", 0.0)),
+                "route_deviation": float(
+                    episode_summary.get("route_deviation", 0.0)
+                ),
                 "terminal_reason": str(
                     episode_summary.get("terminal_reason")
                     or info.get("terminal_reason")
@@ -3698,7 +3735,12 @@ class Trainer:
                 float(
                     np.mean(
                         [
-                            max(item["offroad"], item["collision"], item["solid"])
+                            max(
+                                item["offroad"],
+                                item["collision"],
+                                item["solid"],
+                                item.get("route_deviation", 0.0),
+                            )
                             for item in window
                         ]
                     )
@@ -3711,7 +3753,12 @@ class Trainer:
                 bad_rate = float(
                     np.mean(
                         [
-                            max(item["offroad"], item["collision"], item["solid"])
+                            max(
+                                item["offroad"],
+                                item["collision"],
+                                item["solid"],
+                                item.get("route_deviation", 0.0),
+                            )
                             for item in recent_window
                         ]
                     )
