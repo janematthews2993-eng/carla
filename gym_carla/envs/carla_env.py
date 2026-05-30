@@ -5811,9 +5811,7 @@ class CarlaEnv(gym.Env):
                 ),
                 "force_route_guided_pid_guarded_by_collection_mode": True,
                 "raw_action_input": "CarlaWrapper maps normalized agent action to raw env action space",
-                "formal_action_path": (
-                    "policy_action_to_scaling_smoothing_to_carla_vehicle_control"
-                ),
+                "formal_action_path": "policy_action_to_smoothing_to_carla_vehicle_control",
                 "formal_action_assist": "forbidden",
                 "raw_executed_action_source": "vehicle_control_converted_to_env_action_space",
                 "formal_rl_disable_anti_stall": bool(self.formal_rl_disable_anti_stall),
@@ -5828,6 +5826,7 @@ class CarlaEnv(gym.Env):
         }
         if float(getattr(self, "reward_no_progress_stall_weight", 0.0)) <= 0.0:
             contract["reward"]["task_reward"].pop("no_progress_stall", None)
+        contract["control"].pop("formal_rl_policy_with_action_safety", None)
         return contract
 
     def _get_step_info(self, route_guided_used):
