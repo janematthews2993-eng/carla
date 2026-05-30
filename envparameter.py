@@ -1971,6 +1971,11 @@ def make_algorithm_config(phase, runtime_config):
                     "formal_csv_flush_rows",
                     32,
                 ),
+                "formal_resource_monitor_interval_seconds": _runtime_optional(
+                    runtime_config,
+                    "formal_resource_monitor_interval_seconds",
+                    10.0,
+                ),
                 "formal_failure_warning_interval_env_steps": _runtime_optional(
                     runtime_config,
                     "formal_failure_warning_interval_env_steps",

@@ -105,13 +105,13 @@ USER_FREEZE_LATENT_DURING_FORMAL_RL = False
 # 评估、日志与保存
 # ------------------------------------------------------------------------------
 # 评估间隔步数：正式训练以在线学习为主，降低评估插入频率避免长时间停顿。
-USER_EVAL_INTERVAL = 50 * 10**3
+USER_EVAL_INTERVAL = 100 * 10**3
 
 # 日志记录间隔步数：控制 TensorBoard/控制台记录频率。
 USER_RECORD_INTERVAL = 10**3
 
 # 每次评估的回合数：保留成功率/碰撞率信号，同时避免评估阶段阻塞训练。
-USER_NUM_EVAL_EPISODES = 3
+USER_NUM_EVAL_EPISODES = 2
 
 # 训练成功后是否导出 TensorBoard 图片。
 USER_EXPORT_TENSORBOARD_IMAGES = True
@@ -164,8 +164,8 @@ USER_LR_SAC = 1e-4
 # latent 学习率：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
 USER_LR_LATENT = 1e-4
 
-# 初始熵系数：正式 RL 无随机探索时需要更强熵，避免 actor 塌到刹停/饱和转向。
-USER_START_ALPHA = 2e-1
+# 初始熵系数：对齐下载版 SAC 口径；正式 RL 无随机探索时避免 actor 起步像随机大转向。
+USER_START_ALPHA = 4e-3
 
 # 正式 RL 不训练 safety critic / lagrange。
 USER_START_LAGRANGE = 0.0
@@ -182,11 +182,11 @@ USER_GRAD_CLIP_NORM = 40.0
 # 目标网络软更新系数：控制 critic 目标网络更新速度。
 USER_TAU = 5e-3
 
-# 每轮训练的梯度更新步数：保持每个正式动作步更新一次，避免阻塞 Pygame/CARLA 实时循环。
-USER_TRAIN_STEPS_PER_ITER = 4
+# 每轮训练的梯度更新步数：与下面 interval=1 组合，保持 1:1 底层 env step 更新率。
+USER_TRAIN_STEPS_PER_ITER = 1
 
-# 每轮训练对应的环境步跨度：action_repeat=4，因此每个正式动作步更新一次。
-USER_ENV_STEPS_PER_TRAIN_STEP = 4
+# 每轮训练对应的环境步跨度：每个底层 env step 都触发 SLAC 更新计数。
+USER_ENV_STEPS_PER_TRAIN_STEP = 1
 
 # actor 更新延迟与间隔：正式 RL 从第一批可采样 replay 起同步更新 actor。
 USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
@@ -205,7 +205,10 @@ USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE = 0.45
 USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = 2048
 
 # 每步监测 CSV 分批写盘，避免 open/write/close 阻塞 CARLA/Pygame 实时循环。
-USER_FORMAL_CSV_FLUSH_ROWS = 32
+USER_FORMAL_CSV_FLUSH_ROWS = 128
+
+# CPU/GPU 利用率采样间隔；写入 debug CSV 与 TensorBoard，不参与控制或奖励。
+USER_FORMAL_RESOURCE_MONITOR_INTERVAL_SECONDS = 10.0
 
 # 早期失败告警限频；失败统计继续记录到 TensorBoard/CSV，避免控制台日志洪泛。
 USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS = 1000
@@ -297,6 +300,9 @@ USER_RUNTIME_CONFIG = {
         USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS
     ),
     "formal_csv_flush_rows": USER_FORMAL_CSV_FLUSH_ROWS,
+    "formal_resource_monitor_interval_seconds": (
+        USER_FORMAL_RESOURCE_MONITOR_INTERVAL_SECONDS
+    ),
     "formal_failure_warning_interval_env_steps": (
         USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS
     ),

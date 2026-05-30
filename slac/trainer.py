@@ -6,6 +6,7 @@ import hashlib
 import json
 import os
 import shutil
+import subprocess
 import sys
 import torch
 from collections import deque
@@ -174,6 +175,7 @@ class TrainerSettings:
     formal_actor_health_guard_high_throttle_turn_rate: float = 0.35
     formal_actor_health_guard_cooldown_sac_steps: int = 768
     formal_csv_flush_rows: int = 32
+    formal_resource_monitor_interval_seconds: float = 10.0
     formal_failure_warning_interval_env_steps: int = 1000
 
 
@@ -284,6 +286,14 @@ class Trainer:
         )
         self._csv_row_buffers = {}
         self._csv_buffer_flush_rows = max(1, int(settings.formal_csv_flush_rows))
+        self._resource_monitor_interval_s = max(
+            1.0,
+            float(settings.formal_resource_monitor_interval_seconds),
+        )
+        self._last_resource_monitor_time = 0.0
+        self._last_resource_cpu_clock = None
+        self._last_resource_cpu_wall = None
+        self._last_resource_snapshot = {}
         self.progress_path = os.path.join(self.results_dir, "progress.json")
         self.checkpoint_path = os.path.join(self.checkpoint_dir, "latest.pt")
         self.replay_buffer_path = os.path.join(self.replay_buffer_dir, "latest.pt")
@@ -599,6 +609,16 @@ class Trainer:
             "cuda_memory_allocated_mb",
             "cuda_memory_reserved_mb",
             "cuda_max_memory_allocated_mb",
+            "process_cpu_percent_cores",
+            "process_cpu_percent_total",
+            "system_load_1m_percent",
+            "torch_cpu_threads",
+            "gpu_util_percent",
+            "gpu_memory_util_percent",
+            "gpu_memory_used_mb",
+            "gpu_memory_total_mb",
+            "gpu_power_draw_w",
+            "gpu_power_limit_w",
             "actor_lr",
             "critic_lr",
             "safety_critic_lr",
@@ -1043,6 +1063,90 @@ class Trainer:
         except (AttributeError, IndexError, KeyError, TypeError, ValueError):
             return None
 
+    @staticmethod
+    def _parse_nvidia_smi_metrics(output):
+        values = [item.strip() for item in str(output).split(",")]
+        if len(values) < 6:
+            return {}
+        keys = (
+            "gpu_util_percent",
+            "gpu_memory_util_percent",
+            "gpu_memory_used_mb",
+            "gpu_memory_total_mb",
+            "gpu_power_draw_w",
+            "gpu_power_limit_w",
+        )
+        metrics = {}
+        for key, value in zip(keys, values):
+            try:
+                metrics[key] = float(value)
+            except (TypeError, ValueError):
+                continue
+        return metrics
+
+    def _sample_runtime_resources(self):
+        now = time()
+        last_snapshot = getattr(self, "_last_resource_snapshot", {}) or {}
+        if (
+            last_snapshot
+            and now - float(getattr(self, "_last_resource_monitor_time", 0.0))
+            < float(getattr(self, "_resource_monitor_interval_s", 10.0))
+        ):
+            return dict(last_snapshot)
+
+        cpu_count = max(1, int(os.cpu_count() or 1))
+        process_times = os.times()
+        cpu_clock = float(process_times.user + process_times.system)
+        previous_clock = getattr(self, "_last_resource_cpu_clock", None)
+        previous_wall = getattr(self, "_last_resource_cpu_wall", None)
+        process_cpu_percent_cores = 0.0
+        process_cpu_percent_total = 0.0
+        if previous_clock is not None and previous_wall is not None:
+            elapsed_wall = max(1e-9, now - float(previous_wall))
+            elapsed_cpu = max(0.0, cpu_clock - float(previous_clock))
+            process_cpu_percent_cores = 100.0 * elapsed_cpu / elapsed_wall
+            process_cpu_percent_total = process_cpu_percent_cores / float(cpu_count)
+
+        snapshot = {
+            "process_cpu_percent_cores": float(process_cpu_percent_cores),
+            "process_cpu_percent_total": float(process_cpu_percent_total),
+            "torch_cpu_threads": float(torch.get_num_threads()),
+        }
+        try:
+            load_1m = os.getloadavg()[0]
+        except (AttributeError, OSError):
+            load_1m = None
+        if load_1m is not None:
+            snapshot["system_load_1m_percent"] = float(
+                100.0 * float(load_1m) / float(cpu_count)
+            )
+
+        try:
+            result = subprocess.run(
+                [
+                    "nvidia-smi",
+                    "--id=0",
+                    "--query-gpu=utilization.gpu,utilization.memory,memory.used,memory.total,power.draw,power.limit",
+                    "--format=csv,noheader,nounits",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=1.0,
+                check=False,
+            )
+            if result.returncode == 0:
+                snapshot.update(self._parse_nvidia_smi_metrics(result.stdout.strip()))
+            else:
+                snapshot["resource_monitor_error"] = str(result.stderr).strip()[:160]
+        except Exception as exc:
+            snapshot["resource_monitor_error"] = str(exc)[:160]
+
+        self._last_resource_cpu_clock = cpu_clock
+        self._last_resource_cpu_wall = now
+        self._last_resource_monitor_time = now
+        self._last_resource_snapshot = dict(snapshot)
+        return snapshot
+
     def _set_optimizer_lr(self, optimizer_name, lr):
         optimizer = getattr(self.algo, optimizer_name, None)
         if optimizer is None:
@@ -1322,6 +1426,8 @@ class Trainer:
             info["cuda_max_memory_allocated_mb"] = float(
                 torch.cuda.max_memory_allocated(device_index) / (1024 * 1024)
             )
+        for key, value in self._sample_runtime_resources().items():
+            info[key] = value
         return info
 
     def _runtime_event(self, event, payload=None):
@@ -3610,6 +3716,20 @@ class Trainer:
             "runtime/cuda_max_memory_allocated_mb": info.get(
                 "cuda_max_memory_allocated_mb"
             ),
+            "runtime/process_cpu_percent_cores": info.get(
+                "process_cpu_percent_cores"
+            ),
+            "runtime/process_cpu_percent_total": info.get(
+                "process_cpu_percent_total"
+            ),
+            "runtime/system_load_1m_percent": info.get("system_load_1m_percent"),
+            "runtime/torch_cpu_threads": info.get("torch_cpu_threads"),
+            "runtime/gpu_util_percent": info.get("gpu_util_percent"),
+            "runtime/gpu_memory_util_percent": info.get("gpu_memory_util_percent"),
+            "runtime/gpu_memory_used_mb": info.get("gpu_memory_used_mb"),
+            "runtime/gpu_memory_total_mb": info.get("gpu_memory_total_mb"),
+            "runtime/gpu_power_draw_w": info.get("gpu_power_draw_w"),
+            "runtime/gpu_power_limit_w": info.get("gpu_power_limit_w"),
             "env/offroad_terminal_grace_steps": info.get("offroad_terminal_grace_steps"),
             "env/route_deviation_terminal_grace_steps": info.get("route_deviation_terminal_grace_steps"),
             "env/formal_curriculum_total_steps": info.get("formal_curriculum_total_steps"),
