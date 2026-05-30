@@ -5039,6 +5039,22 @@ class CarlaEnv(gym.Env):
                 actor_ids.append(actor_id)
                 seen.add(actor_id)
 
+        if self.world is not None:
+            try:
+                world_actors = self.world.get_actors()
+                for pattern in ("sensor.*", "vehicle.*", "walker.*"):
+                    for actor in world_actors.filter(pattern):
+                        actor_id = self._actor_id(actor)
+                        if actor_id is not None and actor_id not in seen:
+                            actor_ids.append(actor_id)
+                            seen.add(actor_id)
+            except Exception as exc:
+                if closing:
+                    self._runtime_event(
+                        "environment_close_world_actor_scan_failed",
+                        {"error": str(exc)},
+                    )
+
         self._destroy_actor_ids(actor_ids, restore_timeout=not closing)
         if self.world is not None:
             if closing:
