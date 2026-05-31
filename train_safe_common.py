@@ -118,7 +118,23 @@ def _require_gpu_device(args):
 
 
 def _configure_training_performance(args):
-    threads = args.cpu_threads or os.cpu_count() or 1
+    if bool(getattr(envcfg, "USER_RESOURCE_CPU_AFFINITY_ENABLED", False)):
+        affinity = [
+            int(cpu)
+            for cpu in getattr(envcfg, "USER_TRAINING_CPU_AFFINITY", [])
+            if 0 <= int(cpu) < (os.cpu_count() or 1)
+        ]
+        if affinity and hasattr(os, "sched_setaffinity"):
+            os.sched_setaffinity(0, set(affinity))
+            print(f"Training CPU affinity: {affinity}")
+    affinity_count = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else 0
+    default_threads = (
+        int(getattr(envcfg, "USER_TRAINING_CPU_THREADS", 0))
+        or affinity_count
+        or os.cpu_count()
+        or 1
+    )
+    threads = args.cpu_threads or default_threads
     torch.set_num_threads(max(1, threads))
     try:
         torch.set_num_interop_threads(max(1, min(4, threads)))

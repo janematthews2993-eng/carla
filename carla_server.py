@@ -9,6 +9,11 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
+try:
+    import envparameter as envcfg
+except Exception:
+    envcfg = None
+
 
 DEFAULT_CARLA_ROOT = Path("/home/li/桌面/CARLA_0.9.16")
 DEFAULT_HOST = "127.0.0.1"
@@ -257,9 +262,33 @@ def _start_carla_launch_process(
             stdout=log_file,
             stderr=subprocess.STDOUT,
             start_new_session=True,
+            preexec_fn=_carla_preexec_fn(),
         )
     finally:
         log_file.close()
+
+
+def _carla_preexec_fn():
+    if envcfg is None or not bool(
+        getattr(envcfg, "USER_RESOURCE_CPU_AFFINITY_ENABLED", False)
+    ):
+        return None
+    cpu_count = os.cpu_count() or 1
+    affinity = [
+        int(cpu)
+        for cpu in getattr(envcfg, "USER_CARLA_CPU_AFFINITY", [])
+        if 0 <= int(cpu) < cpu_count
+    ]
+    if not affinity or not hasattr(os, "sched_setaffinity"):
+        return None
+
+    def _apply():
+        try:
+            os.sched_setaffinity(0, set(affinity))
+        except Exception:
+            pass
+
+    return _apply
 
 
 def _recover_existing_carla_server(host, port, stream_port, secondary_port, town, timeout):

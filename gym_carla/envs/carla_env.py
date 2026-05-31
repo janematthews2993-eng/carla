@@ -284,6 +284,9 @@ class CarlaEnv(gym.Env):
         )
         self.reset_start_speed = params['reset_start_speed']
         self.sensor_wait_timeout = params['sensor_wait_timeout']
+        self.formal_wait_for_display_side_cameras = bool(
+            params.get('formal_wait_for_display_side_cameras', False)
+        )
         self.stuck_speed_threshold = max(
             0.0,
             float(params['stuck_speed_threshold']),
@@ -4553,13 +4556,17 @@ class CarlaEnv(gym.Env):
             getattr(self, "lidar", None),
         ]
         if not self.carla_no_rendering_mode:
-            sensor_managers.extend(
-                [
-                    getattr(self, "camera_left", None),
-                    getattr(self, "camera_mid", None),
-                    getattr(self, "camera_right", None),
-                ]
-            )
+            sensor_managers.append(getattr(self, "camera_mid", None))
+            if (
+                bool(getattr(self, "collection_mode", False))
+                or bool(getattr(self, "formal_wait_for_display_side_cameras", False))
+            ):
+                sensor_managers.extend(
+                    [
+                        getattr(self, "camera_left", None),
+                        getattr(self, "camera_right", None),
+                    ]
+                )
         sensor_managers = [sensor_manager for sensor_manager in sensor_managers if sensor_manager is not None]
         deadline = time.monotonic() + self.sensor_wait_timeout
         while time.monotonic() < deadline:

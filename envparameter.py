@@ -132,6 +132,11 @@ USER_PHYSICS_TICKS_PER_STEP = 1  # 每个环境 step 内推进的物理 tick 数
 USER_ENABLE_PHYSICS_SUBSTEPPING = True  # 是否开启 CARLA 物理子步进。
 USER_MAX_SUBSTEP_DELTA_TIME = 0.01  # 物理子步进最大时间间隔，单位秒。
 USER_SENSOR_WAIT_TIMEOUT = 0.5  # 等待当前帧传感器数据的超时时间，单位秒。
+USER_FORMAL_WAIT_FOR_DISPLAY_SIDE_CAMERAS = False  # 正式 RL 只等待训练观测用的 mid camera + lidar，左右相机仅用于显示。
+USER_RESOURCE_CPU_AFFINITY_ENABLED = True  # 自动给训练进程和 CARLA 分配不同 CPU 核心组。
+USER_TRAINING_CPU_AFFINITY = [0, 1, 2, 3, 4, 5, 6, 7]
+USER_CARLA_CPU_AFFINITY = [8, 9, 10, 11, 12, 13, 14, 15]
+USER_TRAINING_CPU_THREADS = len(USER_TRAINING_CPU_AFFINITY)
 USER_RESET_MAX_RETRIES = 3  # reset 失败后的最大重试次数。
 USER_EGO_SPAWN_RETRY_SLEEP = 0.1  # ego 生成失败后的等待时间，单位秒。
 USER_ENV_STEP_ERROR_SLEEP = 0.1  # 采集阶段 step 异常后的短暂等待时间，单位秒。
@@ -1829,6 +1834,9 @@ def _base_environment_params(runtime_config=None):
             ),
             "physics_ticks_per_step": USER_PHYSICS_TICKS_PER_STEP,
             "sensor_wait_timeout": USER_SENSOR_WAIT_TIMEOUT,
+            "formal_wait_for_display_side_cameras": (
+                USER_FORMAL_WAIT_FOR_DISPLAY_SIDE_CAMERAS
+            ),
             "carla_no_rendering_mode": USER_CARLA_NO_RENDERING_MODE,
             "max_past_step": USER_MAX_PAST_STEP,
             "max_ego_spawn_times": USER_MAX_EGO_SPAWN_TIMES,
