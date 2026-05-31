@@ -1038,6 +1038,7 @@ class Trainer:
             or directional_collapse
             or low_progress_rate >= 0.80
         )
+        low_progress_collapse = low_progress_rate >= 0.80
         episode_failure_collapse = (
             action_collapse_signal
             and episode_bad_rate >= 0.95
@@ -1081,25 +1082,23 @@ class Trainer:
         if (
             saturated_collapse
             or directional_collapse
+            or low_progress_collapse
             or episode_failure_collapse
             or recent_short_failure_collapse
             or recent_short_directional_collapse
         ):
-            reason_prefix = (
-                "bad_terminal_and_saturated_action_rates"
-                if saturated_collapse
-                else (
-                    "bad_terminal_and_directional_turn_rates"
-                    if directional_collapse
-                    else (
-                        "bad_episode_rate_and_action_collapse"
-                        if episode_failure_collapse
-                        else "recent_short_failure_action_collapse"
-                        if recent_short_failure_collapse
-                        else "recent_short_failure_directional_turn"
-                    )
-                )
-            )
+            if saturated_collapse:
+                reason_prefix = "bad_terminal_and_saturated_action_rates"
+            elif directional_collapse:
+                reason_prefix = "bad_terminal_and_directional_turn_rates"
+            elif episode_failure_collapse:
+                reason_prefix = "bad_episode_rate_and_action_collapse"
+            elif low_progress_collapse:
+                reason_prefix = "low_progress_action_collapse"
+            elif recent_short_failure_collapse:
+                reason_prefix = "recent_short_failure_action_collapse"
+            else:
+                reason_prefix = "recent_short_failure_directional_turn"
             reason = (
                 f"{reason_prefix} "
                 f"bad_terminal_rate={bad_terminal_rate:.3f} "
