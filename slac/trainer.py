@@ -8,6 +8,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import torch
 from collections import deque
 from dataclasses import dataclass, replace
@@ -301,6 +302,10 @@ class Trainer:
         self._last_resource_cpu_clock = None
         self._last_resource_cpu_wall = None
         self._last_resource_snapshot = {}
+        self._gpu_resource_lock = threading.Lock()
+        self._gpu_resource_snapshot = {}
+        self._gpu_resource_sample_inflight = False
+        self._gpu_resource_last_request_time = 0.0
         self.progress_path = os.path.join(self.results_dir, "progress.json")
         self.checkpoint_path = os.path.join(self.checkpoint_dir, "latest.pt")
         self.replay_buffer_path = os.path.join(self.replay_buffer_dir, "latest.pt")
@@ -1210,6 +1215,61 @@ class Trainer:
                 continue
         return metrics
 
+    def _collect_gpu_resource_snapshot(self):
+        self._ensure_gpu_resource_monitor_state()
+        snapshot = {}
+        try:
+            result = subprocess.run(
+                [
+                    "nvidia-smi",
+                    "--id=0",
+                    "--query-gpu=utilization.gpu,utilization.memory,memory.used,memory.total,power.draw,power.limit",
+                    "--format=csv,noheader,nounits",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=1.0,
+                check=False,
+            )
+            if result.returncode == 0:
+                snapshot.update(self._parse_nvidia_smi_metrics(result.stdout.strip()))
+            else:
+                snapshot["resource_monitor_error"] = str(result.stderr).strip()[:160]
+        except Exception as exc:
+            snapshot["resource_monitor_error"] = str(exc)[:160]
+        with self._gpu_resource_lock:
+            self._gpu_resource_snapshot = dict(snapshot)
+            self._gpu_resource_sample_inflight = False
+
+    def _ensure_gpu_resource_monitor_state(self):
+        if not hasattr(self, "_gpu_resource_lock"):
+            self._gpu_resource_lock = threading.Lock()
+        if not hasattr(self, "_gpu_resource_snapshot"):
+            self._gpu_resource_snapshot = {}
+        if not hasattr(self, "_gpu_resource_sample_inflight"):
+            self._gpu_resource_sample_inflight = False
+        if not hasattr(self, "_gpu_resource_last_request_time"):
+            self._gpu_resource_last_request_time = 0.0
+
+    def _request_gpu_resource_snapshot(self, now):
+        self._ensure_gpu_resource_monitor_state()
+        with self._gpu_resource_lock:
+            if self._gpu_resource_sample_inflight:
+                return
+            if (
+                now - float(getattr(self, "_gpu_resource_last_request_time", 0.0))
+                < float(getattr(self, "_resource_monitor_interval_s", 10.0))
+            ):
+                return
+            self._gpu_resource_sample_inflight = True
+            self._gpu_resource_last_request_time = now
+        thread = threading.Thread(
+            target=self._collect_gpu_resource_snapshot,
+            name="formal-gpu-resource-monitor",
+            daemon=True,
+        )
+        thread.start()
+
     def _sample_runtime_resources(self):
         now = time()
         last_snapshot = getattr(self, "_last_resource_snapshot", {}) or {}
@@ -1247,25 +1307,9 @@ class Trainer:
                 100.0 * float(load_1m) / float(cpu_count)
             )
 
-        try:
-            result = subprocess.run(
-                [
-                    "nvidia-smi",
-                    "--id=0",
-                    "--query-gpu=utilization.gpu,utilization.memory,memory.used,memory.total,power.draw,power.limit",
-                    "--format=csv,noheader,nounits",
-                ],
-                capture_output=True,
-                text=True,
-                timeout=1.0,
-                check=False,
-            )
-            if result.returncode == 0:
-                snapshot.update(self._parse_nvidia_smi_metrics(result.stdout.strip()))
-            else:
-                snapshot["resource_monitor_error"] = str(result.stderr).strip()[:160]
-        except Exception as exc:
-            snapshot["resource_monitor_error"] = str(exc)[:160]
+        self._request_gpu_resource_snapshot(now)
+        with self._gpu_resource_lock:
+            snapshot.update(getattr(self, "_gpu_resource_snapshot", {}) or {})
 
         self._last_resource_cpu_clock = cpu_clock
         self._last_resource_cpu_wall = now
