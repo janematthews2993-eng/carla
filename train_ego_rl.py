@@ -185,16 +185,16 @@ USER_GRAD_CLIP_NORM = 40.0
 # 目标网络软更新系数：控制 critic 目标网络更新速度。
 USER_TAU = 5e-3
 
-# 每轮训练的梯度更新步数：与下面 interval=1 组合，保持 1:1 底层 env step 更新率。
+# 每轮训练的梯度更新步数：每个高层动作后做一次 SLAC 更新，避免 Pygame 被多次更新阻塞。
 USER_TRAIN_STEPS_PER_ITER = 1
 
-# 每轮训练对应的环境步跨度：每个底层 env step 都触发 SLAC 更新计数。
-USER_ENV_STEPS_PER_TRAIN_STEP = 1
+# 每轮训练对应的环境步跨度：action_repeat=4，所以这里等于一个高层动作的底层 env 步数。
+USER_ENV_STEPS_PER_TRAIN_STEP = 4
 
 # actor 更新延迟与间隔：不再 8192 步冷启动和 64 间隔慢学；
-# 每个高层交互 step 内约更新一次 actor，critic/latent 仍保持每底层 env step 更新。
+# 每次 SAC 更新都同步更新 actor，避免降低显示阻塞后 actor 学习被额外降频。
 USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 4
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
 
 # 正式 RL 初始策略分布方差：不限制动作范围，按 envmodel replay 动作离散度放开探索。
 USER_FORMAL_POLICY_LOG_STD_RESET = -1.40
