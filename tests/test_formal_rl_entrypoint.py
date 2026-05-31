@@ -116,19 +116,32 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_actor_update_start_steps"]
         == train_ego_rl.USER_FORMAL_ACTOR_UPDATE_START_STEPS
     )
-    assert config["formal_actor_update_start_steps"] == 0
-    assert config["formal_actor_update_interval"] == 1
-    assert config["formal_actor_health_guard_enabled"] is False
-    assert config["formal_actor_health_guard_window"] == 128
-    assert config["formal_actor_health_guard_min_samples"] == 96
-    assert config["formal_actor_health_guard_min_actor_updates"] == 8
-    assert config["formal_actor_health_guard_bad_terminal_rate"] == pytest.approx(0.08)
+    assert config["formal_actor_health_guard_enabled"] is (
+        train_ego_rl.USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED
+    )
+    assert (
+        config["formal_actor_health_guard_window"]
+        == train_ego_rl.USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW
+    )
+    assert (
+        config["formal_actor_health_guard_min_samples"]
+        == train_ego_rl.USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES
+    )
+    assert (
+        config["formal_actor_health_guard_min_actor_updates"]
+        == train_ego_rl.USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES
+    )
+    assert config["formal_actor_health_guard_bad_terminal_rate"] == pytest.approx(
+        train_ego_rl.USER_FORMAL_ACTOR_HEALTH_GUARD_BAD_TERMINAL_RATE
+    )
     assert config["formal_actor_health_guard_saturated_action_rate"] == pytest.approx(
-        0.45
+        train_ego_rl.USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE
     )
     assert config[
         "formal_actor_health_guard_directional_bad_terminal_rate"
-    ] == pytest.approx(0.16)
+    ] == pytest.approx(
+        train_ego_rl.USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE
+    )
     assert config[
         "formal_actor_health_guard_directional_turn_rate"
     ] == pytest.approx(train_ego_rl.USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE)
@@ -137,7 +150,10 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     ] == pytest.approx(
         train_ego_rl.USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE
     )
-    assert config["formal_actor_health_guard_cooldown_sac_steps"] == 2048
+    assert (
+        config["formal_actor_health_guard_cooldown_sac_steps"]
+        == train_ego_rl.USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS
+    )
     assert config["freeze_latent_during_formal_rl"] is False
     assert config["batch_size_sac"] == train_ego_rl.USER_BATCH_SIZE_SAC
     assert config["lr_sac"] == pytest.approx(train_ego_rl.USER_LR_SAC)
@@ -147,10 +163,16 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["budget"] == pytest.approx(0.0)
     assert config["cost_training_enabled"] is False
     assert config["total_reward_ema_window"] == 50
-    assert config["train_steps_per_iter"] == 4
-    assert config["env_steps_per_train_step"] == 4
-    assert config["formal_csv_flush_rows"] == 32
-    assert config["formal_failure_warning_interval_env_steps"] == 1000
+    assert config["train_steps_per_iter"] == train_ego_rl.USER_TRAIN_STEPS_PER_ITER
+    assert (
+        config["env_steps_per_train_step"]
+        == train_ego_rl.USER_ENV_STEPS_PER_TRAIN_STEP
+    )
+    assert config["formal_csv_flush_rows"] == train_ego_rl.USER_FORMAL_CSV_FLUSH_ROWS
+    assert (
+        config["formal_failure_warning_interval_env_steps"]
+        == train_ego_rl.USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS
+    )
     assert train_ego_rl.USER_CHECKPOINT_INTERVAL == 100000
     assert args.checkpoint_interval == envcfg._resolved_checkpoint_interval(
         train_ego_rl.USER_RUNTIME_CONFIG

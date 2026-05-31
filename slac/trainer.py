@@ -1265,7 +1265,7 @@ class Trainer:
             )
 
     def _reset_formal_entropy_temperature_for_restart(self):
-        if self.training_phase != "formal_rl":
+        if getattr(self, "training_phase", "formal_rl") != "formal_rl":
             return
         start_alpha = getattr(self.algo, "start_alpha", None)
         if start_alpha is None or not hasattr(self.algo, "log_alpha"):
@@ -1283,7 +1283,7 @@ class Trainer:
         )
 
     def _reset_formal_policy_exploration_for_restart(self):
-        if self.training_phase != "formal_rl":
+        if getattr(self, "training_phase", "formal_rl") != "formal_rl":
             return
         value = getattr(self, "formal_policy_log_std_reset", None)
         if value is None:
