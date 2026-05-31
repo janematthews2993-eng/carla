@@ -135,8 +135,9 @@ USER_SENSOR_WAIT_TIMEOUT = 0.5  # 等待当前帧传感器数据的超时时间�
 USER_FORMAL_WAIT_FOR_DISPLAY_SIDE_CAMERAS = False  # 正式 RL 只等待训练观测用的 mid camera + lidar，左右相机仅用于显示。
 USER_RESOURCE_CPU_AFFINITY_ENABLED = True  # 自动给训练进程和 CARLA 分配不同 CPU 核心组。
 USER_TRAINING_CPU_AFFINITY = [0, 1, 2, 3, 4, 5, 6, 7]
-USER_CARLA_CPU_AFFINITY = [8, 9, 10, 11, 12, 13, 14, 15]
+USER_CARLA_CPU_AFFINITY = [8, 9, 10, 11, 12, 13, 14]
 USER_TRAINING_CPU_THREADS = len(USER_TRAINING_CPU_AFFINITY)
+USER_FORMAL_UPDATE_BURST_ENV_STEPS = 8  # 保持总更新密度不变，按环境步分段集中做 GPU 更新，减少每帧后同步阻塞。
 USER_RESET_MAX_RETRIES = 3  # reset 失败后的最大重试次数。
 USER_EGO_SPAWN_RETRY_SLEEP = 0.1  # ego 生成失败后的等待时间，单位秒。
 USER_ENV_STEP_ERROR_SLEEP = 0.1  # 采集阶段 step 异常后的短暂等待时间，单位秒。
@@ -1019,6 +1020,7 @@ def make_formal_rl_runtime_config():
         "formal_failure_warning_interval_env_steps": (
             USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS
         ),
+        "formal_update_burst_env_steps": USER_FORMAL_UPDATE_BURST_ENV_STEPS,
         "rl_training_start_button": USER_FORMAL_RL_TRAINING_START_BUTTON,
         "rl_training_start_button_options": (
             USER_FORMAL_RL_TRAINING_START_BUTTON_OPTIONS
@@ -2136,6 +2138,9 @@ def make_algorithm_config(phase, runtime_config):
         ),
         "formal_actor_update_interval": _runtime_optional(
             runtime_config, "formal_actor_update_interval", 1
+        ),
+        "formal_update_burst_env_steps": _runtime_optional(
+            runtime_config, "formal_update_burst_env_steps", USER_ACTION_REPEAT
         ),
         "formal_policy_log_std_reset": _runtime_optional(
             runtime_config, "formal_policy_log_std_reset", None

@@ -1428,6 +1428,9 @@ def _run_scenario(args, scenario, device):
             formal_failure_warning_interval_env_steps=int(
                 config.get("formal_failure_warning_interval_env_steps", 1000)
             ),
+            formal_update_burst_env_steps=int(
+                config.get("formal_update_burst_env_steps", config["action_repeat"])
+            ),
         ),
     )
 

@@ -181,6 +181,7 @@ class TrainerSettings:
     formal_csv_flush_rows: int = 32
     formal_resource_monitor_interval_seconds: float = 10.0
     formal_failure_warning_interval_env_steps: int = 1000
+    formal_update_burst_env_steps: int = 1
 
 
 class Trainer:
@@ -329,6 +330,10 @@ class Trainer:
         self.eval_interval = settings.eval_interval
         self.num_eval_episodes = settings.num_eval_episodes
         self.env_steps_per_train_step = max(1, int(settings.env_steps_per_train_step))
+        self.formal_update_burst_env_steps = max(
+            int(self.action_repeat),
+            int(settings.formal_update_burst_env_steps),
+        )
         self.collect_with_policy = settings.collect_with_policy
         self.show_opencv_display = settings.show_opencv_display
         self.show_formal_reward_window = settings.show_formal_reward_window
@@ -1460,10 +1465,23 @@ class Trainer:
             },
         )
 
-    def _annotate_formal_learning_info(self, info, updates_this_step):
+    def _annotate_formal_learning_info(
+        self,
+        info,
+        updates_this_step,
+        scheduled_updates_this_step=0,
+        pending_updates_after_step=0,
+    ):
         if not isinstance(info, dict):
             return {}
         info["formal_updates_this_step"] = int(updates_this_step)
+        info["formal_scheduled_updates_this_step"] = int(
+            scheduled_updates_this_step
+        )
+        info["formal_pending_updates_after_step"] = int(pending_updates_after_step)
+        info["formal_update_burst_env_steps"] = int(
+            getattr(self, "formal_update_burst_env_steps", self.action_repeat)
+        )
         info["formal_train_steps_per_iter"] = int(self.train_steps_per_iter)
         info["formal_update_interval_env_steps"] = int(self.env_steps_per_train_step)
         info["formal_actor_update_start_steps"] = int(
@@ -4574,6 +4592,7 @@ class Trainer:
                 bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}, {rate_fmt}{postfix}]",
             )
             formal_steps = bar
+        pending_formal_updates = 0
         for step in formal_steps:
             self._remember_progress(
                 "formal_rl_training",
@@ -4591,7 +4610,7 @@ class Trainer:
                 previous_step_env
                 < self.formal_initial_random_exploration_steps
             )
-            updates_this_step = self._formal_train_update_count(
+            scheduled_updates_this_step = self._formal_train_update_count(
                 previous_step_env,
                 step_env,
                 formal_random_active,
@@ -4641,7 +4660,8 @@ class Trainer:
                     {
                         "formal_rl_step": int(step),
                         "formal_rl_env_step": int(step_env),
-                        "formal_updates_this_step": int(updates_this_step),
+                        "formal_updates_this_step": int(scheduled_updates_this_step),
+                        "formal_pending_updates": int(pending_formal_updates),
                         "formal_train_steps_per_iter": int(self.train_steps_per_iter),
                         "formal_update_interval_env_steps": int(
                             self.env_steps_per_train_step
@@ -4669,16 +4689,35 @@ class Trainer:
                     set_formal_random(False)
             self._update_formal_actor_health(getattr(self.algo, "last_info", {}) or {})
             actor_update_allowed, _, _ = self._formal_actor_health_guard_state()
-            updates_this_step = self._run_formal_training_updates(
-                t,
-                updates_this_step,
-                update_actor=actor_update_allowed,
+            pending_formal_updates += int(scheduled_updates_this_step)
+            burst_env_steps = max(
+                int(self.action_repeat),
+                int(getattr(self, "formal_update_burst_env_steps", self.action_repeat)),
             )
+            burst_due = (
+                pending_formal_updates > 0
+                and (
+                    step_env % burst_env_steps == 0
+                    or step >= final_train_step
+                    or step_env % self.eval_interval == 0
+                    or self._checkpoint_due(step_env, train_total)
+                )
+            )
+            updates_this_step = 0
+            if burst_due:
+                updates_this_step = self._run_formal_training_updates(
+                    t,
+                    pending_formal_updates,
+                    update_actor=actor_update_allowed,
+                )
+                pending_formal_updates = 0
 
             train_step = step
             info = self._annotate_formal_learning_info(
                 getattr(self.algo, "last_info", {}) or {},
                 updates_this_step,
+                scheduled_updates_this_step,
+                pending_formal_updates,
             )
             if isinstance(info, dict):
                 self.algo.last_info = info
