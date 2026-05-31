@@ -984,12 +984,28 @@ class Trainer:
                 )
             )
         )
+        action_collapse_signal = (
+            saturated_collapse
+            or directional_collapse
+            or low_progress_rate >= 0.80
+        )
         episode_failure_collapse = (
-            episode_bad_rate >= 0.95
+            action_collapse_signal
+            and episode_bad_rate >= 0.95
             and episode_length_median <= 60.0
             and latest_episode_length <= 60.0
         )
         recent_short_failure_collapse = (
+            action_collapse_signal
+            and recent_short_bad_rate >= 0.75
+            and recent_short_median_length <= 35.0
+        )
+        short_bad_episode_pattern = (
+            episode_bad_rate >= 0.95
+            and episode_length_median <= 60.0
+            and latest_episode_length <= 60.0
+        )
+        recent_short_failure_pattern = (
             recent_short_bad_rate >= 0.75
             and recent_short_median_length <= 35.0
         )
@@ -1006,9 +1022,9 @@ class Trainer:
                     "bad_terminal_and_directional_turn_rates"
                     if directional_collapse
                     else (
-                        "bad_episode_rate_and_short_episode_length"
+                        "bad_episode_rate_and_action_collapse"
                         if episode_failure_collapse
-                        else "recent_short_failure_streak"
+                        else "recent_short_failure_action_collapse"
                     )
                 )
             )
@@ -1019,6 +1035,9 @@ class Trainer:
                 f"directional_turn_rate={directional_turn_rate:.3f} "
                 f"high_throttle_turn_rate={high_throttle_turn_rate:.3f} "
                 f"low_progress_rate={low_progress_rate:.3f} "
+                f"action_collapse_signal={float(action_collapse_signal):.1f} "
+                f"short_bad_episode_pattern={float(short_bad_episode_pattern):.1f} "
+                f"recent_short_failure_pattern={float(recent_short_failure_pattern):.1f} "
                 f"episode_bad_rate={episode_bad_rate:.3f} "
                 f"episode_length_median={episode_length_median:.1f} "
                 f"latest_episode_length={latest_episode_length:.1f} "
