@@ -309,6 +309,8 @@ class BirdeyeRender(object):
         self.local_surface = _make_surface((self.disp_size[0], self.disp_size[0]), convert=True)
 
         self.data = None
+        self.simulation_frame = None
+        self._last_render_signature = None
 
         weak_self = weakref.ref(self)
         self.world.on_tick(
@@ -318,6 +320,7 @@ class BirdeyeRender(object):
     def reset_surface(self):
         
         self.data = None
+        self._last_render_signature = None
         self.vehicle_polygons = []
         self.walker_polygons = []
         self.waypoints = None
@@ -353,6 +356,7 @@ class BirdeyeRender(object):
         self.server_clock.tick()
         self.server_fps = self.server_clock.get_fps()
         self.simulation_time = timestamp.elapsed_seconds
+        self.simulation_frame = getattr(timestamp, 'frame', None)
 
     def _render_hist_actors(
             self,
@@ -513,6 +517,34 @@ class BirdeyeRender(object):
             offset = self.display_man.get_display_offset(self.display_pos)
             self.display_man.display.blit(surface, offset)
 
+    def _render_signature(self, render_types):
+        if render_types is None:
+            render_types_key = None
+        else:
+            render_types_key = tuple(render_types)
+        waypoints = self.waypoints
+        try:
+            waypoints_len = len(waypoints) if waypoints is not None else 0
+        except TypeError:
+            waypoints_len = 0
+        return (
+            self.simulation_frame,
+            bool(self.global_view),
+            render_types_key,
+            id(waypoints),
+            waypoints_len,
+        )
+
+    def _blit_cached_render(self):
+        if not self.display_man.render_enabled():
+            return
+        if self.global_view:
+            surface = getattr(self, 'global_surface', None)
+        else:
+            surface = getattr(self, 'local_surface', None)
+        if surface is not None:
+            self._blit_to_display(surface)
+
     def _render_global_view(self, surfaces):
         Util.blits(self.result_surface, surfaces)
         self.global_surface = pygame.transform.smoothscale(
@@ -556,6 +588,10 @@ class BirdeyeRender(object):
         self.data = display_to_rgb(birdeye, self.disp_size).astype('uint8')
 
     def render(self, render_types=('roadmap', 'actors', 'waypoints')):
+        signature = self._render_signature(render_types)
+        if signature == self._last_render_signature:
+            self._blit_cached_render()
+            return
         self.tick()
 
         if self.actors_with_transforms is None:
@@ -570,6 +606,7 @@ class BirdeyeRender(object):
             self._render_global_view(surfaces)
         else:
             self._render_local_view(surfaces, angle)
+        self._last_render_signature = signature
 
     def destroy(self):
         self.map_image.delete()
