@@ -134,10 +134,12 @@ USER_MAX_SUBSTEP_DELTA_TIME = 0.01  # 物理子步进最大时间间隔，单位
 USER_SENSOR_WAIT_TIMEOUT = 0.5  # 等待当前帧传感器数据的超时时间，单位秒。
 USER_FORMAL_WAIT_FOR_DISPLAY_SIDE_CAMERAS = False  # 正式 RL 只等待训练观测用的 mid camera + lidar，左右相机仅用于显示。
 USER_RESOURCE_CPU_AFFINITY_ENABLED = True  # 自动给训练进程和 CARLA 分配不同 CPU 核心组。
-USER_TRAINING_CPU_AFFINITY = [0, 1, 2, 3, 4, 5, 6, 7]
-USER_CARLA_CPU_AFFINITY = [8, 9, 10, 11, 12, 13, 14]
+USER_TRAINING_CPU_AFFINITY = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+USER_CARLA_CPU_AFFINITY = [10, 11, 12, 13, 14, 15]
 USER_TRAINING_CPU_THREADS = len(USER_TRAINING_CPU_AFFINITY)
 USER_FORMAL_UPDATE_BURST_ENV_STEPS = 2  # 保持总更新密度不变，把单次 GPU 反传阻塞压短，优先保证可视化刷新稳定。
+USER_FORMAL_VISUAL_PUMP_RENDER = True  # 正式 RL GPU 更新间隙重绘已有 pygame 帧，避免窗口无响应。
+USER_FORMAL_VISUAL_PUMP_MAX_FPS = 12.0  # 仅限重绘旧帧，不推进 CARLA，不改变训练数据。
 USER_RESET_MAX_RETRIES = 3  # reset 失败后的最大重试次数。
 USER_EGO_SPAWN_RETRY_SLEEP = 0.1  # ego 生成失败后的等待时间，单位秒。
 USER_ENV_STEP_ERROR_SLEEP = 0.1  # 采集阶段 step 异常后的短暂等待时间，单位秒。
@@ -274,7 +276,7 @@ USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE = 0.72
 USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE = 0.60
 USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = 128
 USER_FORMAL_CSV_FLUSH_ROWS = 64
-USER_FORMAL_RESOURCE_MONITOR_INTERVAL_SECONDS = 10.0
+USER_FORMAL_RESOURCE_MONITOR_INTERVAL_SECONDS = 2.0
 USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS = 1000
 USER_FORMAL_CONSOLE_PROGRESS_ONLY = True
 USER_ENV_MODEL_CONSOLE_PROGRESS_ONLY = False
@@ -1021,6 +1023,8 @@ def make_formal_rl_runtime_config():
             USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS
         ),
         "formal_update_burst_env_steps": USER_FORMAL_UPDATE_BURST_ENV_STEPS,
+        "formal_visual_pump_render": USER_FORMAL_VISUAL_PUMP_RENDER,
+        "formal_visual_pump_max_fps": USER_FORMAL_VISUAL_PUMP_MAX_FPS,
         "rl_training_start_button": USER_FORMAL_RL_TRAINING_START_BUTTON,
         "rl_training_start_button_options": (
             USER_FORMAL_RL_TRAINING_START_BUTTON_OPTIONS
@@ -2298,6 +2302,16 @@ def make_algorithm_config(phase, runtime_config):
                     runtime_config,
                     "formal_failure_warning_interval_env_steps",
                     1000,
+                ),
+                "formal_visual_pump_render": _runtime_optional(
+                    runtime_config,
+                    "formal_visual_pump_render",
+                    True,
+                ),
+                "formal_visual_pump_max_fps": _runtime_optional(
+                    runtime_config,
+                    "formal_visual_pump_max_fps",
+                    12.0,
                 ),
                 "freeze_latent_during_formal_rl": (
                     _runtime_value(runtime_config, "freeze_latent_during_formal_rl")

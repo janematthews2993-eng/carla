@@ -137,6 +137,8 @@ USER_FORMAL_CSV_FLUSH_ROWS = USER_RUNTIME_CONFIG["formal_csv_flush_rows"]
 USER_FORMAL_RESOURCE_MONITOR_INTERVAL_SECONDS = USER_RUNTIME_CONFIG[
     "formal_resource_monitor_interval_seconds"
 ]
+USER_FORMAL_VISUAL_PUMP_RENDER = USER_RUNTIME_CONFIG["formal_visual_pump_render"]
+USER_FORMAL_VISUAL_PUMP_MAX_FPS = USER_RUNTIME_CONFIG["formal_visual_pump_max_fps"]
 USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS = USER_RUNTIME_CONFIG[
     "formal_failure_warning_interval_env_steps"
 ]
@@ -573,6 +575,18 @@ def _validate_formal_rl_static_locks():
             errors.append(
                 f"{label}.formal_actor_update_interval={actor_update_interval}"
             )
+        try:
+            visual_pump_max_fps = float(
+                config.get("formal_visual_pump_max_fps", 12.0)
+            )
+        except (TypeError, ValueError):
+            errors.append(
+                f"{label}.formal_visual_pump_max_fps="
+                f"{config.get('formal_visual_pump_max_fps')!r}"
+            )
+            continue
+        if visual_pump_max_fps <= 0.0:
+            errors.append(f"{label}.formal_visual_pump_max_fps={visual_pump_max_fps}")
     if _normalize_env_model_dir(USER_ENV_MODEL_DIR) != _normalize_env_model_dir(
         envcfg.USER_ENV_MODEL_DIR
     ):
@@ -1196,6 +1210,11 @@ def _print_formal_rl_startup_banner(metadata):
         f"start_alpha={USER_START_ALPHA}"
     )
     print(
+        "FORMAL_VISUAL_PUMP="
+        f"render={USER_FORMAL_VISUAL_PUMP_RENDER} "
+        f"max_fps={USER_FORMAL_VISUAL_PUMP_MAX_FPS}"
+    )
+    print(
         "WINDOWS="
         f"carla_ue4={USER_ENVIRONMENT_PARAMS['show_carla_ue4_window']} "
         f"pygame={USER_ENVIRONMENT_PARAMS['show_pygame_window']} "
@@ -1303,6 +1322,8 @@ def _run_formal_rl_preflight(argv=None):
         f"actor_lr={USER_LR_SAC * USER_FORMAL_ACTOR_LR_SCALE} "
         f"lr_latent={USER_LR_LATENT} "
         f"start_alpha={USER_START_ALPHA} "
+        f"formal_visual_pump_render={USER_FORMAL_VISUAL_PUMP_RENDER} "
+        f"formal_visual_pump_max_fps={USER_FORMAL_VISUAL_PUMP_MAX_FPS} "
         f"formal_action_warmup_steps={USER_FORMAL_ACTION_WARMUP_STEPS} "
         f"formal_initial_steer_limit={USER_FORMAL_INITIAL_STEER_LIMIT} "
         f"formal_min_start_accel={USER_FORMAL_MIN_START_ACCEL} "

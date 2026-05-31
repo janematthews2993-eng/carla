@@ -182,6 +182,8 @@ class TrainerSettings:
     formal_resource_monitor_interval_seconds: float = 10.0
     formal_failure_warning_interval_env_steps: int = 1000
     formal_update_burst_env_steps: int = 1
+    formal_visual_pump_render: bool = True
+    formal_visual_pump_max_fps: float = 12.0
 
 
 class Trainer:
@@ -415,6 +417,13 @@ class Trainer:
         )
         self._last_formal_training_update_wall_time_s = 0.0
         self._formal_visual_pump_between_updates = True
+        self._formal_visual_pump_render = bool(settings.formal_visual_pump_render)
+        self._formal_visual_pump_min_interval_s = 1.0 / max(
+            1.0,
+            float(settings.formal_visual_pump_max_fps),
+        )
+        self._last_formal_visual_pump_render_time = 0.0
+        self._formal_visual_pump_render_count = 0
         self._formal_reward_window_name = "Formal RL Total Reward"
         self._formal_reward_window_ready = False
         self._vehicle_monitor_state = {}
@@ -615,6 +624,9 @@ class Trainer:
             "formal_policy_mean_reset_steer",
             "formal_training_update_wall_time_s",
             "formal_visual_pump_between_updates",
+            "formal_visual_pump_render_enabled",
+            "formal_visual_pump_max_fps",
+            "formal_visual_pump_render_count",
             "cost_training_enabled",
             "learning_steps_sac",
             "learning_steps_latent",
@@ -787,17 +799,18 @@ class Trainer:
         for _ in range(updates):
             if not self.freeze_latent_during_formal_rl:
                 self.algo.update_latent(self.writer)
+                self._pump_visualization_events(render_if_due=True)
             update_sac(self.writer)
             if bool(getattr(self.algo, "last_actor_update_applied", False)):
                 self._formal_actor_updates_applied = (
                     int(getattr(self, "_formal_actor_updates_applied", 0)) + 1
                 )
-            self._pump_visualization_events()
+            self._pump_visualization_events(render_if_due=True)
             completed += 1
         self._last_formal_training_update_wall_time_s = float(time() - update_start)
         return completed
 
-    def _pump_visualization_events(self):
+    def _pump_visualization_events(self, render_if_due=False):
         if not bool(getattr(self, "_formal_visual_pump_between_updates", True)):
             return
         display_manager = getattr(getattr(self, "env", None), "display_manager", None)
@@ -807,6 +820,30 @@ class Trainer:
                     import pygame
 
                     pygame.event.pump()
+                    if (
+                        render_if_due
+                        and bool(getattr(self, "_formal_visual_pump_render", True))
+                    ):
+                        now = time()
+                        min_interval = float(
+                            getattr(self, "_formal_visual_pump_min_interval_s", 0.0)
+                        )
+                        if (
+                            now
+                            - float(
+                                getattr(
+                                    self,
+                                    "_last_formal_visual_pump_render_time",
+                                    0.0,
+                                )
+                            )
+                            >= min_interval
+                        ):
+                            display_manager.render()
+                            self._last_formal_visual_pump_render_time = now
+                            self._formal_visual_pump_render_count = int(
+                                getattr(self, "_formal_visual_pump_render_count", 0)
+                            ) + 1
             except Exception:
                 pass
         if bool(getattr(self, "_formal_reward_window_ready", False)):
@@ -1529,6 +1566,19 @@ class Trainer:
         )
         info["formal_visual_pump_between_updates"] = bool(
             getattr(self, "_formal_visual_pump_between_updates", False)
+        )
+        info["formal_visual_pump_render_enabled"] = bool(
+            getattr(self, "_formal_visual_pump_render", False)
+        )
+        info["formal_visual_pump_max_fps"] = float(
+            1.0
+            / max(
+                1e-9,
+                float(getattr(self, "_formal_visual_pump_min_interval_s", 1.0)),
+            )
+        )
+        info["formal_visual_pump_render_count"] = int(
+            getattr(self, "_formal_visual_pump_render_count", 0)
         )
         info["cost_training_enabled"] = bool(
             getattr(self.algo, "cost_training_enabled", False)

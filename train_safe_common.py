@@ -1080,6 +1080,8 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_resource_monitor_interval_seconds must be > 0."
             )
+        if float(config.get("formal_visual_pump_max_fps", 0.0)) <= 0.0:
+            raise ValueError("train_ego_rl.py formal_visual_pump_max_fps must be > 0.")
         actor_lr_scale = float(config.get("formal_actor_lr_scale", 1.0))
         if actor_lr_scale <= 0.0 or actor_lr_scale > 1.0:
             raise ValueError(
@@ -1430,6 +1432,12 @@ def _run_scenario(args, scenario, device):
             ),
             formal_update_burst_env_steps=int(
                 config.get("formal_update_burst_env_steps", config["action_repeat"])
+            ),
+            formal_visual_pump_render=bool(
+                config.get("formal_visual_pump_render", True)
+            ),
+            formal_visual_pump_max_fps=float(
+                config.get("formal_visual_pump_max_fps", 12.0)
             ),
         ),
     )
