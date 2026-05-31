@@ -1007,6 +1007,26 @@ class Trainer:
             and recent_short_bad_rate >= 0.75
             and recent_short_median_length <= 35.0
         )
+        recent_short_directional_collapse = (
+            recent_short_bad_rate >= 0.75
+            and recent_short_median_length <= 35.0
+            and directional_turn_rate
+            >= float(
+                getattr(
+                    self,
+                    "formal_actor_health_guard_directional_turn_rate",
+                    1.0,
+                )
+            )
+            and high_throttle_turn_rate
+            >= float(
+                getattr(
+                    self,
+                    "formal_actor_health_guard_high_throttle_turn_rate",
+                    1.0,
+                )
+            )
+        )
         short_bad_episode_pattern = (
             episode_bad_rate >= 0.95
             and episode_length_median <= 60.0
@@ -1021,6 +1041,7 @@ class Trainer:
             or directional_collapse
             or episode_failure_collapse
             or recent_short_failure_collapse
+            or recent_short_directional_collapse
         ):
             reason_prefix = (
                 "bad_terminal_and_saturated_action_rates"
@@ -1032,6 +1053,8 @@ class Trainer:
                         "bad_episode_rate_and_action_collapse"
                         if episode_failure_collapse
                         else "recent_short_failure_action_collapse"
+                        if recent_short_failure_collapse
+                        else "recent_short_failure_directional_turn"
                     )
                 )
             )
