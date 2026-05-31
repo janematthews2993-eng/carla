@@ -13,6 +13,7 @@ import random
 import numpy as np
 
 import carla
+import fnmatch
 import math
 import weakref
 import hashlib
@@ -435,9 +436,11 @@ class BirdeyeRender(object):
         """
 
         actor_poly_dict={}
-        for actor in self.world.get_actors().filter(filt):
+        actors_with_transforms = self.actors_with_transforms or []
+        for actor, trans in actors_with_transforms:
+            if not fnmatch.fnmatchcase(getattr(actor, 'type_id', ''), filt):
+                continue
             # Get x, y and yaw of the actor
-            trans=actor.get_transform()
             x=trans.location.x
             y=trans.location.y
             yaw=trans.rotation.yaw/180*np.pi
