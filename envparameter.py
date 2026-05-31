@@ -14,7 +14,7 @@ import sys
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # ==============================================================================
-# 窗口显示唯一配置入口：envmodel/formal RL 只允许修改下面 8 个 USER_* 参数。
+# 窗口显示唯一配置入口：envmodel/formal RL 只允许修改下面 10 个 USER_* 参数。
 # ==============================================================================
 
 # envmodel 采集阶段 CARLA UE4 主界面显示开关。
@@ -25,6 +25,9 @@ USER_ENV_MODEL_SHOW_PYGAME_WINDOW = False
 
 # envmodel 采集阶段 OpenCV 训练图像回放窗口显示开关。
 USER_ENV_MODEL_SHOW_OPENCV_DISPLAY = False
+
+# envmodel 采集阶段保留左右 RGB 相机，用于完整数据采集。
+USER_ENV_MODEL_SPAWN_DISPLAY_SIDE_CAMERAS = True
 
 # envmodel 阶段不显示正式 RL reward/cost 曲线窗口。
 USER_ENV_MODEL_SHOW_FORMAL_REWARD_WINDOW = False
@@ -37,6 +40,9 @@ USER_FORMAL_RL_SHOW_PYGAME_WINDOW = True
 
 # 正式 RL 阶段 OpenCV 训练图像回放窗口显示开关。
 USER_FORMAL_RL_SHOW_OPENCV_DISPLAY = False
+
+# 正式 RL 只生成训练观测必需的中置 RGB、LiDAR、BEV；左右相机仅显示用，会拖慢同步 tick。
+USER_FORMAL_RL_SPAWN_DISPLAY_SIDE_CAMERAS = False
 
 # 正式 RL 阶段每回合 reward/cost 实时曲线窗口显示开关。
 USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW = True
@@ -1622,6 +1628,7 @@ def _visualization_params():
         "show_pygame_window": show_pygame_window,
         "show_opencv_display": show_opencv_display,
         "show_formal_reward_window": show_formal_reward_window,
+        "spawn_display_side_cameras": True,
         "show_all_visualization_pages": show_all_visualization_pages,
         "enable_display": show_pygame_window or show_all_visualization_pages,
     }
@@ -1632,6 +1639,7 @@ def _normalized_visualization_params(window_params):
     show_pygame_window = bool(window_params["show_pygame_window"])
     show_opencv_display = bool(window_params["show_opencv_display"])
     show_formal_reward_window = bool(window_params["show_formal_reward_window"])
+    spawn_display_side_cameras = bool(window_params["spawn_display_side_cameras"])
     show_all_visualization_pages = (
         show_carla_ue4_window and show_pygame_window and show_opencv_display
     )
@@ -1640,6 +1648,7 @@ def _normalized_visualization_params(window_params):
         "show_pygame_window": show_pygame_window,
         "show_opencv_display": show_opencv_display,
         "show_formal_reward_window": show_formal_reward_window,
+        "spawn_display_side_cameras": spawn_display_side_cameras,
         "show_all_visualization_pages": show_all_visualization_pages,
         "enable_display": show_pygame_window,
     }
@@ -1654,6 +1663,9 @@ def phase_visualization_params(phase):
                 "show_pygame_window": USER_ENV_MODEL_SHOW_PYGAME_WINDOW,
                 "show_opencv_display": USER_ENV_MODEL_SHOW_OPENCV_DISPLAY,
                 "show_formal_reward_window": USER_ENV_MODEL_SHOW_FORMAL_REWARD_WINDOW,
+                "spawn_display_side_cameras": (
+                    USER_ENV_MODEL_SPAWN_DISPLAY_SIDE_CAMERAS
+                ),
             }
         )
     if phase == "formal_rl":
@@ -1663,6 +1675,9 @@ def phase_visualization_params(phase):
                 "show_pygame_window": USER_FORMAL_RL_SHOW_PYGAME_WINDOW,
                 "show_opencv_display": USER_FORMAL_RL_SHOW_OPENCV_DISPLAY,
                 "show_formal_reward_window": USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW,
+                "spawn_display_side_cameras": (
+                    USER_FORMAL_RL_SPAWN_DISPLAY_SIDE_CAMERAS
+                ),
             }
         )
     raise ValueError(f"未知训练阶段：{phase}")
@@ -2073,6 +2088,9 @@ def _base_environment_params(runtime_config=None):
             ],
             "show_formal_reward_window": visualization_params[
                 "show_formal_reward_window"
+            ],
+            "spawn_display_side_cameras": visualization_params[
+                "spawn_display_side_cameras"
             ],
             "auto_start_carla": USER_AUTO_START_CARLA,
             "show_carla_ue4_window": visualization_params["show_carla_ue4_window"],

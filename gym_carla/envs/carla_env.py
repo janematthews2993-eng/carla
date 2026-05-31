@@ -111,6 +111,9 @@ class CarlaEnv(gym.Env):
         self.camera_mid_transform = list(params['camera_mid_transform'])
         self.camera_right_transform = list(params['camera_right_transform'])
         self.lidar_transform = list(params['lidar_transform'])
+        self.spawn_display_side_cameras = bool(
+            params.get("spawn_display_side_cameras", True)
+        )
         self.pid_lateral_city_args = dict(params['pid_lateral_city_args'])
         self.pid_longitudinal_city_args = dict(params['pid_longitudinal_city_args'])
         self.reward_waypoint_update = float(params['reward_waypoint_update'])
@@ -1534,14 +1537,18 @@ class CarlaEnv(gym.Env):
                 self.global_birdeye_render.set_hero(self.ego)
                 self.local_birdeye_render.set_hero(self.ego)
                 
+                self.camera_left = None
+                self.camera_right = None
+
                 # Add RGB sensor
-                self.camera_left = CameraManager(
-                    Cameras['rgb'], 
-                    self.ego, self._sensor_transform(self.camera_left_transform),
-                    self.display_manager,[0, 0],
-                    episode_token=self.episode_token,
-                    episode_token_getter=self._current_episode_token)
-                self.sensor_list.append(self.camera_left.sensor)
+                if self.spawn_display_side_cameras:
+                    self.camera_left = CameraManager(
+                        Cameras['rgb'],
+                        self.ego, self._sensor_transform(self.camera_left_transform),
+                        self.display_manager,[0, 0],
+                        episode_token=self.episode_token,
+                        episode_token_getter=self._current_episode_token)
+                    self.sensor_list.append(self.camera_left.sensor)
 
                 self.camera_mid = CameraManager(
                     Cameras['rgb'],
@@ -1551,13 +1558,14 @@ class CarlaEnv(gym.Env):
                     episode_token_getter=self._current_episode_token)
                 self.sensor_list.append(self.camera_mid.sensor)
 
-                self.camera_right = CameraManager(
-                    Cameras['rgb'], 
-                    self.ego, self._sensor_transform(self.camera_right_transform),
-                    self.display_manager,[0, 2],
-                    episode_token=self.episode_token,
-                    episode_token_getter=self._current_episode_token)
-                self.sensor_list.append(self.camera_right.sensor)
+                if self.spawn_display_side_cameras:
+                    self.camera_right = CameraManager(
+                        Cameras['rgb'],
+                        self.ego, self._sensor_transform(self.camera_right_transform),
+                        self.display_manager,[0, 2],
+                        episode_token=self.episode_token,
+                        episode_token_getter=self._current_episode_token)
+                    self.sensor_list.append(self.camera_right.sensor)
 
                 # Add Lidar
                 self.lidar = CameraManager(
@@ -4816,8 +4824,8 @@ class CarlaEnv(gym.Env):
         vehicle_control = carla_control2vec(self.ego.get_control())
         state = self._get_state()
         camera_image_m = self.camera_mid.data  # np.unit 8 
-        camera_image_l = self.camera_left.data  # np.unit 8 
-        camera_image_r = self.camera_right.data  # np.unit 8 
+        camera_image_l = self._sensor_image_or_blank(self.camera_left)  # np.unit 8
+        camera_image_r = self._sensor_image_or_blank(self.camera_right)  # np.unit 8
         lidar_image  = self.lidar.data  # np.unit 8 
         bev_image = self.local_birdeye_render.data  # np.unit 8 
 

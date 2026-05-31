@@ -1220,6 +1220,7 @@ def _print_formal_rl_startup_banner(metadata):
         f"pygame={USER_ENVIRONMENT_PARAMS['show_pygame_window']} "
         f"opencv={USER_ENVIRONMENT_PARAMS['show_opencv_display']} "
         f"reward_cost={USER_ENVIRONMENT_PARAMS['show_formal_reward_window']} "
+        f"side_cameras={USER_ENVIRONMENT_PARAMS.get('spawn_display_side_cameras')} "
         f"spectator={USER_ENVIRONMENT_PARAMS['spectator']} "
         f"no_rendering={USER_ENVIRONMENT_PARAMS['carla_no_rendering_mode']}"
     )
@@ -1358,6 +1359,8 @@ def _run_formal_rl_preflight(argv=None):
         f"{USER_ENVIRONMENT_PARAMS['show_opencv_display']} "
         "runtime_reward_cost_window="
         f"{USER_ENVIRONMENT_PARAMS['show_formal_reward_window']} "
+        "runtime_spawn_display_side_cameras="
+        f"{USER_ENVIRONMENT_PARAMS.get('spawn_display_side_cameras')} "
         f"runtime_spectator={USER_ENVIRONMENT_PARAMS['spectator']} "
         f"runtime_no_rendering={USER_ENVIRONMENT_PARAMS['carla_no_rendering_mode']} "
         "runtime_align_start_yaw_to_road="
