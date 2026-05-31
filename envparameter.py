@@ -187,8 +187,8 @@ USER_ENV_MODEL_RUN_NAME = "envmodel"
 USER_TRAINING_OUTPUT_ROOT = os.path.join(PROJECT_ROOT, "training_runs")
 USER_ENV_MODEL_RUNTIME_LOG_ROOT = os.path.join(USER_ENV_MODEL_DIR, "runtime_logs")
 
-USER_ENV_MODEL_INITIAL_COLLECTION_STEPS = 10000
-USER_ENV_MODEL_INITIAL_LEARNING_STEPS = 20000
+USER_ENV_MODEL_INITIAL_COLLECTION_STEPS = 5000
+USER_ENV_MODEL_INITIAL_LEARNING_STEPS = 10000
 USER_FORMAL_RL_NUM_STEPS = 300000
 USER_FORMAL_RL_TRAINING_START_BUTTON = 1
 USER_FORMAL_RL_TRAINING_START_BUTTON_OPTIONS = {
@@ -257,7 +257,7 @@ USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
 USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
 USER_FORMAL_POLICY_LOG_STD_RESET = -1.55
 USER_FORMAL_POLICY_MEAN_RESET = (0.38, 0.00)
-USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = True
+USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = False
 USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 96
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 48
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES = 64
@@ -1038,9 +1038,7 @@ def runtime_training_contract(runtime_config):
 
 def runtime_training_contract_hash(runtime_config):
     return hashlib.sha256(
-        canonical_config_json(runtime_training_contract(runtime_config)).encode(
-            "utf-8"
-        )
+        canonical_config_json(runtime_training_contract(runtime_config)).encode("utf-8")
     ).hexdigest()
 
 
@@ -1052,14 +1050,18 @@ def validate_runtime_config_matches_contract(phase, runtime_config):
     )
     mismatches = []
     for key, expected_value in expected.items():
-        _compare_key(mismatches, f"{phase}.runtime_config.{key}", runtime_config.get(key), expected_value)
+        _compare_key(
+            mismatches,
+            f"{phase}.runtime_config.{key}",
+            runtime_config.get(key),
+            expected_value,
+        )
     extra_keys = sorted(set(runtime_config) - set(expected))
     if extra_keys:
         mismatches.append(f"{phase}.runtime_config.extra_keys={extra_keys}")
     if mismatches:
         raise RuntimeError(
-            "训练入口参数只能从 envparameter.py 唯一契约读取；"
-            + "; ".join(mismatches)
+            "训练入口参数只能从 envparameter.py 唯一契约读取；" + "; ".join(mismatches)
         )
 
 
@@ -1073,7 +1075,9 @@ def validate_split_training_runtime_contract(env_model_runtime, formal_runtime):
             env_model_runtime.get(key),
         )
     if mismatches:
-        raise RuntimeError("train_env_model 与 train_ego_rl 训练契约不一致：" + "; ".join(mismatches))
+        raise RuntimeError(
+            "train_env_model 与 train_ego_rl 训练契约不一致：" + "; ".join(mismatches)
+        )
 
 
 def _clamped_fraction(value, default=0.0):
@@ -2006,9 +2010,7 @@ def _base_environment_params(runtime_config=None):
             "dense_reward_clip_low": USER_DENSE_REWARD_CLIP_LOW,
             "dense_reward_clip_high": USER_DENSE_REWARD_CLIP_HIGH,
             "cost_training_enabled": USER_COST_TRAINING_ENABLED,
-            "total_reward_cost_penalty_weight": (
-                USER_TOTAL_REWARD_COST_PENALTY_WEIGHT
-            ),
+            "total_reward_cost_penalty_weight": (USER_TOTAL_REWARD_COST_PENALTY_WEIGHT),
             "total_reward_cost_clip": USER_TOTAL_REWARD_COST_CLIP,
             "total_reward_clip_low": USER_TOTAL_REWARD_CLIP_LOW,
             "total_reward_clip_high": USER_TOTAL_REWARD_CLIP_HIGH,
@@ -2621,6 +2623,14 @@ def apply_environment_model_training_context(env_params, context):
 
 
 def _same_value(left, right):
+    if isinstance(left, (list, tuple)) and isinstance(right, (list, tuple)):
+        if len(left) != len(right):
+            return False
+        return all(_same_value(l_item, r_item) for l_item, r_item in zip(left, right))
+    if isinstance(left, dict) and isinstance(right, dict):
+        if set(left) != set(right):
+            return False
+        return all(_same_value(left[key], right[key]) for key in left)
     if isinstance(left, bool) or isinstance(right, bool):
         return bool(left) is bool(right)
     if isinstance(left, (int, float)) and isinstance(right, (int, float)):
