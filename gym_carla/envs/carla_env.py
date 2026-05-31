@@ -5394,6 +5394,7 @@ class CarlaEnv(gym.Env):
             traffic = self._adaptive_control_context(speed_mps)
             front_distance = float(traffic.get("front_vehicle_distance", float("inf")))
         except Exception:
+            traffic = {}
             front_distance = float("inf")
         lane_quality_width = max(
             1e-6,
@@ -5445,9 +5446,17 @@ class CarlaEnv(gym.Env):
                 math.isfinite(front_distance)
                 and front_distance <= max(6.0, safety_distance)
             )
+            stall_grace = max(1, int(getattr(self, "stuck_terminal_grace_steps", 40)))
+            reward_grace = max(1, min(10, stall_grace // 4))
+            progress_stall_steps = int(
+                getattr(self, "progress_stall_consecutive_steps", 0)
+            )
+            stuck_steps = int(getattr(self, "stuck_consecutive_steps", 0))
             no_progress_stall = bool(
                 progress_delta <= float(getattr(self, "stuck_progress_epsilon", 0.02))
                 and speed_mps <= float(getattr(self, "stuck_speed_threshold", 0.35))
+                and progress_stall_steps >= reward_grace
+                and stuck_steps >= reward_grace
                 and not bool(getattr(self, "formal_emergency_blocked", False))
                 and not blocked_by_front
             )

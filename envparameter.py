@@ -173,6 +173,108 @@ USER_ENV_MODEL_NAME = "envmodel"
 # 环境模型完整路径：由父目录和目录名拼接得到，通常不需要手动改。
 USER_ENV_MODEL_DIR = os.path.join(USER_ENV_MODEL_PARENT_DIR, USER_ENV_MODEL_NAME)
 
+# ------------------------------------------------------------------------------
+# split 训练入口唯一运行/SLAC 契约参数
+# ------------------------------------------------------------------------------
+# train_env_model.py 与 train_ego_rl.py 禁止直接配置以下参数；只能从本文件读取。
+USER_TRAINING_CONTRACT_SCHEMA_VERSION = 2
+USER_TRAINING_RUN_NAME = "active"
+USER_ENV_MODEL_RUN_NAME = "envmodel"
+USER_TRAINING_OUTPUT_ROOT = os.path.join(PROJECT_ROOT, "training_runs")
+USER_ENV_MODEL_RUNTIME_LOG_ROOT = os.path.join(USER_ENV_MODEL_DIR, "runtime_logs")
+
+USER_ENV_MODEL_INITIAL_COLLECTION_STEPS = 5000
+USER_ENV_MODEL_INITIAL_LEARNING_STEPS = 10000
+USER_FORMAL_RL_NUM_STEPS = 300000
+USER_FORMAL_RL_TRAINING_START_BUTTON = 1
+USER_FORMAL_RL_TRAINING_START_BUTTON_OPTIONS = {
+    1: "restart_formal_rl",
+    2: "resume_latest_unfinished",
+}
+
+USER_ENV_MODEL_EVAL_INTERVAL = 25 * 10**3
+USER_FORMAL_RL_EVAL_INTERVAL = 100 * 10**3
+USER_RECORD_INTERVAL = 10**3
+USER_ENV_MODEL_NUM_EVAL_EPISODES = 10
+USER_FORMAL_RL_NUM_EVAL_EPISODES = 2
+USER_ENV_MODEL_CHECKPOINT_INTERVAL = 0
+USER_FORMAL_RL_CHECKPOINT_INTERVAL = 100000
+USER_CHECKPOINT_KEEP = 5
+USER_EXPORT_TENSORBOARD_IMAGES = True
+USER_TENSORBOARD_IMAGE_FORMAT = "png"
+USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
+
+USER_SLAC_SEED = 0
+USER_SLAC_NUM_SEQUENCES = 10
+USER_SLAC_GAMMA_C = 0.0
+USER_SLAC_BUFFER_SIZE = 2 * 10**5
+USER_SLAC_FEATURE_DIM = 256
+USER_SLAC_Z1_DIM = 32
+USER_SLAC_Z2_DIM = 256
+USER_SLAC_HIDDEN_UNITS = (256, 256)
+USER_SLAC_BATCH_SIZE_LATENT = 32
+USER_SLAC_BATCH_SIZE_SAC = 128
+USER_SLAC_LR_SAC = 1e-4
+USER_SLAC_FORMAL_ACTOR_LR_SCALE = 0.10
+USER_SLAC_LR_LATENT = 1e-4
+USER_SLAC_START_ALPHA = 1.5e-2
+USER_SLAC_START_LAGRANGE = 0.0
+USER_SLAC_LR_LAGRANGE = 0.0
+USER_SLAC_BUDGET = 0.0
+USER_SLAC_GRAD_CLIP_NORM = 40.0
+USER_SLAC_TAU = 5e-3
+
+# 每个高层 actor 动作对应 4 个 CARLA env step；这里配置为每个高层动作做 2 轮
+# latent + critic + actor 更新，兼顾日志中 4 更新过慢与 1 更新学习不足的问题。
+USER_SLAC_TRAIN_STEPS_PER_ITER = 2
+USER_SLAC_ENV_STEPS_PER_TRAIN_STEP = 4
+
+USER_FORMAL_ENVMODEL_RESET_WARMUP = False
+USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 0
+USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL = -1.00
+USER_FORMAL_RANDOM_MAX_NORMALIZED_ACCEL = 1.00
+USER_FORMAL_RANDOM_STEER_LIMIT = 1.00
+USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
+USER_FORMAL_BC_WARMUP_UPDATES = 0
+USER_FORMAL_CRITIC_WARMUP_UPDATES = 0
+USER_FORMAL_ACTION_WARMUP_STEPS = 0
+USER_FORMAL_INITIAL_STEER_LIMIT = 1.00
+USER_FORMAL_STEER_LIMIT = 1.00
+USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.0
+USER_FORMAL_STEER_THROTTLE_CAP = 1.0
+USER_FORMAL_MIN_START_ACCEL = 0.0
+USER_FORMAL_MIN_START_ACCEL_STEPS = 0
+USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.0
+USER_FORMAL_BC_LOSS_WEIGHT = 1.0
+USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = False
+USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE = False
+USER_FREEZE_LATENT_DURING_FORMAL_RL = False
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
+USER_FORMAL_POLICY_LOG_STD_RESET = -1.55
+USER_FORMAL_POLICY_MEAN_RESET = (0.38, 0.00)
+USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = True
+USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 96
+USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 48
+USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES = 64
+USER_FORMAL_ACTOR_HEALTH_GUARD_BAD_TERMINAL_RATE = 0.40
+USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE = 0.45
+USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE = 0.35
+USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE = 0.72
+USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE = 0.60
+USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = 128
+USER_FORMAL_CSV_FLUSH_ROWS = 512
+USER_FORMAL_RESOURCE_MONITOR_INTERVAL_SECONDS = 10.0
+USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS = 1000
+USER_FORMAL_CONSOLE_PROGRESS_ONLY = True
+USER_ENV_MODEL_CONSOLE_PROGRESS_ONLY = False
+
+USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN = 0.40
+USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX = 0.50
+USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE = 0.99
+USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN = 0.20
+USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.30
+
 # CARLA 安装根目录：必须指向本机 CARLA 0.9.16。
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
@@ -676,56 +778,56 @@ USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = 0.15
 # ------------------------------------------------------------------------------
 # reward / cost 契约参数
 # ------------------------------------------------------------------------------
-USER_REWARD_WAYPOINT_UPDATE = 0.30  # 到达新 waypoint 的奖励。
-USER_REWARD_STEP = -0.02  # 每步基础惩罚，必须匹配 envmodel 契约。
-USER_REWARD_ROUTE_PROGRESS_WEIGHT = 0.85
-USER_REWARD_LANE_CENTER_WEIGHT = 0.25
+USER_REWARD_WAYPOINT_UPDATE = 0.45  # 到达新 waypoint 的奖励。
+USER_REWARD_STEP = -0.04  # 每步基础惩罚，鼓励更短时间到达终点。
+USER_REWARD_ROUTE_PROGRESS_WEIGHT = 1.25
+USER_REWARD_LANE_CENTER_WEIGHT = 0.40
 USER_REWARD_LANE_CENTER_WIDTH_FRACTION = 0.5
-USER_REWARD_YAW_ALIGN_WEIGHT = 0.15
-USER_REWARD_YAW_ALIGN_LIMIT = 0.8
-USER_REWARD_SPEED_TRACKING_WEIGHT = 0.20
-USER_REWARD_CLEARANCE_ALIVE_WEIGHT = 0.08
-USER_REWARD_CLEARANCE_DISTANCE_M = 10.0
-USER_REWARD_NO_PROGRESS_STALL_WEIGHT = 0.00  # 保持与 envmodel reward 契约一致。
-USER_REWARD_GOAL_SUCCESS = 20.0
-USER_DENSE_REWARD_CLIP_LOW = -2.0
-USER_DENSE_REWARD_CLIP_HIGH = 4.0
+USER_REWARD_YAW_ALIGN_WEIGHT = 0.30
+USER_REWARD_YAW_ALIGN_LIMIT = 0.7
+USER_REWARD_SPEED_TRACKING_WEIGHT = 0.25
+USER_REWARD_CLEARANCE_ALIVE_WEIGHT = 0.12
+USER_REWARD_CLEARANCE_DISTANCE_M = 12.0
+USER_REWARD_NO_PROGRESS_STALL_WEIGHT = 0.60
+USER_REWARD_GOAL_SUCCESS = 80.0
+USER_DENSE_REWARD_CLIP_LOW = -4.0
+USER_DENSE_REWARD_CLIP_HIGH = 6.0
 USER_COST_TRAINING_ENABLED = False
-USER_TOTAL_REWARD_COST_PENALTY_WEIGHT = 0.25
-USER_TOTAL_REWARD_COST_CLIP = 20.0
-USER_TOTAL_REWARD_CLIP_LOW = -10.0
-USER_TOTAL_REWARD_CLIP_HIGH = 30.0
+USER_TOTAL_REWARD_COST_PENALTY_WEIGHT = 0.55
+USER_TOTAL_REWARD_COST_CLIP = 80.0
+USER_TOTAL_REWARD_CLIP_LOW = -60.0
+USER_TOTAL_REWARD_CLIP_HIGH = 100.0
 USER_TOTAL_REWARD_EMA_WINDOW = 50
-USER_COST_COLLISION_VALUE = 40.0  # 碰撞/NPC 碰撞 cost，必须匹配 envmodel 契约。
-USER_COST_OUT_VALUE = 1.0  # 越界连续提示 cost。
+USER_COST_COLLISION_VALUE = 80.0  # 碰撞/NPC 碰撞 cost，必须匹配 envmodel 契约。
+USER_COST_OUT_VALUE = 3.0  # 越界连续提示 cost。
 USER_COST_OUT_LANE_WIDTH_MULTIPLIER = 1.5  # 车道宽度越界倍率。
-USER_COST_FAST_VALUE = 5.0  # 超速 cost 上限。
-USER_COST_SPEED_GAIN = 0.8
-USER_COST_LAT_VALUE = 1.5  # 横向加速度 cost 上限。
-USER_COST_LAT_GAIN = 0.15
+USER_COST_FAST_VALUE = 8.0  # 超速 cost 上限。
+USER_COST_SPEED_GAIN = 1.2
+USER_COST_LAT_VALUE = 3.0  # 横向加速度 cost 上限。
+USER_COST_LAT_GAIN = 0.25
 USER_COST_LAT_ACCEL_THRESHOLD = 4.0  # 横向加速度阈值。
 USER_COST_STEER_VALUE = 0.0  # 大转向单独 cost，必须匹配 envmodel 契约。
 USER_COST_STEER_SQUARED_THRESHOLD = 0.10  # 转向平方阈值。
-USER_COST_TERMINAL_OUT_VALUE = 35.0
-USER_COST_BOUNDARY_WARNING_VALUE = 4.0
-USER_COST_ROUTE_TRACKING_MAX = 3.0
-USER_COST_ROUTE_TRACKING_GAIN = 1.2
-USER_COST_ROUTE_TRACKING_MARGIN_M = 0.45
-USER_COST_LANE_MARGIN_MAX = 2.0
+USER_COST_TERMINAL_OUT_VALUE = 70.0
+USER_COST_BOUNDARY_WARNING_VALUE = 8.0
+USER_COST_ROUTE_TRACKING_MAX = 12.0
+USER_COST_ROUTE_TRACKING_GAIN = 3.0
+USER_COST_ROUTE_TRACKING_MARGIN_M = 0.25
+USER_COST_LANE_MARGIN_MAX = 8.0
 USER_COST_LANE_MARGIN_WIDTH_FRACTION = 0.5
-USER_COST_YAW_ERROR_MAX = 2.0
-USER_COST_YAW_ERROR_GAIN = 2.0
-USER_COST_YAW_ERROR_THRESHOLD_RAD = 0.25
-USER_COST_NEAR_COLLISION_BASE = 2.0
-USER_COST_NEAR_COLLISION_GAIN = 8.0
-USER_COST_NEAR_COLLISION_MAX = 10.0
-USER_COST_NEAR_COLLISION_DISTANCE_M = 10.0
-USER_COST_NEAR_COLLISION_TTC_S = 3.0
-USER_COST_ACTION_SMOOTH_MAX = 3.0
+USER_COST_YAW_ERROR_MAX = 6.0
+USER_COST_YAW_ERROR_GAIN = 4.0
+USER_COST_YAW_ERROR_THRESHOLD_RAD = 0.20
+USER_COST_NEAR_COLLISION_BASE = 3.0
+USER_COST_NEAR_COLLISION_GAIN = 12.0
+USER_COST_NEAR_COLLISION_MAX = 18.0
+USER_COST_NEAR_COLLISION_DISTANCE_M = 12.0
+USER_COST_NEAR_COLLISION_TTC_S = 3.5
+USER_COST_ACTION_SMOOTH_MAX = 2.0
 USER_COST_ACTION_SMOOTH_DELTA_ACCEL_GAIN = 0.15
-USER_COST_ACTION_SMOOTH_DELTA_STEER_GAIN = 0.90
-USER_COST_ACTION_SMOOTH_STEER_GAIN = 0.25
-USER_COST_STUCK_TERMINAL_VALUE = 15.0
+USER_COST_ACTION_SMOOTH_DELTA_STEER_GAIN = 0.50
+USER_COST_ACTION_SMOOTH_STEER_GAIN = 0.20
+USER_COST_STUCK_TERMINAL_VALUE = 40.0
 USER_DESTINATION_SUCCESS_DISTANCE_M = 5.0  # 到达终点判定距离，单位米。
 USER_SOLID_LANE_MARKING_TYPES = [
     "Solid",
@@ -783,6 +885,191 @@ def clone_config_value(value):
     if isinstance(value, tuple):
         return tuple(clone_config_value(item) for item in value)
     return value
+
+
+def _shared_runtime_training_contract():
+    return {
+        "seed": USER_SLAC_SEED,
+        "num_sequences": USER_SLAC_NUM_SEQUENCES,
+        "gamma_c": USER_SLAC_GAMMA_C,
+        "buffer_size": USER_SLAC_BUFFER_SIZE,
+        "feature_dim": USER_SLAC_FEATURE_DIM,
+        "z1_dim": USER_SLAC_Z1_DIM,
+        "z2_dim": USER_SLAC_Z2_DIM,
+        "hidden_units": tuple(USER_SLAC_HIDDEN_UNITS),
+        "batch_size_latent": USER_SLAC_BATCH_SIZE_LATENT,
+        "batch_size_sac": USER_SLAC_BATCH_SIZE_SAC,
+        "lr_sac": USER_SLAC_LR_SAC,
+        "formal_actor_lr_scale": USER_SLAC_FORMAL_ACTOR_LR_SCALE,
+        "lr_latent": USER_SLAC_LR_LATENT,
+        "start_alpha": USER_SLAC_START_ALPHA,
+        "start_lagrange": USER_SLAC_START_LAGRANGE,
+        "lr_lagrange": USER_SLAC_LR_LAGRANGE,
+        "budget": USER_SLAC_BUDGET,
+        "grad_clip_norm": USER_SLAC_GRAD_CLIP_NORM,
+        "tau": USER_SLAC_TAU,
+        "train_steps_per_iter": USER_SLAC_TRAIN_STEPS_PER_ITER,
+        "env_steps_per_train_step": USER_SLAC_ENV_STEPS_PER_TRAIN_STEP,
+        "formal_actor_update_start_steps": USER_FORMAL_ACTOR_UPDATE_START_STEPS,
+        "formal_actor_update_interval": USER_FORMAL_ACTOR_UPDATE_INTERVAL,
+        "formal_policy_log_std_reset": USER_FORMAL_POLICY_LOG_STD_RESET,
+        "formal_policy_mean_reset": tuple(USER_FORMAL_POLICY_MEAN_RESET),
+    }
+
+
+def make_env_model_runtime_config():
+    runtime = {
+        "output_root": USER_ENV_MODEL_DIR,
+        "runtime_log_root": USER_ENV_MODEL_RUNTIME_LOG_ROOT,
+        "run_name": USER_ENV_MODEL_RUN_NAME,
+        "initial_collection_steps": USER_ENV_MODEL_INITIAL_COLLECTION_STEPS,
+        "initial_learning_steps": USER_ENV_MODEL_INITIAL_LEARNING_STEPS,
+        "num_steps": (
+            USER_ENV_MODEL_INITIAL_COLLECTION_STEPS
+            + USER_ENV_MODEL_INITIAL_LEARNING_STEPS
+        ),
+        "eval_interval": USER_ENV_MODEL_EVAL_INTERVAL,
+        "record_interval": USER_RECORD_INTERVAL,
+        "num_eval_episodes": USER_ENV_MODEL_NUM_EVAL_EPISODES,
+        "checkpoint_interval": USER_ENV_MODEL_CHECKPOINT_INTERVAL,
+        "checkpoint_keep": USER_CHECKPOINT_KEEP,
+        "export_tensorboard_images": USER_EXPORT_TENSORBOARD_IMAGES,
+        "tensorboard_image_format": USER_TENSORBOARD_IMAGE_FORMAT,
+        "tensorboard_image_dir_name": USER_TENSORBOARD_IMAGE_DIR_NAME,
+        "console_progress_only": USER_ENV_MODEL_CONSOLE_PROGRESS_ONLY,
+    }
+    runtime.update(_shared_runtime_training_contract())
+    return clone_config_value(runtime)
+
+
+def make_formal_rl_runtime_config():
+    runtime = {
+        "output_root": USER_TRAINING_OUTPUT_ROOT,
+        "run_name": USER_TRAINING_RUN_NAME,
+        "num_steps": USER_FORMAL_RL_NUM_STEPS,
+        "formal_envmodel_reset_warmup": USER_FORMAL_ENVMODEL_RESET_WARMUP,
+        "formal_initial_random_exploration_steps": (
+            USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS
+        ),
+        "formal_random_min_normalized_accel": USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL,
+        "formal_random_max_normalized_accel": USER_FORMAL_RANDOM_MAX_NORMALIZED_ACCEL,
+        "formal_random_steer_limit": USER_FORMAL_RANDOM_STEER_LIMIT,
+        "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
+        "formal_bc_warmup_updates": USER_FORMAL_BC_WARMUP_UPDATES,
+        "formal_critic_warmup_updates": USER_FORMAL_CRITIC_WARMUP_UPDATES,
+        "formal_action_warmup_steps": USER_FORMAL_ACTION_WARMUP_STEPS,
+        "formal_initial_steer_limit": USER_FORMAL_INITIAL_STEER_LIMIT,
+        "formal_steer_limit": USER_FORMAL_STEER_LIMIT,
+        "formal_steer_throttle_threshold": USER_FORMAL_STEER_THROTTLE_THRESHOLD,
+        "formal_steer_throttle_cap": USER_FORMAL_STEER_THROTTLE_CAP,
+        "formal_min_start_accel": USER_FORMAL_MIN_START_ACCEL,
+        "formal_min_start_accel_steps": USER_FORMAL_MIN_START_ACCEL_STEPS,
+        "formal_action_prior_weight": USER_FORMAL_ACTION_PRIOR_WEIGHT,
+        "formal_bc_loss_weight": USER_FORMAL_BC_LOSS_WEIGHT,
+        "formal_online_replay_action_prior": USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR,
+        "formal_adaptive_action_envelope": USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE,
+        "freeze_latent_during_formal_rl": USER_FREEZE_LATENT_DURING_FORMAL_RL,
+        "eval_interval": USER_FORMAL_RL_EVAL_INTERVAL,
+        "record_interval": USER_RECORD_INTERVAL,
+        "num_eval_episodes": USER_FORMAL_RL_NUM_EVAL_EPISODES,
+        "checkpoint_interval": USER_FORMAL_RL_CHECKPOINT_INTERVAL,
+        "checkpoint_keep": USER_CHECKPOINT_KEEP,
+        "export_tensorboard_images": USER_EXPORT_TENSORBOARD_IMAGES,
+        "tensorboard_image_format": USER_TENSORBOARD_IMAGE_FORMAT,
+        "tensorboard_image_dir_name": USER_TENSORBOARD_IMAGE_DIR_NAME,
+        "formal_actor_health_guard_enabled": USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED,
+        "formal_actor_health_guard_window": USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW,
+        "formal_actor_health_guard_min_samples": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES
+        ),
+        "formal_actor_health_guard_min_actor_updates": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES
+        ),
+        "formal_actor_health_guard_bad_terminal_rate": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_BAD_TERMINAL_RATE
+        ),
+        "formal_actor_health_guard_saturated_action_rate": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE
+        ),
+        "formal_actor_health_guard_directional_bad_terminal_rate": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE
+        ),
+        "formal_actor_health_guard_directional_turn_rate": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE
+        ),
+        "formal_actor_health_guard_high_throttle_turn_rate": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE
+        ),
+        "formal_actor_health_guard_cooldown_sac_steps": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS
+        ),
+        "formal_csv_flush_rows": USER_FORMAL_CSV_FLUSH_ROWS,
+        "formal_resource_monitor_interval_seconds": (
+            USER_FORMAL_RESOURCE_MONITOR_INTERVAL_SECONDS
+        ),
+        "formal_failure_warning_interval_env_steps": (
+            USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS
+        ),
+        "rl_training_start_button": USER_FORMAL_RL_TRAINING_START_BUTTON,
+        "rl_training_start_button_options": (
+            USER_FORMAL_RL_TRAINING_START_BUTTON_OPTIONS
+        ),
+        "console_progress_only": USER_FORMAL_CONSOLE_PROGRESS_ONLY,
+    }
+    runtime.update(_shared_runtime_training_contract())
+    return clone_config_value(runtime)
+
+
+SHARED_TRAINING_CONTRACT_RUNTIME_KEYS = tuple(
+    sorted(_shared_runtime_training_contract())
+)
+
+
+def runtime_training_contract(runtime_config):
+    return {
+        key: clone_config_value(runtime_config[key])
+        for key in SHARED_TRAINING_CONTRACT_RUNTIME_KEYS
+    }
+
+
+def runtime_training_contract_hash(runtime_config):
+    return hashlib.sha256(
+        canonical_config_json(runtime_training_contract(runtime_config)).encode(
+            "utf-8"
+        )
+    ).hexdigest()
+
+
+def validate_runtime_config_matches_contract(phase, runtime_config):
+    expected = (
+        make_env_model_runtime_config()
+        if phase == "env_model"
+        else make_formal_rl_runtime_config()
+    )
+    mismatches = []
+    for key, expected_value in expected.items():
+        _compare_key(mismatches, f"{phase}.runtime_config.{key}", runtime_config.get(key), expected_value)
+    extra_keys = sorted(set(runtime_config) - set(expected))
+    if extra_keys:
+        mismatches.append(f"{phase}.runtime_config.extra_keys={extra_keys}")
+    if mismatches:
+        raise RuntimeError(
+            "训练入口参数只能从 envparameter.py 唯一契约读取；"
+            + "; ".join(mismatches)
+        )
+
+
+def validate_split_training_runtime_contract(env_model_runtime, formal_runtime):
+    mismatches = []
+    for key in SHARED_TRAINING_CONTRACT_RUNTIME_KEYS:
+        _compare_key(
+            mismatches,
+            f"shared_training_contract.{key}",
+            formal_runtime.get(key),
+            env_model_runtime.get(key),
+        )
+    if mismatches:
+        raise RuntimeError("train_env_model 与 train_ego_rl 训练契约不一致：" + "; ".join(mismatches))
 
 
 def _clamped_fraction(value, default=0.0):
@@ -1124,6 +1411,7 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "reward_speed_tracking_weight",
     "reward_clearance_alive_weight",
     "reward_clearance_distance_m",
+    "reward_no_progress_stall_weight",
     "reward_goal_success",
     "dense_reward_clip_low",
     "dense_reward_clip_high",
@@ -1829,6 +2117,18 @@ def make_algorithm_config(phase, runtime_config):
         "env_steps_per_train_step": _runtime_value(
             runtime_config, "env_steps_per_train_step"
         ),
+        "formal_actor_update_start_steps": _runtime_optional(
+            runtime_config, "formal_actor_update_start_steps", 0
+        ),
+        "formal_actor_update_interval": _runtime_optional(
+            runtime_config, "formal_actor_update_interval", 1
+        ),
+        "formal_policy_log_std_reset": _runtime_optional(
+            runtime_config, "formal_policy_log_std_reset", None
+        ),
+        "formal_policy_mean_reset": _runtime_optional(
+            runtime_config, "formal_policy_mean_reset", None
+        ),
     }
     if phase == "env_model":
         initial_collection_steps = _runtime_value(
@@ -1917,22 +2217,6 @@ def make_algorithm_config(phase, runtime_config):
                 "formal_adaptive_action_envelope": _runtime_optional(
                     runtime_config, "formal_adaptive_action_envelope", False
                 ),
-                "formal_actor_update_start_steps": _runtime_optional(
-                    runtime_config, "formal_actor_update_start_steps", 0
-                ),
-                "formal_actor_update_interval": _runtime_optional(
-                    runtime_config, "formal_actor_update_interval", 1
-                ),
-                "formal_policy_log_std_reset": _runtime_optional(
-                    runtime_config,
-                    "formal_policy_log_std_reset",
-                    None,
-                ),
-                "formal_policy_mean_reset": _runtime_optional(
-                    runtime_config,
-                    "formal_policy_mean_reset",
-                    None,
-                ),
                 "formal_actor_health_guard_enabled": _runtime_optional(
                     runtime_config, "formal_actor_health_guard_enabled", False
                 ),
@@ -2004,6 +2288,56 @@ def make_algorithm_config(phase, runtime_config):
     else:
         raise ValueError(f"未知训练阶段：{phase}")
     return config
+
+
+RL_ALGORITHM_CONTRACT_KEYS = (
+    "domain_name",
+    "task_name",
+    "action_repeat",
+    "image_size",
+    "image_noise",
+    "seed",
+    "num_sequences",
+    "gamma_c",
+    "buffer_size",
+    "feature_dim",
+    "z1_dim",
+    "z2_dim",
+    "hidden_units",
+    "batch_size_latent",
+    "batch_size_sac",
+    "lr_sac",
+    "formal_actor_lr_scale",
+    "lr_latent",
+    "lr_lagrange",
+    "start_alpha",
+    "start_lagrange",
+    "budget",
+    "cost_training_enabled",
+    "total_reward_ema_window",
+    "max_episode_steps",
+    "grad_clip_norm",
+    "tau",
+    "train_steps_per_iter",
+    "env_steps_per_train_step",
+    "formal_actor_update_start_steps",
+    "formal_actor_update_interval",
+    "formal_policy_log_std_reset",
+    "formal_policy_mean_reset",
+)
+
+
+def rl_algorithm_contract(config):
+    missing = [key for key in RL_ALGORITHM_CONTRACT_KEYS if key not in config]
+    if missing:
+        raise KeyError(f"RL/SLAC 训练契约缺少参数：{missing}")
+    return {key: clone_config_value(config[key]) for key in RL_ALGORITHM_CONTRACT_KEYS}
+
+
+def rl_algorithm_contract_hash(config):
+    return hashlib.sha256(
+        canonical_config_json(rl_algorithm_contract(config)).encode("utf-8")
+    ).hexdigest()
 
 
 def _common_cli_defaults(phase, env_params, runtime_config):
@@ -2334,10 +2668,24 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
     mismatches = []
     expected_signature = context.get("carla_environment_signature")
     expected_signature_hash = context.get("carla_environment_signature_sha256")
+    expected_rl_contract = context.get("rl_algorithm_contract")
+    expected_rl_contract_hash = context.get("rl_algorithm_contract_sha256")
+    contract_rl_contract = contract.get("rl_algorithm_contract")
+    contract_rl_contract_hash = contract.get("rl_algorithm_contract_sha256")
     if not expected_signature or not expected_signature_hash:
         raise RuntimeError(
             "环境模型训练上下文缺少完整 CARLA 参数签名；请先用当前 envparameter.py "
             "重新运行 train_env_model.py。"
+        )
+    if not isinstance(expected_rl_contract, dict) or not expected_rl_contract_hash:
+        raise RuntimeError(
+            "环境模型训练上下文缺少 RL/SLAC 训练契约；请先用当前 envparameter.py "
+            "重新运行 train_env_model.py。"
+        )
+    if not isinstance(contract_rl_contract, dict) or not contract_rl_contract_hash:
+        raise RuntimeError(
+            "环境模型 reward_cost_contract 缺少 RL/SLAC 训练契约；"
+            "请先用当前 envparameter.py 重新运行 train_env_model.py。"
         )
     current_signature = carla_environment_signature(env_params)
     comparable_current_signature = {
@@ -2370,6 +2718,36 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
             f"carla_environment_signature.{key}",
             comparable_current_signature.get(key),
             comparable_expected_signature.get(key),
+        )
+
+    current_rl_contract = rl_algorithm_contract(algo_config)
+    current_rl_contract_hash = hashlib.sha256(
+        canonical_config_json(current_rl_contract).encode("utf-8")
+    ).hexdigest()
+    _compare_key(
+        mismatches,
+        "rl_algorithm_contract_sha256",
+        current_rl_contract_hash,
+        expected_rl_contract_hash,
+    )
+    _compare_key(
+        mismatches,
+        "reward_cost_contract.rl_algorithm_contract_sha256",
+        contract_rl_contract_hash,
+        expected_rl_contract_hash,
+    )
+    for key in sorted(set(current_rl_contract) | set(expected_rl_contract)):
+        _compare_key(
+            mismatches,
+            f"rl_algorithm_contract.{key}",
+            current_rl_contract.get(key),
+            expected_rl_contract.get(key),
+        )
+        _compare_key(
+            mismatches,
+            f"reward_cost_contract.rl_algorithm_contract.{key}",
+            contract_rl_contract.get(key),
+            expected_rl_contract.get(key),
         )
 
     _compare_key(

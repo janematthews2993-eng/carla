@@ -389,6 +389,11 @@ def _make_training_contract(env, env_params, config, scenario):
             "cost_training_enabled": bool(config["cost_training_enabled"]),
             "reward_objective": "single_total_reward",
         },
+        "rl_algorithm_contract_schema_version": (
+            envcfg.USER_TRAINING_CONTRACT_SCHEMA_VERSION
+        ),
+        "rl_algorithm_contract_sha256": envcfg.rl_algorithm_contract_hash(config),
+        "rl_algorithm_contract": envcfg.rl_algorithm_contract(config),
     }
     return _with_contract_hash(contract)
 
@@ -508,11 +513,16 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "freeze_latent_during_formal_rl": bool(
                     config.get("freeze_latent_during_formal_rl", False)
                 ),
+                "train_steps_per_iter": int(config["train_steps_per_iter"]),
+                "env_steps_per_train_step": int(config["env_steps_per_train_step"]),
                 "raw_max_time_episode": int(env_params["max_time_episode"]),
                 "seed": int(config["seed"]),
             },
+            "rl_algorithm_contract_sha256": envcfg.rl_algorithm_contract_hash(config),
+            "rl_algorithm_contract": envcfg.rl_algorithm_contract(config),
             "algorithm_learning": {
                 "batch_size_sac": int(config["batch_size_sac"]),
+                "batch_size_latent": int(config["batch_size_latent"]),
                 "lr_sac": float(config["lr_sac"]),
                 "formal_actor_lr_scale": float(
                     config.get("formal_actor_lr_scale", 1.0)
@@ -529,6 +539,8 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "formal_actor_update_interval": int(
                     config.get("formal_actor_update_interval", 1)
                 ),
+                "train_steps_per_iter": int(config["train_steps_per_iter"]),
+                "env_steps_per_train_step": int(config["env_steps_per_train_step"]),
             },
             "external_training_conditions": {
                 "download_speed_match_mode": str(

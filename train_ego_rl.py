@@ -9,321 +9,145 @@ import envparameter as envcfg
 from runtime_logging import current_run_logger, runtime_logging_context
 from train_safe_common import cli, validate_entrypoint_environment_expectation
 
-# ==============================================================================
-# 正式 RL 训练用户配置区：只保留训练步数和非 CARLA 训练超参；CARLA 环境参数在 envparameter.py 配置。
-# ==============================================================================
-
-# ------------------------------------------------------------------------------
-# 输出目录与运行身份
-# ------------------------------------------------------------------------------
-# 训练输出根目录：正式 RL 的模型、日志、checkpoint 和 TensorBoard 都写到这里。
-USER_OUTPUT_ROOT = os.path.join(envcfg.PROJECT_ROOT, "training_runs")
-
-# 本次正式 RL 运行名：最终目录位于 training_runs/roundabout/ 下。
-USER_RUN_NAME = "active"
-
-# ------------------------------------------------------------------------------
-# 正式 RL 步数与阶段开关
-# ------------------------------------------------------------------------------
-# 正式 RL 总环境步数：对应论文正式训练到 300000 个环境步。
-USER_NUM_STEPS = 300000
-
-# 正式 RL 启动模式按钮：
-# 1 = 忽略已有正式 RL 断点，创建新的 training_runs/roundabout/active-formal-*，
-#     从 0 环境步重新训练到 USER_NUM_STEPS。
-# 2 = 自动查找 training_runs/roundabout/active-* 下最新未完成断点，
-#     从该断点最后环境步继续训练到 USER_NUM_STEPS；若找不到断点则自动新开训练。
-USER_RL_TRAINING_START_BUTTON = 1
-USER_RL_TRAINING_START_BUTTON_OPTIONS = {
-    1: "restart_formal_rl",
-    2: "resume_latest_unfinished",
-}
-
-# 断点自动保存间隔按钮：正式 RL replay/checkpoint 文件很大，过短间隔会造成
-# 周期性卡顿；保持少量可回溯点即可。
-# 任意正整数 = 每隔该环境步数保存一次 latest 断点、archive 断点、模型快照和 replay buffer。
-# 所有断点、模型快照、progress.json、TensorBoard 日志都保存到当前项目 training_runs/ 下。
-USER_CHECKPOINT_INTERVAL = 100000
-
-# 断点保留数量按钮：每个训练阶段最多保留多少份 archive 断点和模型快照；
-# latest.pt 始终保留，用于模式 2 自动续训。
-USER_CHECKPOINT_KEEP = 5
-
-# 正式 RL 每回合 reset 前是否用 envmodel 同分布 route-guided PID 做短暂预热。
-# True 更稳定；False 更纯粹，但冷启动更容易停死或偏航。
-USER_FORMAL_ENVMODEL_RESET_WARMUP = False
-
-# 正式 RL 初始随机探索步数：本入口直接进入 actor 正式训练。
-USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 0
-
-# 正式 RL 初始随机探索动作分布：只影响随机探索采样，不改变正式 actor 输出。
-USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL = -1.00
-USER_FORMAL_RANDOM_MAX_NORMALIZED_ACCEL = 1.00
-USER_FORMAL_RANDOM_STEER_LIMIT = 1.00
-
-# 正式 RL 禁止先用小 replay 做离线 SAC；该路径会把随机 actor 推向满舵。
-USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
-
-# 正式 RL 禁止 BC warmup；正式阶段不能用 envmodel replay 接管 actor。
-USER_FORMAL_BC_WARMUP_UPDATES = 0
-
-# 正式 RL 不做额外 critic 预热，避免偏离正式 RL 流程。
-USER_FORMAL_CRITIC_WARMUP_UPDATES = 0
-
-# 正式 RL 不做 actor 输出整形；动作完全来自 SAC actor。
-USER_FORMAL_ACTION_WARMUP_STEPS = 0
-USER_FORMAL_INITIAL_STEER_LIMIT = 1.00
-USER_FORMAL_STEER_LIMIT = 1.00
-USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.0
-USER_FORMAL_STEER_THROTTLE_CAP = 1.0
-USER_FORMAL_MIN_START_ACCEL = 0.0
-USER_FORMAL_MIN_START_ACCEL_STEPS = 0
-USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.0
-USER_FORMAL_BC_LOSS_WEIGHT = 1.0
-USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = False
-USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN = 0.40
-USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX = 0.50
-USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE = 0.99
-USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN = 0.20
-USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.30
+# 本入口只读取 envparameter.py 的唯一训练契约；禁止在这里配置 RL/环境/奖励参数。
+USER_RUNTIME_CONFIG = envcfg.make_formal_rl_runtime_config()
+USER_OUTPUT_ROOT = USER_RUNTIME_CONFIG["output_root"]
+USER_RUN_NAME = USER_RUNTIME_CONFIG["run_name"]
+USER_NUM_STEPS = USER_RUNTIME_CONFIG["num_steps"]
+USER_RL_TRAINING_START_BUTTON = USER_RUNTIME_CONFIG["rl_training_start_button"]
+USER_RL_TRAINING_START_BUTTON_OPTIONS = USER_RUNTIME_CONFIG[
+    "rl_training_start_button_options"
+]
+USER_CHECKPOINT_INTERVAL = USER_RUNTIME_CONFIG["checkpoint_interval"]
+USER_CHECKPOINT_KEEP = USER_RUNTIME_CONFIG["checkpoint_keep"]
+USER_FORMAL_ENVMODEL_RESET_WARMUP = USER_RUNTIME_CONFIG[
+    "formal_envmodel_reset_warmup"
+]
+USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = USER_RUNTIME_CONFIG[
+    "formal_initial_random_exploration_steps"
+]
+USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL = USER_RUNTIME_CONFIG[
+    "formal_random_min_normalized_accel"
+]
+USER_FORMAL_RANDOM_MAX_NORMALIZED_ACCEL = USER_RUNTIME_CONFIG[
+    "formal_random_max_normalized_accel"
+]
+USER_FORMAL_RANDOM_STEER_LIMIT = USER_RUNTIME_CONFIG["formal_random_steer_limit"]
+USER_FORMAL_OFFLINE_WARMUP_UPDATES = USER_RUNTIME_CONFIG[
+    "formal_offline_warmup_updates"
+]
+USER_FORMAL_BC_WARMUP_UPDATES = USER_RUNTIME_CONFIG["formal_bc_warmup_updates"]
+USER_FORMAL_CRITIC_WARMUP_UPDATES = USER_RUNTIME_CONFIG[
+    "formal_critic_warmup_updates"
+]
+USER_FORMAL_ACTION_WARMUP_STEPS = USER_RUNTIME_CONFIG["formal_action_warmup_steps"]
+USER_FORMAL_INITIAL_STEER_LIMIT = USER_RUNTIME_CONFIG["formal_initial_steer_limit"]
+USER_FORMAL_STEER_LIMIT = USER_RUNTIME_CONFIG["formal_steer_limit"]
+USER_FORMAL_STEER_THROTTLE_THRESHOLD = USER_RUNTIME_CONFIG[
+    "formal_steer_throttle_threshold"
+]
+USER_FORMAL_STEER_THROTTLE_CAP = USER_RUNTIME_CONFIG["formal_steer_throttle_cap"]
+USER_FORMAL_MIN_START_ACCEL = USER_RUNTIME_CONFIG["formal_min_start_accel"]
+USER_FORMAL_MIN_START_ACCEL_STEPS = USER_RUNTIME_CONFIG[
+    "formal_min_start_accel_steps"
+]
+USER_FORMAL_ACTION_PRIOR_WEIGHT = USER_RUNTIME_CONFIG["formal_action_prior_weight"]
+USER_FORMAL_BC_LOSS_WEIGHT = USER_RUNTIME_CONFIG["formal_bc_loss_weight"]
+USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = USER_RUNTIME_CONFIG[
+    "formal_online_replay_action_prior"
+]
+USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE = USER_RUNTIME_CONFIG[
+    "formal_adaptive_action_envelope"
+]
 USER_FORMAL_REPLAY_ACCEL_STATS = {}
-
-# 正式 RL 不根据道路、NPC 或环境状态自适应收紧 actor 输出范围。
-USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE = False
-
-# 正式 RL 运行态交通量必须等于 envmodel 契约。
 USER_FORMAL_RUNTIME_NPC_VEHICLES = envcfg.USER_NPC_VEHICLES
 USER_FORMAL_RUNTIME_MINIMUM_SPAWNED_NPC_VEHICLES = (
     envcfg.USER_MINIMUM_SPAWNED_NPC_VEHICLES
 )
 USER_FORMAL_RL_RUNTIME_ENV_OVERRIDE_SUMMARY = {}
-
-# 正式 RL 继承 envmodel 阶段的完整模型状态，并继续更新 latent，匹配下载版单进程流程。
-USER_FREEZE_LATENT_DURING_FORMAL_RL = False
-
-# ------------------------------------------------------------------------------
-# 评估、日志与保存
-# ------------------------------------------------------------------------------
-# 评估间隔步数：正式训练以在线学习为主，降低评估插入频率避免长时间停顿。
-USER_EVAL_INTERVAL = 100 * 10**3
-
-# 日志记录间隔步数：控制 TensorBoard/控制台记录频率。
-USER_RECORD_INTERVAL = 10**3
-
-# 每次评估的回合数：保留成功率/碰撞率信号，同时避免评估阶段阻塞训练。
-USER_NUM_EVAL_EPISODES = 2
-
-# 训练成功后是否导出 TensorBoard 图片。
-USER_EXPORT_TENSORBOARD_IMAGES = True
-
-# TensorBoard 图片导出格式。
-USER_TENSORBOARD_IMAGE_FORMAT = "png"
-
-# TensorBoard 图片导出目录名。
-USER_TENSORBOARD_IMAGE_DIR_NAME = "tensorboard_images"
-
-# ------------------------------------------------------------------------------
-# 随机种子、replay 与网络结构
-# ------------------------------------------------------------------------------
-# 随机种子。
-USER_SEED = 0
-
-# SLAC 序列长度：从 envmodel replay 中读取连续序列的长度。
-USER_NUM_SEQUENCES = 10
-
-# cost 训练已禁用；保留字段仅用于旧算法构造兼容。
-USER_GAMMA_C = 0.0
-
-# replay buffer 容量：正式 RL 训练期间保存交互数据的最大容量。
-USER_BUFFER_SIZE = 2 * 10**5
-
-# SLAC 特征维度：必须与 envmodel 网络结构兼容。
-USER_FEATURE_DIM = 256
-
-# latent 第一层随机变量维度：必须与 envmodel 网络结构兼容。
-USER_Z1_DIM = 32
-
-# latent 第二层随机变量维度：必须与 envmodel 网络结构兼容。
-USER_Z2_DIM = 256
-
-# actor/critic/latent MLP 隐藏层宽度：必须与加载权重结构兼容。
-USER_HIDDEN_UNITS = (256, 256)
-
-# latent batch size：正式 RL 继续更新 latent，保持 envmodel 到正式 RL 的单进程流程。
-USER_BATCH_SIZE_LATENT = 32
-
-# SAC batch size：对齐下载版训练口径，减轻每轮更新耗时并提高在线响应频率。
-USER_BATCH_SIZE_SAC = 128
-
-# ------------------------------------------------------------------------------
-# 优化器与安全约束
-# ------------------------------------------------------------------------------
-# SAC 学习率：对齐下载版配置；actor/critic/alpha 使用同一正式 RL 学习率。
-USER_LR_SAC = 1e-4
-
-# actor 学习率缩放：比 1e-6 快 5 倍，同时低于 critic，避免早期 Q 误差快速改坏策略。
-USER_FORMAL_ACTOR_LR_SCALE = 0.05
-
-# latent 学习率：正式 RL 默认冻结 latent，仅保留为算法构造兼容参数。
-USER_LR_LATENT = 1e-4
-
-# 初始熵系数：保留 SAC 随机策略探索，但避免 0.2 过强熵项长期压低收敛速度。
-USER_START_ALPHA = 2e-2
-
-# 正式 RL 不训练 safety critic / lagrange。
-USER_START_LAGRANGE = 0.0
-
-# cost 训练禁用时 lagrange 学习率为 0。
-USER_LR_LAGRANGE = 0.0
-
-# cost 预算已由 total_reward 惩罚替代。
-USER_BUDGET = 0.0
-
-# 梯度裁剪阈值：对齐下载版配置，不额外压低 actor/critic 学习幅度。
-USER_GRAD_CLIP_NORM = 40.0
-
-# 目标网络软更新系数：控制 critic 目标网络更新速度。
-USER_TAU = 5e-3
-
-# 每轮训练的梯度更新步数：每个高层动作后做一次 SLAC 更新，避免 Pygame 被多次更新阻塞。
-USER_TRAIN_STEPS_PER_ITER = 1
-
-# 每轮训练对应的环境步跨度：action_repeat=4，所以这里等于一个高层动作的底层 env 步数。
-USER_ENV_STEPS_PER_TRAIN_STEP = 4
-
-# actor 更新延迟与间隔：不再 8192 步冷启动和 64 间隔慢学；
-# 每次 SAC 更新都同步更新 actor，避免降低显示阻塞后 actor 学习被额外降频。
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
-
-# 正式 RL 初始策略分布方差：不限制动作范围，按 envmodel replay 动作离散度放开探索。
-USER_FORMAL_POLICY_LOG_STD_RESET = -1.40
-
-# 正式 RL 初始策略输出头：贴近 envmodel replay 动作中位数，不限制后续动作输出范围。
-USER_FORMAL_POLICY_MEAN_RESET = (0.43, -0.03)
-
-# actor 健康门控只在饱和坏终止异常时暂停 actor 更新，critic/latent 继续更新。
-USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = True
-USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 64
-USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 32
-USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES = 32
-USER_FORMAL_ACTOR_HEALTH_GUARD_BAD_TERMINAL_RATE = 0.25
-USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE = 0.40
-USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE = 0.25
-USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE = 0.65
-USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE = 0.40
-USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = 256
-
-# 每步监测 CSV 分批写盘，避免 open/write/close 阻塞 CARLA/Pygame 实时循环。
-USER_FORMAL_CSV_FLUSH_ROWS = 512
-
-# CPU/GPU 利用率采样间隔；写入 debug CSV 与 TensorBoard，不参与控制或奖励。
-USER_FORMAL_RESOURCE_MONITOR_INTERVAL_SECONDS = 10.0
-
-# 早期失败告警限频；失败统计继续记录到 TensorBoard/CSV，避免控制台日志洪泛。
-USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS = 1000
-
-# 是否只在控制台输出简洁进度；Pygame 与总奖励窗口仍由 envparameter.py 控制开启。
-USER_CONSOLE_PROGRESS_ONLY = True
-
-# 运行配置汇总：由上方 USER_* 参数自动组装，通常不要直接修改该字典。
-USER_RUNTIME_CONFIG = {
-    "output_root": USER_OUTPUT_ROOT,
-    "run_name": USER_RUN_NAME,
-    "num_steps": USER_NUM_STEPS,
-    "formal_envmodel_reset_warmup": USER_FORMAL_ENVMODEL_RESET_WARMUP,
-    "formal_initial_random_exploration_steps": (
-        USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS
-    ),
-    "formal_random_min_normalized_accel": USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL,
-    "formal_random_max_normalized_accel": USER_FORMAL_RANDOM_MAX_NORMALIZED_ACCEL,
-    "formal_random_steer_limit": USER_FORMAL_RANDOM_STEER_LIMIT,
-    "formal_offline_warmup_updates": USER_FORMAL_OFFLINE_WARMUP_UPDATES,
-    "formal_bc_warmup_updates": USER_FORMAL_BC_WARMUP_UPDATES,
-    "formal_critic_warmup_updates": USER_FORMAL_CRITIC_WARMUP_UPDATES,
-    "formal_action_warmup_steps": USER_FORMAL_ACTION_WARMUP_STEPS,
-    "formal_initial_steer_limit": USER_FORMAL_INITIAL_STEER_LIMIT,
-    "formal_steer_limit": USER_FORMAL_STEER_LIMIT,
-    "formal_steer_throttle_threshold": USER_FORMAL_STEER_THROTTLE_THRESHOLD,
-    "formal_steer_throttle_cap": USER_FORMAL_STEER_THROTTLE_CAP,
-    "formal_min_start_accel": USER_FORMAL_MIN_START_ACCEL,
-    "formal_min_start_accel_steps": USER_FORMAL_MIN_START_ACCEL_STEPS,
-    "formal_action_prior_weight": USER_FORMAL_ACTION_PRIOR_WEIGHT,
-    "formal_bc_loss_weight": USER_FORMAL_BC_LOSS_WEIGHT,
-    "formal_online_replay_action_prior": USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR,
-    "formal_adaptive_action_envelope": USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE,
-    "freeze_latent_during_formal_rl": USER_FREEZE_LATENT_DURING_FORMAL_RL,
-    "eval_interval": USER_EVAL_INTERVAL,
-    "record_interval": USER_RECORD_INTERVAL,
-    "num_eval_episodes": USER_NUM_EVAL_EPISODES,
-    "checkpoint_interval": USER_CHECKPOINT_INTERVAL,
-    "checkpoint_keep": USER_CHECKPOINT_KEEP,
-    "export_tensorboard_images": USER_EXPORT_TENSORBOARD_IMAGES,
-    "tensorboard_image_format": USER_TENSORBOARD_IMAGE_FORMAT,
-    "tensorboard_image_dir_name": USER_TENSORBOARD_IMAGE_DIR_NAME,
-    "seed": USER_SEED,
-    "num_sequences": USER_NUM_SEQUENCES,
-    "gamma_c": USER_GAMMA_C,
-    "buffer_size": USER_BUFFER_SIZE,
-    "feature_dim": USER_FEATURE_DIM,
-    "z1_dim": USER_Z1_DIM,
-    "z2_dim": USER_Z2_DIM,
-    "hidden_units": USER_HIDDEN_UNITS,
-    "batch_size_latent": USER_BATCH_SIZE_LATENT,
-    "batch_size_sac": USER_BATCH_SIZE_SAC,
-    "lr_sac": USER_LR_SAC,
-    "formal_actor_lr_scale": USER_FORMAL_ACTOR_LR_SCALE,
-    "lr_latent": USER_LR_LATENT,
-    "start_alpha": USER_START_ALPHA,
-    "start_lagrange": USER_START_LAGRANGE,
-    "lr_lagrange": USER_LR_LAGRANGE,
-    "budget": USER_BUDGET,
-    "grad_clip_norm": USER_GRAD_CLIP_NORM,
-    "tau": USER_TAU,
-    "train_steps_per_iter": USER_TRAIN_STEPS_PER_ITER,
-    "env_steps_per_train_step": USER_ENV_STEPS_PER_TRAIN_STEP,
-    "formal_actor_update_start_steps": USER_FORMAL_ACTOR_UPDATE_START_STEPS,
-    "formal_actor_update_interval": USER_FORMAL_ACTOR_UPDATE_INTERVAL,
-    "formal_policy_log_std_reset": USER_FORMAL_POLICY_LOG_STD_RESET,
-    "formal_policy_mean_reset": USER_FORMAL_POLICY_MEAN_RESET,
-    "formal_actor_health_guard_enabled": USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED,
-    "formal_actor_health_guard_window": USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW,
-    "formal_actor_health_guard_min_samples": (
-        USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES
-    ),
-    "formal_actor_health_guard_min_actor_updates": (
-        USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES
-    ),
-    "formal_actor_health_guard_bad_terminal_rate": (
-        USER_FORMAL_ACTOR_HEALTH_GUARD_BAD_TERMINAL_RATE
-    ),
-    "formal_actor_health_guard_saturated_action_rate": (
-        USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE
-    ),
-    "formal_actor_health_guard_directional_bad_terminal_rate": (
-        USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE
-    ),
-    "formal_actor_health_guard_directional_turn_rate": (
-        USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE
-    ),
-    "formal_actor_health_guard_high_throttle_turn_rate": (
-        USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE
-    ),
-    "formal_actor_health_guard_cooldown_sac_steps": (
-        USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS
-    ),
-    "formal_csv_flush_rows": USER_FORMAL_CSV_FLUSH_ROWS,
-    "formal_resource_monitor_interval_seconds": (
-        USER_FORMAL_RESOURCE_MONITOR_INTERVAL_SECONDS
-    ),
-    "formal_failure_warning_interval_env_steps": (
-        USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS
-    ),
-    "rl_training_start_button": USER_RL_TRAINING_START_BUTTON,
-    "rl_training_start_button_options": USER_RL_TRAINING_START_BUTTON_OPTIONS,
-    "console_progress_only": USER_CONSOLE_PROGRESS_ONLY,
-}
-
+USER_FREEZE_LATENT_DURING_FORMAL_RL = USER_RUNTIME_CONFIG[
+    "freeze_latent_during_formal_rl"
+]
+USER_EVAL_INTERVAL = USER_RUNTIME_CONFIG["eval_interval"]
+USER_RECORD_INTERVAL = USER_RUNTIME_CONFIG["record_interval"]
+USER_NUM_EVAL_EPISODES = USER_RUNTIME_CONFIG["num_eval_episodes"]
+USER_EXPORT_TENSORBOARD_IMAGES = USER_RUNTIME_CONFIG["export_tensorboard_images"]
+USER_TENSORBOARD_IMAGE_FORMAT = USER_RUNTIME_CONFIG["tensorboard_image_format"]
+USER_TENSORBOARD_IMAGE_DIR_NAME = USER_RUNTIME_CONFIG["tensorboard_image_dir_name"]
+USER_SEED = USER_RUNTIME_CONFIG["seed"]
+USER_NUM_SEQUENCES = USER_RUNTIME_CONFIG["num_sequences"]
+USER_GAMMA_C = USER_RUNTIME_CONFIG["gamma_c"]
+USER_BUFFER_SIZE = USER_RUNTIME_CONFIG["buffer_size"]
+USER_FEATURE_DIM = USER_RUNTIME_CONFIG["feature_dim"]
+USER_Z1_DIM = USER_RUNTIME_CONFIG["z1_dim"]
+USER_Z2_DIM = USER_RUNTIME_CONFIG["z2_dim"]
+USER_HIDDEN_UNITS = USER_RUNTIME_CONFIG["hidden_units"]
+USER_BATCH_SIZE_LATENT = USER_RUNTIME_CONFIG["batch_size_latent"]
+USER_BATCH_SIZE_SAC = USER_RUNTIME_CONFIG["batch_size_sac"]
+USER_LR_SAC = USER_RUNTIME_CONFIG["lr_sac"]
+USER_FORMAL_ACTOR_LR_SCALE = USER_RUNTIME_CONFIG["formal_actor_lr_scale"]
+USER_LR_LATENT = USER_RUNTIME_CONFIG["lr_latent"]
+USER_START_ALPHA = USER_RUNTIME_CONFIG["start_alpha"]
+USER_START_LAGRANGE = USER_RUNTIME_CONFIG["start_lagrange"]
+USER_LR_LAGRANGE = USER_RUNTIME_CONFIG["lr_lagrange"]
+USER_BUDGET = USER_RUNTIME_CONFIG["budget"]
+USER_GRAD_CLIP_NORM = USER_RUNTIME_CONFIG["grad_clip_norm"]
+USER_TAU = USER_RUNTIME_CONFIG["tau"]
+USER_TRAIN_STEPS_PER_ITER = USER_RUNTIME_CONFIG["train_steps_per_iter"]
+USER_ENV_STEPS_PER_TRAIN_STEP = USER_RUNTIME_CONFIG["env_steps_per_train_step"]
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = USER_RUNTIME_CONFIG[
+    "formal_actor_update_start_steps"
+]
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = USER_RUNTIME_CONFIG[
+    "formal_actor_update_interval"
+]
+USER_FORMAL_POLICY_LOG_STD_RESET = USER_RUNTIME_CONFIG["formal_policy_log_std_reset"]
+USER_FORMAL_POLICY_MEAN_RESET = USER_RUNTIME_CONFIG["formal_policy_mean_reset"]
+USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = USER_RUNTIME_CONFIG[
+    "formal_actor_health_guard_enabled"
+]
+USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = USER_RUNTIME_CONFIG[
+    "formal_actor_health_guard_window"
+]
+USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = USER_RUNTIME_CONFIG[
+    "formal_actor_health_guard_min_samples"
+]
+USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES = USER_RUNTIME_CONFIG[
+    "formal_actor_health_guard_min_actor_updates"
+]
+USER_FORMAL_ACTOR_HEALTH_GUARD_BAD_TERMINAL_RATE = USER_RUNTIME_CONFIG[
+    "formal_actor_health_guard_bad_terminal_rate"
+]
+USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE = USER_RUNTIME_CONFIG[
+    "formal_actor_health_guard_saturated_action_rate"
+]
+USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE = USER_RUNTIME_CONFIG[
+    "formal_actor_health_guard_directional_bad_terminal_rate"
+]
+USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE = USER_RUNTIME_CONFIG[
+    "formal_actor_health_guard_directional_turn_rate"
+]
+USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE = USER_RUNTIME_CONFIG[
+    "formal_actor_health_guard_high_throttle_turn_rate"
+]
+USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = USER_RUNTIME_CONFIG[
+    "formal_actor_health_guard_cooldown_sac_steps"
+]
+USER_FORMAL_CSV_FLUSH_ROWS = USER_RUNTIME_CONFIG["formal_csv_flush_rows"]
+USER_FORMAL_RESOURCE_MONITOR_INTERVAL_SECONDS = USER_RUNTIME_CONFIG[
+    "formal_resource_monitor_interval_seconds"
+]
+USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS = USER_RUNTIME_CONFIG[
+    "formal_failure_warning_interval_env_steps"
+]
+USER_CONSOLE_PROGRESS_ONLY = USER_RUNTIME_CONFIG["console_progress_only"]
+USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN = envcfg.USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN
+USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX = envcfg.USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX
+USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE = (
+    envcfg.USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE
+)
+USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN = envcfg.USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN
+USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = envcfg.USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX
 FORMAL_RL_ENTRYPOINT_SCRIPT = "train_ego_rl.py"
 FORMAL_RL_TRAINING_PHASE = "formal_rl"
 
@@ -761,6 +585,12 @@ def _validate_formal_rl_static_locks():
         errors.append("env.steer_safety_clamp=True")
     if errors:
         raise RuntimeError("FORMAL_RL_STATIC_LOCK=FAIL " + "; ".join(errors))
+    envcfg.validate_runtime_config_matches_contract(
+        FORMAL_RL_TRAINING_PHASE, USER_RUNTIME_CONFIG
+    )
+    envcfg.validate_split_training_runtime_contract(
+        envcfg.make_env_model_runtime_config(), USER_RUNTIME_CONFIG
+    )
 
 
 def _validate_formal_rl_envmodel_metadata(metadata):
