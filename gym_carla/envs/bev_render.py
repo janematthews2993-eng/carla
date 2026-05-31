@@ -618,7 +618,8 @@ class BirdeyeRender(object):
         return self.data
 
     def display_image(self):
-        surface = self.global_surface if self.global_view else self.local_surface
+        surface_name = "global_surface" if self.global_view else "local_surface"
+        surface = getattr(self, surface_name, None)
         if surface is None:
             return None
         return np.ascontiguousarray(pygame.surfarray.array3d(surface))
