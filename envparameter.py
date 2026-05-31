@@ -98,13 +98,13 @@ USER_ENV_MODEL_SHOW_FORMAL_REWARD_WINDOW = False
 USER_FORMAL_RL_SHOW_CARLA_UE4_WINDOW = False
 
 # 正式 RL 阶段 pygame 传感器界面显示开关。
-USER_FORMAL_RL_SHOW_PYGAME_WINDOW = True
+USER_FORMAL_RL_SHOW_PYGAME_WINDOW = False
 
 # 正式 RL 阶段 OpenCV 训练图像回放窗口显示开关。
 USER_FORMAL_RL_SHOW_OPENCV_DISPLAY = False
 
 # 正式 RL 阶段每回合 reward/cost 实时曲线窗口显示开关。
-USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW = True
+USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW = False
 
 # ------------------------------------------------------------------------------
 # CARLA 服务与同步仿真参数
@@ -137,7 +137,7 @@ USER_ENV_STEP_ERROR_SLEEP = 0.1  # 采集阶段 step 异常后的短暂等待时
 # ------------------------------------------------------------------------------
 USER_DOMAIN_NAME = "Carla"  # 训练域名称，保持 CARLA 环境标识。
 USER_TASK_NAME = "Sensors"  # 任务名称，保持传感器观测任务标识。
-USER_ACTION_REPEAT = 4  # 每个高层动作重复执行的 CARLA 控制步数。
+USER_ACTION_REPEAT = 2  # 每个高层动作重复执行的 CARLA 控制步数。
 USER_MAX_EPISODE_STEPS = 500  # 每回合高层决策步数上限，不包含 action repeat 展开。
 USER_IMAGE_SIZE = 64  # 输入图像边长，所有训练入口统一读取该尺寸。
 USER_IMAGE_NOISE = 0.4  # 图像扰动强度，供算法配置统一读取。
@@ -183,8 +183,8 @@ USER_ENV_MODEL_RUN_NAME = "envmodel"
 USER_TRAINING_OUTPUT_ROOT = os.path.join(PROJECT_ROOT, "training_runs")
 USER_ENV_MODEL_RUNTIME_LOG_ROOT = os.path.join(USER_ENV_MODEL_DIR, "runtime_logs")
 
-USER_ENV_MODEL_INITIAL_COLLECTION_STEPS = 5000
-USER_ENV_MODEL_INITIAL_LEARNING_STEPS = 10000
+USER_ENV_MODEL_INITIAL_COLLECTION_STEPS = 10000
+USER_ENV_MODEL_INITIAL_LEARNING_STEPS = 20000
 USER_FORMAL_RL_NUM_STEPS = 300000
 USER_FORMAL_RL_TRAINING_START_BUTTON = 1
 USER_FORMAL_RL_TRAINING_START_BUTTON_OPTIONS = {
@@ -212,8 +212,8 @@ USER_SLAC_FEATURE_DIM = 256
 USER_SLAC_Z1_DIM = 32
 USER_SLAC_Z2_DIM = 256
 USER_SLAC_HIDDEN_UNITS = (256, 256)
-USER_SLAC_BATCH_SIZE_LATENT = 32
-USER_SLAC_BATCH_SIZE_SAC = 128
+USER_SLAC_BATCH_SIZE_LATENT = 64
+USER_SLAC_BATCH_SIZE_SAC = 256
 USER_SLAC_LR_SAC = 1e-4
 USER_SLAC_FORMAL_ACTOR_LR_SCALE = 0.10
 USER_SLAC_LR_LATENT = 1e-4
@@ -224,10 +224,10 @@ USER_SLAC_BUDGET = 0.0
 USER_SLAC_GRAD_CLIP_NORM = 40.0
 USER_SLAC_TAU = 5e-3
 
-# 每个高层 actor 动作对应 4 个 CARLA env step；这里配置为每个高层动作做 2 轮
-# latent + critic + actor 更新，兼顾日志中 4 更新过慢与 1 更新学习不足的问题。
+# 每个高层 actor 动作对应 2 个 CARLA env step；每 2 个 env step 做 2 轮
+# latent + critic + actor 更新，提高交互频率和每环境步学习密度。
 USER_SLAC_TRAIN_STEPS_PER_ITER = 2
-USER_SLAC_ENV_STEPS_PER_TRAIN_STEP = 4
+USER_SLAC_ENV_STEPS_PER_TRAIN_STEP = 2
 
 USER_FORMAL_ENVMODEL_RESET_WARMUP = False
 USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 0
