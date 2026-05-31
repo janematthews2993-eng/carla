@@ -538,6 +538,15 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "freeze_latent_during_formal_rl": bool(
                     config.get("freeze_latent_during_formal_rl", False)
                 ),
+                "formal_critic_update_interval": int(
+                    config.get("formal_critic_update_interval", 1)
+                ),
+                "formal_actor_update_interval": int(
+                    config.get("formal_actor_update_interval", 1)
+                ),
+                "formal_latent_update_interval": int(
+                    config.get("formal_latent_update_interval", 1)
+                ),
                 "train_steps_per_iter": int(config["train_steps_per_iter"]),
                 "env_steps_per_train_step": int(config["env_steps_per_train_step"]),
                 "raw_max_time_episode": int(env_params["max_time_episode"]),
@@ -563,6 +572,12 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 ),
                 "formal_actor_update_interval": int(
                     config.get("formal_actor_update_interval", 1)
+                ),
+                "formal_critic_update_interval": int(
+                    config.get("formal_critic_update_interval", 1)
+                ),
+                "formal_latent_update_interval": int(
+                    config.get("formal_latent_update_interval", 1)
                 ),
                 "train_steps_per_iter": int(config["train_steps_per_iter"]),
                 "env_steps_per_train_step": int(config["env_steps_per_train_step"]),
@@ -1060,6 +1075,21 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_actor_update_interval must be >= 1."
             )
+        if int(config.get("formal_critic_update_interval", 1)) < 1:
+            raise ValueError(
+                "train_ego_rl.py formal_critic_update_interval must be >= 1."
+            )
+        if int(config.get("formal_latent_update_interval", 1)) < 1:
+            raise ValueError(
+                "train_ego_rl.py formal_latent_update_interval must be >= 1."
+            )
+        if int(config.get("formal_actor_update_interval", 1)) < int(
+            config.get("formal_critic_update_interval", 1)
+        ):
+            raise ValueError(
+                "train_ego_rl.py formal_actor_update_interval must be >= "
+                "formal_critic_update_interval."
+            )
         if int(config.get("formal_actor_health_guard_window", 1)) < 1:
             raise ValueError(
                 "train_ego_rl.py formal_actor_health_guard_window must be >= 1."
@@ -1341,6 +1371,12 @@ def _run_scenario(args, scenario, device):
         ),
         formal_actor_update_interval=int(
             config.get("formal_actor_update_interval", 1)
+        ),
+        formal_critic_update_interval=int(
+            config.get("formal_critic_update_interval", 1)
+        ),
+        formal_latent_update_interval=int(
+            config.get("formal_latent_update_interval", 1)
         ),
         formal_random_min_normalized_accel=float(
             config.get("formal_random_min_normalized_accel", 0.45)

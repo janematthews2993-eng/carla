@@ -101,6 +101,12 @@ USER_FORMAL_ACTOR_UPDATE_START_STEPS = USER_RUNTIME_CONFIG[
 USER_FORMAL_ACTOR_UPDATE_INTERVAL = USER_RUNTIME_CONFIG[
     "formal_actor_update_interval"
 ]
+USER_FORMAL_CRITIC_UPDATE_INTERVAL = USER_RUNTIME_CONFIG[
+    "formal_critic_update_interval"
+]
+USER_FORMAL_LATENT_UPDATE_INTERVAL = USER_RUNTIME_CONFIG[
+    "formal_latent_update_interval"
+]
 USER_FORMAL_POLICY_LOG_STD_RESET = USER_RUNTIME_CONFIG["formal_policy_log_std_reset"]
 USER_FORMAL_POLICY_MEAN_RESET = USER_RUNTIME_CONFIG["formal_policy_mean_reset"]
 USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = USER_RUNTIME_CONFIG[
@@ -574,6 +580,39 @@ def _validate_formal_rl_static_locks():
         if actor_update_interval < 1:
             errors.append(
                 f"{label}.formal_actor_update_interval={actor_update_interval}"
+            )
+        try:
+            critic_update_interval = int(
+                config.get("formal_critic_update_interval", 1)
+            )
+        except (TypeError, ValueError):
+            errors.append(
+                f"{label}.formal_critic_update_interval="
+                f"{config.get('formal_critic_update_interval')!r}"
+            )
+            continue
+        if critic_update_interval < 1:
+            errors.append(
+                f"{label}.formal_critic_update_interval={critic_update_interval}"
+            )
+        elif actor_update_interval < critic_update_interval:
+            errors.append(
+                f"{label}.formal_actor_update_interval={actor_update_interval} "
+                f"must_be_>=_formal_critic_update_interval={critic_update_interval}"
+            )
+        try:
+            latent_update_interval = int(
+                config.get("formal_latent_update_interval", 1)
+            )
+        except (TypeError, ValueError):
+            errors.append(
+                f"{label}.formal_latent_update_interval="
+                f"{config.get('formal_latent_update_interval')!r}"
+            )
+            continue
+        if latent_update_interval < 1:
+            errors.append(
+                f"{label}.formal_latent_update_interval={latent_update_interval}"
             )
         try:
             visual_pump_max_fps = float(
@@ -1208,6 +1247,9 @@ def _print_formal_rl_startup_banner(metadata):
         f"env_steps_per_train_step={USER_ENV_STEPS_PER_TRAIN_STEP} "
         "update_burst_env_steps="
         f"{USER_RUNTIME_CONFIG.get('formal_update_burst_env_steps', USER_ALGORITHM_CONFIG['action_repeat'])} "
+        f"critic_interval={USER_FORMAL_CRITIC_UPDATE_INTERVAL} "
+        f"actor_interval={USER_FORMAL_ACTOR_UPDATE_INTERVAL} "
+        f"latent_interval={USER_FORMAL_LATENT_UPDATE_INTERVAL} "
         f"batch_size_sac={USER_BATCH_SIZE_SAC} "
         f"batch_size_latent={USER_BATCH_SIZE_LATENT} "
         f"lr_sac={USER_LR_SAC} actor_lr={USER_LR_SAC * USER_FORMAL_ACTOR_LR_SCALE} "
@@ -1268,6 +1310,8 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"FORMAL_ONLINE_REPLAY_ACTION_PRIOR={USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR}")
     print(f"FORMAL_ACTOR_UPDATE_START_STEPS={USER_FORMAL_ACTOR_UPDATE_START_STEPS}")
     print(f"FORMAL_ACTOR_UPDATE_INTERVAL={USER_FORMAL_ACTOR_UPDATE_INTERVAL}")
+    print(f"FORMAL_CRITIC_UPDATE_INTERVAL={USER_FORMAL_CRITIC_UPDATE_INTERVAL}")
+    print(f"FORMAL_LATENT_UPDATE_INTERVAL={USER_FORMAL_LATENT_UPDATE_INTERVAL}")
     print(f"FORMAL_POLICY_LOG_STD_RESET={USER_FORMAL_POLICY_LOG_STD_RESET}")
     print(f"FORMAL_POLICY_MEAN_RESET={USER_FORMAL_POLICY_MEAN_RESET}")
     print(
@@ -1324,6 +1368,9 @@ def _run_formal_rl_preflight(argv=None):
         f"env_steps_per_train_step={USER_ENV_STEPS_PER_TRAIN_STEP} "
         "update_burst_env_steps="
         f"{USER_RUNTIME_CONFIG.get('formal_update_burst_env_steps', USER_ALGORITHM_CONFIG['action_repeat'])} "
+        f"formal_critic_update_interval={USER_FORMAL_CRITIC_UPDATE_INTERVAL} "
+        f"formal_actor_update_interval={USER_FORMAL_ACTOR_UPDATE_INTERVAL} "
+        f"formal_latent_update_interval={USER_FORMAL_LATENT_UPDATE_INTERVAL} "
         f"batch_size_sac={USER_BATCH_SIZE_SAC} "
         f"batch_size_latent={USER_BATCH_SIZE_LATENT} "
         f"lr_sac={USER_LR_SAC} "
@@ -1340,7 +1387,6 @@ def _run_formal_rl_preflight(argv=None):
         f"formal_action_prior_weight={USER_FORMAL_ACTION_PRIOR_WEIGHT} "
         "formal_actor_update_start_steps="
         f"{USER_FORMAL_ACTOR_UPDATE_START_STEPS} "
-        f"formal_actor_update_interval={USER_FORMAL_ACTOR_UPDATE_INTERVAL} "
         f"formal_policy_log_std_reset={USER_FORMAL_POLICY_LOG_STD_RESET} "
         f"formal_policy_mean_reset={USER_FORMAL_POLICY_MEAN_RESET} "
         f"formal_actor_health_guard_enabled={USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED} "

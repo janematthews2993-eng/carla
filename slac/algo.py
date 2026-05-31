@@ -693,6 +693,8 @@ class SafetyCriticSlacAlgorithm:
         formal_adaptive_action_envelope=False,
         formal_actor_update_start_steps=0,
         formal_actor_update_interval=1,
+        formal_critic_update_interval=1,
+        formal_latent_update_interval=1,
     ):
         np.random.seed(seed)
         self.rng = np.random.default_rng(seed)
@@ -834,6 +836,14 @@ class SafetyCriticSlacAlgorithm:
         self.formal_actor_update_interval = max(
             1,
             int(formal_actor_update_interval),
+        )
+        self.formal_critic_update_interval = max(
+            1,
+            int(formal_critic_update_interval),
+        )
+        self.formal_latent_update_interval = max(
+            1,
+            int(formal_latent_update_interval),
         )
 
         self.epoch_costreturns = []
@@ -1109,6 +1119,13 @@ class SafetyCriticSlacAlgorithm:
             == 0
         )
 
+    def _should_update_critic(self):
+        return (
+            int(self.learning_steps_sac)
+            % max(1, int(getattr(self, "formal_critic_update_interval", 1)))
+            == 0
+        )
+
     def preprocess(self, ob):
         
         ob_state = ob.state
@@ -1239,13 +1256,17 @@ class SafetyCriticSlacAlgorithm:
 
     def update_sac(self, writer):
         self.learning_steps_sac += 1
+        self.last_actor_update_applied = False
+        self.last_critic_update_applied = False
+        if not self._should_update_critic():
+            return
         state_, action_, reward, done, cost = self.buffer.sample_sac(self.batch_size_sac)
         z, next_z, action, feature_action, next_feature_action = self.prepare_batch(state_, action_)
 
         self.update_critic(z, next_z, action, next_feature_action, reward, done, writer)
         if self.cost_training_enabled:
             self.update_safety_critic(z, next_z, action, next_feature_action, cost, done, writer)
-        self.last_actor_update_applied = False
+        self.last_critic_update_applied = True
         if self._should_update_actor():
             self.update_actor(z, feature_action, writer)
             self.last_actor_update_applied = True
@@ -1451,6 +1472,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         formal_adaptive_action_envelope=False,
         formal_actor_update_start_steps=0,
         formal_actor_update_interval=1,
+        formal_critic_update_interval=1,
+        formal_latent_update_interval=1,
         formal_random_min_normalized_accel=0.25,
         formal_random_max_normalized_accel=0.60,
         formal_random_steer_limit=0.45,
@@ -1594,6 +1617,14 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.formal_actor_update_interval = max(
             1,
             int(formal_actor_update_interval),
+        )
+        self.formal_critic_update_interval = max(
+            1,
+            int(formal_critic_update_interval),
+        )
+        self.formal_latent_update_interval = max(
+            1,
+            int(formal_latent_update_interval),
         )
         self.formal_random_min_normalized_accel = float(
             np.clip(float(formal_random_min_normalized_accel), -1.0, 1.0)
@@ -1763,6 +1794,13 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             and
             int(self.learning_steps_sac)
             % max(1, int(getattr(self, "formal_actor_update_interval", 1)))
+            == 0
+        )
+
+    def _should_update_critic(self):
+        return (
+            int(self.learning_steps_sac)
+            % max(1, int(getattr(self, "formal_critic_update_interval", 1)))
             == 0
         )
 
@@ -2504,13 +2542,17 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
 
     def update_sac(self, writer):
         self.learning_steps_sac += 1
+        self.last_actor_update_applied = False
+        self.last_critic_update_applied = False
+        if not self._should_update_critic():
+            return
         state_, action_, reward, done, cost = self.buffer.sample_sac(self.batch_size_sac)
         z, next_z, action, feature_action, next_feature_action = self.prepare_batch(state_, action_)
 
         self.update_critic(z, next_z, action, next_feature_action, reward, done, writer)
         if self.cost_training_enabled:
             self.update_safety_critic(z, next_z, action, next_feature_action, cost, done, writer)
-        self.last_actor_update_applied = False
+        self.last_critic_update_applied = True
         if self._should_update_actor():
             self.update_actor(z, feature_action, writer, replay_action=action)
             self.last_actor_update_applied = True
@@ -2521,12 +2563,16 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
     def update_critics_only(self, writer):
         self.learning_steps_sac += 1
         self.last_actor_update_applied = False
+        self.last_critic_update_applied = False
+        if not self._should_update_critic():
+            return
         state_, action_, reward, done, cost = self.buffer.sample_sac(self.batch_size_sac)
         z, next_z, action, _, next_feature_action = self.prepare_batch(state_, action_)
 
         self.update_critic(z, next_z, action, next_feature_action, reward, done, writer)
         if self.cost_training_enabled:
             self.update_safety_critic(z, next_z, action, next_feature_action, cost, done, writer)
+        self.last_critic_update_applied = True
         soft_update(self.critic_target, self.critic, self.tau)
         if self.cost_training_enabled:
             soft_update(self.safety_critic_target, self.safety_critic, self.tau)

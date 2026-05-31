@@ -614,7 +614,11 @@ class Trainer:
             "formal_update_interval_env_steps",
             "formal_actor_update_start_steps",
             "formal_actor_update_interval",
+            "formal_critic_update_interval",
+            "formal_latent_update_interval",
             "formal_actor_updated_this_step",
+            "formal_critic_updates_this_step",
+            "formal_latent_updates_this_step",
             "formal_actor_health_guard_active",
             "formal_actor_health_guard_reason",
             "formal_actor_health_bad_terminal_rate",
@@ -792,15 +796,27 @@ class Trainer:
     def _scheduler_ready_to_step(cls, scheduler):
         return cls._optimizer_has_stepped(getattr(scheduler, "optimizer", None))
 
+    def _should_update_formal_latent(self):
+        interval = max(
+            1,
+            int(getattr(self.algo, "formal_latent_update_interval", 1)),
+        )
+        sac_step = int(getattr(self.algo, "learning_steps_sac", 0))
+        return sac_step % interval == 0
+
     def _run_formal_training_updates(self, t, updates, update_actor=True):
         updates = max(0, int(updates))
         if updates <= 0:
+            self._last_formal_critic_updates_this_step = 0
+            self._last_formal_latent_updates_this_step = 0
             self._last_formal_training_update_wall_time_s = 0.0
             return 0
         replay_samples = self._current_replay_samples()
         batch_size_sac = int(getattr(self.algo, "batch_size_sac", 0))
         required_samples = max(batch_size_sac, 1)
         if replay_samples < required_samples:
+            self._last_formal_critic_updates_this_step = 0
+            self._last_formal_latent_updates_this_step = 0
             self._last_formal_training_update_wall_time_s = 0.0
             return 0
         self.algo.update_lag(t, self.writer)
@@ -808,18 +824,28 @@ class Trainer:
         if not update_actor:
             update_sac = getattr(self.algo, "update_critics_only", update_sac)
         completed = 0
+        critic_updates = 0
+        latent_updates = 0
         update_start = time()
         for _ in range(updates):
-            if not self.freeze_latent_during_formal_rl:
+            if (
+                not self.freeze_latent_during_formal_rl
+                and self._should_update_formal_latent()
+            ):
                 self.algo.update_latent(self.writer)
+                latent_updates += 1
                 self._pump_visualization_events(render_if_due=True)
             update_sac(self.writer)
+            if bool(getattr(self.algo, "last_critic_update_applied", False)):
+                critic_updates += 1
             if bool(getattr(self.algo, "last_actor_update_applied", False)):
                 self._formal_actor_updates_applied = (
                     int(getattr(self, "_formal_actor_updates_applied", 0)) + 1
                 )
             self._pump_visualization_events(render_if_due=True)
             completed += 1
+        self._last_formal_critic_updates_this_step = int(critic_updates)
+        self._last_formal_latent_updates_this_step = int(latent_updates)
         self._last_formal_training_update_wall_time_s = float(time() - update_start)
         return completed
 
@@ -1601,6 +1627,12 @@ class Trainer:
         info["formal_actor_update_interval"] = int(
             getattr(self.algo, "formal_actor_update_interval", 1)
         )
+        info["formal_critic_update_interval"] = int(
+            getattr(self.algo, "formal_critic_update_interval", 1)
+        )
+        info["formal_latent_update_interval"] = int(
+            getattr(self.algo, "formal_latent_update_interval", 1)
+        )
         policy_log_std_reset = getattr(self, "formal_policy_log_std_reset", None)
         if policy_log_std_reset is not None:
             info["formal_policy_log_std_reset"] = float(policy_log_std_reset)
@@ -1610,6 +1642,12 @@ class Trainer:
             info["formal_policy_mean_reset_steer"] = float(policy_mean_reset[1])
         info["formal_actor_updated_this_step"] = bool(
             getattr(self.algo, "last_actor_update_applied", False)
+        )
+        info["formal_critic_updates_this_step"] = int(
+            getattr(self, "_last_formal_critic_updates_this_step", 0)
+        )
+        info["formal_latent_updates_this_step"] = int(
+            getattr(self, "_last_formal_latent_updates_this_step", 0)
         )
         info.update(self._formal_actor_health_guard_info())
         info["formal_training_update_wall_time_s"] = float(

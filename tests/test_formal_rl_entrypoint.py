@@ -113,6 +113,14 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         == train_ego_rl.USER_FORMAL_ACTOR_UPDATE_INTERVAL
     )
     assert (
+        config["formal_critic_update_interval"]
+        == train_ego_rl.USER_FORMAL_CRITIC_UPDATE_INTERVAL
+    )
+    assert (
+        config["formal_latent_update_interval"]
+        == train_ego_rl.USER_FORMAL_LATENT_UPDATE_INTERVAL
+    )
+    assert (
         config["formal_actor_update_start_steps"]
         == train_ego_rl.USER_FORMAL_ACTOR_UPDATE_START_STEPS
     )
@@ -824,6 +832,50 @@ def test_formal_rl_update_schedule_uses_configured_frequency():
     assert trainer._formal_train_update_count(16, 24, True) == 0
 
 
+def test_formal_latent_update_interval_reduces_blocking_updates():
+    class DummyAlgo:
+        def __init__(self):
+            self.batch_size_sac = 1
+            self.buffer = type("DummyBuffer", (), {"_n": 256})()
+            self.formal_latent_update_interval = 2
+            self.learning_steps_sac = 0
+            self.learning_steps_latent = 0
+            self.latent_updates = 0
+            self.sac_updates = 0
+            self.last_actor_update_applied = False
+            self.last_critic_update_applied = False
+
+        def update_lag(self, t, writer):
+            del t, writer
+
+        def update_latent(self, writer):
+            del writer
+            self.latent_updates += 1
+            self.learning_steps_latent += 1
+
+        def update_sac(self, writer):
+            del writer
+            self.sac_updates += 1
+            self.learning_steps_sac += 1
+            self.last_critic_update_applied = True
+            self.last_actor_update_applied = False
+
+    trainer = object.__new__(Trainer)
+    trainer.algo = DummyAlgo()
+    trainer.writer = object()
+    trainer.freeze_latent_during_formal_rl = False
+    trainer._current_replay_samples = lambda: 256
+    trainer._pump_visualization_events = lambda render_if_due=False: None
+
+    completed = Trainer._run_formal_training_updates(trainer, 0, 4)
+
+    assert completed == 4
+    assert trainer.algo.sac_updates == 4
+    assert trainer.algo.latent_updates == 2
+    assert trainer._last_formal_latent_updates_this_step == 2
+    assert trainer._last_formal_critic_updates_this_step == 4
+
+
 def test_formal_actor_health_guard_pauses_saturated_bad_actor_updates():
     class DummyAlgo:
         learning_steps_sac = 100
@@ -1212,6 +1264,47 @@ def test_cost_training_disabled_skips_safety_critic_update():
 
     assert calls["critic"] == 1
     assert algo.last_actor_update_applied is False
+
+
+def test_formal_critic_update_interval_skips_intermediate_sac_updates():
+    class DummyBuffer:
+        def sample_sac(self, batch_size):
+            del batch_size
+            batch = torch.zeros(2, 1)
+            return batch, batch, batch, batch, batch
+
+    algo = object.__new__(LatentPolicySafetyCriticSlac)
+    algo.cost_training_enabled = False
+    algo.learning_steps_sac = 0
+    algo.batch_size_sac = 2
+    algo.buffer = DummyBuffer()
+    algo.tau = 0.5
+    algo.formal_critic_update_interval = 2
+    algo.critic = torch.nn.Linear(1, 1)
+    algo.critic_target = torch.nn.Linear(1, 1)
+    calls = {"critic": 0}
+
+    def prepare_batch(state, action):
+        del state, action
+        batch = torch.zeros(2, 1)
+        return batch, batch, batch, batch, batch
+
+    def update_critic(*args, **kwargs):
+        del args, kwargs
+        calls["critic"] += 1
+
+    algo.prepare_batch = prepare_batch
+    algo.update_critic = update_critic
+    algo.update_safety_critic = lambda *args, **kwargs: None
+    algo._should_update_actor = lambda: False
+
+    algo.update_sac(None)
+    assert calls["critic"] == 0
+    assert algo.last_critic_update_applied is False
+
+    algo.update_sac(None)
+    assert calls["critic"] == 1
+    assert algo.last_critic_update_applied is True
 
 
 def test_formal_reward_window_draws_only_total_reward(monkeypatch):

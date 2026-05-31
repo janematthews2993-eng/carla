@@ -43,6 +43,15 @@ USER_GRAD_CLIP_NORM = USER_RUNTIME_CONFIG["grad_clip_norm"]
 USER_TAU = USER_RUNTIME_CONFIG["tau"]
 USER_TRAIN_STEPS_PER_ITER = USER_RUNTIME_CONFIG["train_steps_per_iter"]
 USER_ENV_STEPS_PER_TRAIN_STEP = USER_RUNTIME_CONFIG["env_steps_per_train_step"]
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = USER_RUNTIME_CONFIG[
+    "formal_actor_update_interval"
+]
+USER_FORMAL_CRITIC_UPDATE_INTERVAL = USER_RUNTIME_CONFIG[
+    "formal_critic_update_interval"
+]
+USER_FORMAL_LATENT_UPDATE_INTERVAL = USER_RUNTIME_CONFIG[
+    "formal_latent_update_interval"
+]
 USER_CONSOLE_PROGRESS_ONLY = USER_RUNTIME_CONFIG["console_progress_only"]
 USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
 ENV_MODEL_ENTRYPOINT_SCRIPT = "train_env_model.py"
@@ -125,6 +134,14 @@ def _print_env_model_startup_banner():
         f"pygame_render={USER_ENVIRONMENT_PARAMS['pygame_render_mode']} "
         f"pygame_fps={USER_ENVIRONMENT_PARAMS['pygame_process_fps']} "
         f"pygame_queue={USER_ENVIRONMENT_PARAMS['pygame_queue_size']}"
+    )
+    print(
+        "SPLIT_SLAC_UPDATE_CONTRACT="
+        f"train_steps_per_iter={USER_TRAIN_STEPS_PER_ITER} "
+        f"env_steps_per_train_step={USER_ENV_STEPS_PER_TRAIN_STEP} "
+        f"formal_critic_interval={USER_FORMAL_CRITIC_UPDATE_INTERVAL} "
+        f"formal_actor_interval={USER_FORMAL_ACTOR_UPDATE_INTERVAL} "
+        f"formal_latent_interval={USER_FORMAL_LATENT_UPDATE_INTERVAL}"
     )
     print(
         "BOUNDARY_TERMINAL="

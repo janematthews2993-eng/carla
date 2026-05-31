@@ -157,7 +157,7 @@ USER_RESOURCE_CPU_AFFINITY_ENABLED = True  # 自动给训练进程和 CARLA 分�
 USER_TRAINING_CPU_AFFINITY = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 USER_CARLA_CPU_AFFINITY = [10, 11, 12, 13, 14, 15]
 USER_TRAINING_CPU_THREADS = len(USER_TRAINING_CPU_AFFINITY)
-USER_FORMAL_UPDATE_BURST_ENV_STEPS = 2  # 保持总更新密度不变，把单次 GPU 反传阻塞压短，优先保证可视化刷新稳定。
+USER_FORMAL_UPDATE_BURST_ENV_STEPS = 2  # 日志显示 4/8 步 burst 会把同步反传阻塞放大到 0.8s/1.7s，保持 2。
 USER_FORMAL_VISUAL_PUMP_RENDER = True  # 正式 RL GPU 更新间隙重绘已有 pygame 帧，避免窗口无响应。
 USER_FORMAL_VISUAL_PUMP_MAX_FPS = 12.0  # 仅限重绘旧帧，不推进 CARLA，不改变训练数据。
 USER_RESET_MAX_RETRIES = 3  # reset 失败后的最大重试次数。
@@ -283,6 +283,8 @@ USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE = False
 USER_FREEZE_LATENT_DURING_FORMAL_RL = False
 USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
 USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
+USER_FORMAL_CRITIC_UPDATE_INTERVAL = 1
+USER_FORMAL_LATENT_UPDATE_INTERVAL = 2
 USER_FORMAL_POLICY_LOG_STD_RESET = -1.55
 USER_FORMAL_POLICY_MEAN_RESET = (0.38, 0.00)
 USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = True
@@ -944,6 +946,8 @@ def _shared_runtime_training_contract():
         "env_steps_per_train_step": USER_SLAC_ENV_STEPS_PER_TRAIN_STEP,
         "formal_actor_update_start_steps": USER_FORMAL_ACTOR_UPDATE_START_STEPS,
         "formal_actor_update_interval": USER_FORMAL_ACTOR_UPDATE_INTERVAL,
+        "formal_critic_update_interval": USER_FORMAL_CRITIC_UPDATE_INTERVAL,
+        "formal_latent_update_interval": USER_FORMAL_LATENT_UPDATE_INTERVAL,
         "formal_policy_log_std_reset": USER_FORMAL_POLICY_LOG_STD_RESET,
         "formal_policy_mean_reset": tuple(USER_FORMAL_POLICY_MEAN_RESET),
     }
@@ -2203,6 +2207,12 @@ def make_algorithm_config(phase, runtime_config):
         ),
         "formal_actor_update_interval": _runtime_optional(
             runtime_config, "formal_actor_update_interval", 1
+        ),
+        "formal_critic_update_interval": _runtime_optional(
+            runtime_config, "formal_critic_update_interval", 1
+        ),
+        "formal_latent_update_interval": _runtime_optional(
+            runtime_config, "formal_latent_update_interval", 1
         ),
         "formal_update_burst_env_steps": _runtime_optional(
             runtime_config, "formal_update_burst_env_steps", USER_ACTION_REPEAT

@@ -41,6 +41,8 @@ def get_default_config():
         "env_steps_per_train_step": shared["env_steps_per_train_step"],
         "formal_actor_update_start_steps": shared["formal_actor_update_start_steps"],
         "formal_actor_update_interval": shared["formal_actor_update_interval"],
+        "formal_critic_update_interval": shared["formal_critic_update_interval"],
+        "formal_latent_update_interval": shared["formal_latent_update_interval"],
         "formal_policy_log_std_reset": shared["formal_policy_log_std_reset"],
         "formal_policy_mean_reset": shared["formal_policy_mean_reset"],
     }
