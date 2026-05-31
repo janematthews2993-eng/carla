@@ -597,6 +597,11 @@ def _validate_formal_rl_static_locks():
         errors.append("env.adaptive_control_enabled=True")
     if bool(USER_ENVIRONMENT_PARAMS.get("steer_safety_clamp", False)):
         errors.append("env.steer_safety_clamp=True")
+    envcfg.validate_phase_visualization_params(
+        USER_ENVIRONMENT_PARAMS,
+        FORMAL_RL_TRAINING_PHASE,
+        "formal_rl.environment_params",
+    )
     if errors:
         raise RuntimeError("FORMAL_RL_STATIC_LOCK=FAIL " + "; ".join(errors))
     envcfg.validate_runtime_config_matches_contract(
@@ -1220,6 +1225,9 @@ def _print_formal_rl_startup_banner(metadata):
         f"pygame={USER_ENVIRONMENT_PARAMS['show_pygame_window']} "
         f"opencv={USER_ENVIRONMENT_PARAMS['show_opencv_display']} "
         f"reward_cost={USER_ENVIRONMENT_PARAMS['show_formal_reward_window']} "
+        f"pygame_render={USER_ENVIRONMENT_PARAMS['pygame_render_mode']} "
+        f"pygame_fps={USER_ENVIRONMENT_PARAMS['pygame_process_fps']} "
+        f"pygame_queue={USER_ENVIRONMENT_PARAMS['pygame_queue_size']} "
         f"side_cameras={USER_ENVIRONMENT_PARAMS.get('spawn_display_side_cameras')} "
         f"spectator={USER_ENVIRONMENT_PARAMS['spectator']} "
         f"no_rendering={USER_ENVIRONMENT_PARAMS['carla_no_rendering_mode']}"
@@ -1361,6 +1369,9 @@ def _run_formal_rl_preflight(argv=None):
         f"{USER_ENVIRONMENT_PARAMS['show_formal_reward_window']} "
         "runtime_spawn_display_side_cameras="
         f"{USER_ENVIRONMENT_PARAMS.get('spawn_display_side_cameras')} "
+        f"runtime_pygame_render_mode={USER_ENVIRONMENT_PARAMS['pygame_render_mode']} "
+        f"runtime_pygame_process_fps={USER_ENVIRONMENT_PARAMS['pygame_process_fps']} "
+        f"runtime_pygame_queue_size={USER_ENVIRONMENT_PARAMS['pygame_queue_size']} "
         f"runtime_spectator={USER_ENVIRONMENT_PARAMS['spectator']} "
         f"runtime_no_rendering={USER_ENVIRONMENT_PARAMS['carla_no_rendering_mode']} "
         "runtime_align_start_yaw_to_road="

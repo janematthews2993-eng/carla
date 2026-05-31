@@ -302,12 +302,20 @@ def test_entrypoint_window_params_are_locked_by_phase():
     envmodel_expected = envcfg.phase_visualization_params("env_model")
     formal_expected = envcfg.phase_visualization_params("formal_rl")
 
+    def assert_same_config_value(left, right):
+        if isinstance(right, bool):
+            assert left is right
+        elif isinstance(right, float):
+            assert left == pytest.approx(right)
+        else:
+            assert left == right
+
     for key in runtime_window_keys:
         assert key not in train_env_model.USER_RUNTIME_CONFIG
         assert key not in train_ego_rl.USER_RUNTIME_CONFIG
 
     for key, expected in envmodel_expected.items():
-        assert train_env_model.USER_ENVIRONMENT_PARAMS[key] is expected
+        assert_same_config_value(train_env_model.USER_ENVIRONMENT_PARAMS[key], expected)
     for key in (
         "enable_display",
         "show_opencv_display",
@@ -318,7 +326,7 @@ def test_entrypoint_window_params_are_locked_by_phase():
     assert train_env_model.USER_CLI_DEFAULTS["carla_render_offscreen"] is True
 
     for key, expected in formal_expected.items():
-        assert train_ego_rl.USER_ENVIRONMENT_PARAMS[key] is expected
+        assert_same_config_value(train_ego_rl.USER_ENVIRONMENT_PARAMS[key], expected)
     for key in (
         "enable_display",
         "show_opencv_display",
@@ -332,6 +340,14 @@ def test_entrypoint_window_params_are_locked_by_phase():
 def test_runtime_window_values_cannot_override_phase_lock():
     import train_ego_rl
     import train_env_model
+
+    def assert_same_config_value(left, right):
+        if isinstance(right, bool):
+            assert left is right
+        elif isinstance(right, float):
+            assert left == pytest.approx(right)
+        else:
+            assert left == right
 
     cases = (
         ("env_model", train_env_model.USER_RUNTIME_CONFIG),
@@ -351,7 +367,7 @@ def test_runtime_window_values_cannot_override_phase_lock():
         cli_defaults = envcfg.make_cli_defaults(phase, runtime_config)
 
         for key, value in expected.items():
-            assert env_params[key] is value
+            assert_same_config_value(env_params[key], value)
         for key in (
             "enable_display",
             "show_opencv_display",
@@ -409,7 +425,12 @@ def test_envmodel_visualization_cli_cannot_override_phase_lock():
     assert args.show_formal_reward_window is expected["show_formal_reward_window"]
     assert args.carla_render_offscreen is (not expected["show_carla_ue4_window"])
     for key, value in expected.items():
-        assert env_params[key] is value
+        if isinstance(value, bool):
+            assert env_params[key] is value
+        elif isinstance(value, float):
+            assert env_params[key] == pytest.approx(value)
+        else:
+            assert env_params[key] == value
 
 
 def test_train_env_model_rejects_envmodel_step_cli_overrides():

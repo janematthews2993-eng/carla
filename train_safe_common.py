@@ -311,6 +311,15 @@ def _make_env_params(args, scenario):
                     getattr(args, "show_formal_reward_window", False),
                 )
             ),
+            "pygame_render_mode": str(
+                locked_visualization.get("pygame_render_mode", "direct")
+            ),
+            "pygame_process_fps": float(
+                locked_visualization.get("pygame_process_fps", 30.0)
+            ),
+            "pygame_queue_size": int(
+                locked_visualization.get("pygame_queue_size", 2)
+            ),
             "collection_explore_fraction": collection_plan["explore_fraction"],
             "collection_mixed_fraction": collection_plan["mixed_fraction"],
             "collection_strict_route_fraction": collection_plan[
@@ -858,6 +867,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "show_formal_reward_window": bool(
                     env_params["show_formal_reward_window"]
                 ),
+                "pygame_render_mode": str(env_params["pygame_render_mode"]),
+                "pygame_process_fps": float(env_params["pygame_process_fps"]),
+                "pygame_queue_size": int(env_params["pygame_queue_size"]),
                 "allow_legacy_env_model_contract": bool(
                     env_params.get("allow_legacy_env_model_contract", False)
                 ),

@@ -121,7 +121,10 @@ def _print_env_model_startup_banner():
         f"carla_ue4={USER_ENVIRONMENT_PARAMS['show_carla_ue4_window']} "
         f"pygame={USER_ENVIRONMENT_PARAMS['show_pygame_window']} "
         f"opencv={USER_ENVIRONMENT_PARAMS['show_opencv_display']} "
-        f"reward_cost={USER_ENVIRONMENT_PARAMS['show_formal_reward_window']}"
+        f"reward_cost={USER_ENVIRONMENT_PARAMS['show_formal_reward_window']} "
+        f"pygame_render={USER_ENVIRONMENT_PARAMS['pygame_render_mode']} "
+        f"pygame_fps={USER_ENVIRONMENT_PARAMS['pygame_process_fps']} "
+        f"pygame_queue={USER_ENVIRONMENT_PARAMS['pygame_queue_size']}"
     )
     print(
         "BOUNDARY_TERMINAL="
@@ -152,6 +155,11 @@ def _run(argv=None):
     reject_envmodel_step_cli_overrides(cli_args)
     envcfg.validate_shared_boundary_terminal_contract(
         USER_ENVIRONMENT_PARAMS, "train_env_model.runtime_environment"
+    )
+    envcfg.validate_phase_visualization_params(
+        USER_ENVIRONMENT_PARAMS,
+        ENV_MODEL_TRAINING_PHASE,
+        "env_model.environment_params",
     )
     if not _is_help_requested(cli_args):
         _print_env_model_startup_banner()

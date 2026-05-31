@@ -632,6 +632,14 @@ class Trainer:
             "formal_visual_pump_render_enabled",
             "formal_visual_pump_max_fps",
             "formal_visual_pump_render_count",
+            "pygame_render_mode",
+            "pygame_publish_frame_count",
+            "pygame_drop_frame_count",
+            "pygame_visual_fps",
+            "pygame_display_frame_count",
+            "pygame_queue_size",
+            "pygame_queue_maxsize",
+            "pygame_process_alive",
             "cost_training_enabled",
             "learning_steps_sac",
             "learning_steps_latent",
@@ -1623,6 +1631,10 @@ class Trainer:
         info["formal_visual_pump_render_count"] = int(
             getattr(self, "_formal_visual_pump_render_count", 0)
         )
+        display_manager = getattr(getattr(self, "env", None), "display_manager", None)
+        metrics = getattr(display_manager, "metrics", None)
+        if metrics is not None:
+            info.update(metrics())
         info["cost_training_enabled"] = bool(
             getattr(self.algo, "cost_training_enabled", False)
         )

@@ -199,6 +199,9 @@ class CarlaEnv(gym.Env):
         )
         self.distances_from_start = params['distances_from_start']
         self.enable_display = params['enable_display']
+        self.pygame_render_mode = str(params.get('pygame_render_mode', 'direct'))
+        self.pygame_process_fps = float(params.get('pygame_process_fps', 30.0))
+        self.pygame_queue_size = int(params.get('pygame_queue_size', 2))
         self.start = params['start']
         self.destination = params['destination']
         self.align_start_yaw_to_road = bool(
@@ -861,7 +864,10 @@ class CarlaEnv(gym.Env):
         self.display_manager = DisplayManager(
             grid_size=self.grid_size, 
             window_size=window_size,
-            enable= self.enable_display)
+            enable=self.enable_display,
+            render_mode=self.pygame_render_mode,
+            process_fps=self.pygame_process_fps,
+            queue_size=self.pygame_queue_size)
         pixels_per_meter = self.obs_size / self.obs_range
         pixels_ahead_vehicle = (self.obs_range / 2 - self.d_behind) * pixels_per_meter
         self.birdeye_params = {
@@ -4885,6 +4891,7 @@ class CarlaEnv(gym.Env):
             self._runtime_event("environment_close_cleanup_failed", {"error": str(exc)})
         if getattr(self, "display_manager", None) is not None:
             try:
+                self.display_manager.close()
                 self.display_manager.clear()
             except Exception as exc:
                 self._runtime_event(

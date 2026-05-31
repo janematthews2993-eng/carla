@@ -617,6 +617,12 @@ class BirdeyeRender(object):
     def get_data(self):
         return self.data
 
+    def display_image(self):
+        surface = self.global_surface if self.global_view else self.local_surface
+        if surface is None:
+            return None
+        return np.ascontiguousarray(pygame.surfarray.array3d(surface))
+
 
 def _enable_sync_mode(client, world):
     traffic_manager = client.get_trafficmanager(8000)

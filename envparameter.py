@@ -14,7 +14,7 @@ import sys
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # ==============================================================================
-# 窗口显示唯一配置入口：envmodel/formal RL 只允许修改下面 10 个 USER_* 参数。
+# 窗口显示唯一配置入口：envmodel/formal RL 只允许修改下面 16 个 USER_* 参数。
 # ==============================================================================
 
 # envmodel 采集阶段 CARLA UE4 主界面显示开关。
@@ -25,6 +25,13 @@ USER_ENV_MODEL_SHOW_PYGAME_WINDOW = False
 
 # envmodel 采集阶段 OpenCV 训练图像回放窗口显示开关。
 USER_ENV_MODEL_SHOW_OPENCV_DISPLAY = False
+
+# envmodel 采集阶段 pygame 渲染模式：direct/process/off。
+USER_ENV_MODEL_PYGAME_RENDER_MODE = "direct"
+
+# envmodel 采集阶段 process 渲染目标 FPS 和有界发布队列长度。
+USER_ENV_MODEL_PYGAME_PROCESS_FPS = 30.0
+USER_ENV_MODEL_PYGAME_QUEUE_SIZE = 2
 
 # envmodel 采集阶段保留左右 RGB 相机，用于完整数据采集。
 USER_ENV_MODEL_SPAWN_DISPLAY_SIDE_CAMERAS = True
@@ -40,6 +47,13 @@ USER_FORMAL_RL_SHOW_PYGAME_WINDOW = True
 
 # 正式 RL 阶段 OpenCV 训练图像回放窗口显示开关。
 USER_FORMAL_RL_SHOW_OPENCV_DISPLAY = False
+
+# 正式 RL 阶段把可见 pygame 窗口隔离到独立进程。
+USER_FORMAL_RL_PYGAME_RENDER_MODE = "process"
+
+# 正式 RL 阶段 process 渲染目标 FPS 和有界发布队列长度。
+USER_FORMAL_RL_PYGAME_PROCESS_FPS = 30.0
+USER_FORMAL_RL_PYGAME_QUEUE_SIZE = 2
 
 # 正式 RL 只生成训练观测必需的中置 RGB、LiDAR、BEV；左右相机仅显示用，会拖慢同步 tick。
 USER_FORMAL_RL_SPAWN_DISPLAY_SIDE_CAMERAS = False
@@ -1628,6 +1642,9 @@ def _visualization_params():
         "show_pygame_window": show_pygame_window,
         "show_opencv_display": show_opencv_display,
         "show_formal_reward_window": show_formal_reward_window,
+        "pygame_render_mode": "direct",
+        "pygame_process_fps": 30.0,
+        "pygame_queue_size": 2,
         "spawn_display_side_cameras": True,
         "show_all_visualization_pages": show_all_visualization_pages,
         "enable_display": show_pygame_window or show_all_visualization_pages,
@@ -1639,6 +1656,9 @@ def _normalized_visualization_params(window_params):
     show_pygame_window = bool(window_params["show_pygame_window"])
     show_opencv_display = bool(window_params["show_opencv_display"])
     show_formal_reward_window = bool(window_params["show_formal_reward_window"])
+    pygame_render_mode = str(window_params["pygame_render_mode"])
+    pygame_process_fps = float(window_params["pygame_process_fps"])
+    pygame_queue_size = int(window_params["pygame_queue_size"])
     spawn_display_side_cameras = bool(window_params["spawn_display_side_cameras"])
     show_all_visualization_pages = (
         show_carla_ue4_window and show_pygame_window and show_opencv_display
@@ -1648,6 +1668,9 @@ def _normalized_visualization_params(window_params):
         "show_pygame_window": show_pygame_window,
         "show_opencv_display": show_opencv_display,
         "show_formal_reward_window": show_formal_reward_window,
+        "pygame_render_mode": pygame_render_mode,
+        "pygame_process_fps": pygame_process_fps,
+        "pygame_queue_size": pygame_queue_size,
         "spawn_display_side_cameras": spawn_display_side_cameras,
         "show_all_visualization_pages": show_all_visualization_pages,
         "enable_display": show_pygame_window,
@@ -1663,6 +1686,9 @@ def phase_visualization_params(phase):
                 "show_pygame_window": USER_ENV_MODEL_SHOW_PYGAME_WINDOW,
                 "show_opencv_display": USER_ENV_MODEL_SHOW_OPENCV_DISPLAY,
                 "show_formal_reward_window": USER_ENV_MODEL_SHOW_FORMAL_REWARD_WINDOW,
+                "pygame_render_mode": USER_ENV_MODEL_PYGAME_RENDER_MODE,
+                "pygame_process_fps": USER_ENV_MODEL_PYGAME_PROCESS_FPS,
+                "pygame_queue_size": USER_ENV_MODEL_PYGAME_QUEUE_SIZE,
                 "spawn_display_side_cameras": (
                     USER_ENV_MODEL_SPAWN_DISPLAY_SIDE_CAMERAS
                 ),
@@ -1675,6 +1701,9 @@ def phase_visualization_params(phase):
                 "show_pygame_window": USER_FORMAL_RL_SHOW_PYGAME_WINDOW,
                 "show_opencv_display": USER_FORMAL_RL_SHOW_OPENCV_DISPLAY,
                 "show_formal_reward_window": USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW,
+                "pygame_render_mode": USER_FORMAL_RL_PYGAME_RENDER_MODE,
+                "pygame_process_fps": USER_FORMAL_RL_PYGAME_PROCESS_FPS,
+                "pygame_queue_size": USER_FORMAL_RL_PYGAME_QUEUE_SIZE,
                 "spawn_display_side_cameras": (
                     USER_FORMAL_RL_SPAWN_DISPLAY_SIDE_CAMERAS
                 ),
@@ -1693,6 +1722,17 @@ def validate_phase_visualization_params(env_params, phase, label):
     expected = phase_visualization_params(phase)
     for key, value in expected.items():
         _compare_key(mismatches, f"{label}.{key}", env_params.get(key), value)
+    mode = str(env_params.get("pygame_render_mode", "")).lower()
+    if mode not in ("direct", "process", "off"):
+        mismatches.append(f"{label}.pygame_render_mode={mode!r}")
+    if float(env_params.get("pygame_process_fps", 0.0)) <= 0.0:
+        mismatches.append(
+            f"{label}.pygame_process_fps={env_params.get('pygame_process_fps')!r}"
+        )
+    if int(env_params.get("pygame_queue_size", 0)) < 1:
+        mismatches.append(
+            f"{label}.pygame_queue_size={env_params.get('pygame_queue_size')!r}"
+        )
     if mismatches:
         raise RuntimeError(
             "窗口显示配置必须只由 envparameter.py 的阶段 USER_* 参数决定；"
@@ -2089,6 +2129,9 @@ def _base_environment_params(runtime_config=None):
             "show_formal_reward_window": visualization_params[
                 "show_formal_reward_window"
             ],
+            "pygame_render_mode": visualization_params["pygame_render_mode"],
+            "pygame_process_fps": visualization_params["pygame_process_fps"],
+            "pygame_queue_size": visualization_params["pygame_queue_size"],
             "spawn_display_side_cameras": visualization_params[
                 "spawn_display_side_cameras"
             ],

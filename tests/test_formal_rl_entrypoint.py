@@ -281,7 +281,12 @@ def test_formal_rl_visualization_cli_cannot_override_phase_lock():
     assert args.show_formal_reward_window is expected["show_formal_reward_window"]
     assert args.carla_render_offscreen is (not expected["show_carla_ue4_window"])
     for key, value in expected.items():
-        assert env_params[key] is value
+        if isinstance(value, bool):
+            assert env_params[key] is value
+        elif isinstance(value, float):
+            assert env_params[key] == pytest.approx(value)
+        else:
+            assert env_params[key] == value
 
 
 def test_formal_rl_static_lock_rejects_action_warmup(monkeypatch):

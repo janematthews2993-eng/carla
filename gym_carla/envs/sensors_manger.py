@@ -31,6 +31,8 @@ except IndexError:
 
 import carla
 import argparse
+import multiprocessing as mp
+import queue
 import random
 import time
 import numpy as np
@@ -69,46 +71,173 @@ class CustomTimer:
         return self.timer()
 
 
+def _prepare_visible_pygame_display():
+    if os.name == "nt":
+        return
+    if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
+        raise RuntimeError(
+            "Pygame sensor window is enabled, but DISPLAY/WAYLAND_DISPLAY is missing."
+        )
+    os.environ.setdefault("SDL_RENDER_VSYNC", "0")
+    driver = os.environ.get("SDL_VIDEODRIVER", "").lower()
+    if driver in ("dummy", "offscreen"):
+        os.environ.pop("SDL_VIDEODRIVER", None)
+
+
+def _pygame_display_worker(frame_queue, stop_event, fps_value, frame_count_value, window_size, target_fps):
+    _prepare_visible_pygame_display()
+    pygame.init()
+    pygame.font.init()
+    display = pygame.display.set_mode(window_size, pygame.SHOWN)
+    driver = pygame.display.get_driver().lower()
+    if driver in ("dummy", "offscreen"):
+        raise RuntimeError(
+            "Pygame sensor window is enabled, but SDL selected a hidden "
+            f"video driver: {driver}"
+        )
+    pygame.display.set_caption("Safe E2E CARLA Sensors")
+    display.fill((0, 0, 0))
+    pygame.display.update()
+    clock = pygame.time.Clock()
+    latest_frame = None
+    surface = None
+    rendered = 0
+    fps_window_start = time.monotonic()
+    fps_window_frames = 0
+    fps_limit = max(1.0, float(target_fps))
+    print(f"Pygame sensor window enabled: driver={driver} size={window_size} mode=process")
+    try:
+        while not stop_event.is_set():
+            while True:
+                try:
+                    latest_frame = frame_queue.get_nowait()
+                except queue.Empty:
+                    break
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    stop_event.set()
+                elif event.type == pygame.KEYDOWN and event.key in (K_ESCAPE, K_q):
+                    stop_event.set()
+            if latest_frame is not None:
+                frame = np.ascontiguousarray(latest_frame)
+                surface_size = (int(frame.shape[0]), int(frame.shape[1]))
+                if surface is None or surface.get_size() != surface_size:
+                    surface = pygame.Surface(surface_size).convert()
+                pygame.surfarray.blit_array(surface, frame)
+                display.blit(surface, (0, 0))
+                pygame.display.update()
+                rendered += 1
+                fps_window_frames += 1
+                frame_count_value.value = rendered
+            now = time.monotonic()
+            if now - fps_window_start >= 1.0:
+                fps_value.value = fps_window_frames / max(1e-6, now - fps_window_start)
+                fps_window_frames = 0
+                fps_window_start = now
+            clock.tick(fps_limit)
+    finally:
+        pygame.quit()
+
+
 class DisplayManager:
-    def __init__(self, grid_size, window_size,enable=True):
+    DIRECT_RENDER_MODE = "direct"
+    PROCESS_RENDER_MODE = "process"
+    OFF_RENDER_MODE = "off"
+
+    def __init__(
+        self,
+        grid_size,
+        window_size,
+        enable=True,
+        render_mode="direct",
+        process_fps=30.0,
+        queue_size=2,
+    ):
         self.enabled = bool(enable)
-        if self.enabled:
-            self._prepare_visible_display()
+        self.grid_size = grid_size
+        self.window_size = window_size
+        self.sensor_list = []
+        self.render_mode = self._normalize_render_mode(render_mode)
+        if not self.enabled:
+            self.render_mode = self.OFF_RENDER_MODE
+        self.process_fps = max(1.0, float(process_fps))
+        self.queue_size = max(1, int(queue_size))
+        self.display = None
+        self._frame_queue = None
+        self._stop_event = None
+        self._display_process = None
+        self._display_fps_value = None
+        self._display_frame_count_value = None
+        self._publish_frame_count = 0
+        self._dropped_frame_count = 0
+        self._direct_render_count = 0
+        self._direct_fps = 0.0
+        self._direct_fps_window_start = time.monotonic()
+        self._direct_fps_window_frames = 0
+
+        if self.render_mode == self.OFF_RENDER_MODE:
+            return
 
         pygame.init()
         pygame.font.init()
 
-        if self.enabled:
-            self.display = pygame.display.set_mode(window_size, pygame.SHOWN)
-            driver = pygame.display.get_driver().lower()
-            if driver in ("dummy", "offscreen"):
-                raise RuntimeError(
-                    "Pygame sensor window is enabled, but SDL selected a hidden "
-                    f"video driver: {driver}"
-                )
-            pygame.display.set_caption("Safe E2E CARLA Sensors")
-            self.display.fill((0, 0, 0))
-            pygame.display.update()
-            pygame.event.pump()
-            print(f"Pygame sensor window enabled: driver={driver} size={window_size}")
-        else:
-            self.display = None
+        if self.render_mode == self.PROCESS_RENDER_MODE:
+            if self._start_process_display():
+                return
+            self.render_mode = self.DIRECT_RENDER_MODE
 
-        self.grid_size = grid_size
-        self.window_size = window_size
-        self.sensor_list = []
+        self._start_direct_display()
 
     def _prepare_visible_display(self):
-        if os.name == "nt":
-            return
-        if not (os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY")):
-            raise RuntimeError(
-                "Pygame sensor window is enabled, but DISPLAY/WAYLAND_DISPLAY is missing."
-            )
-        os.environ.setdefault("SDL_RENDER_VSYNC", "0")
-        driver = os.environ.get("SDL_VIDEODRIVER", "").lower()
+        _prepare_visible_pygame_display()
+
+    @classmethod
+    def _normalize_render_mode(cls, render_mode):
+        mode = str(render_mode or cls.DIRECT_RENDER_MODE).strip().lower()
+        if mode not in (cls.DIRECT_RENDER_MODE, cls.PROCESS_RENDER_MODE, cls.OFF_RENDER_MODE):
+            return cls.DIRECT_RENDER_MODE
+        return mode
+
+    def _start_direct_display(self):
+        self._prepare_visible_display()
+        self.display = pygame.display.set_mode(self.window_size, pygame.SHOWN)
+        driver = pygame.display.get_driver().lower()
         if driver in ("dummy", "offscreen"):
-            os.environ.pop("SDL_VIDEODRIVER", None)
+            raise RuntimeError(
+                "Pygame sensor window is enabled, but SDL selected a hidden "
+                f"video driver: {driver}"
+            )
+        pygame.display.set_caption("Safe E2E CARLA Sensors")
+        self.display.fill((0, 0, 0))
+        pygame.display.update()
+        pygame.event.pump()
+        print(f"Pygame sensor window enabled: driver={driver} size={self.window_size} mode=direct")
+
+    def _start_process_display(self):
+        try:
+            ctx = mp.get_context("spawn")
+            self._frame_queue = ctx.Queue(maxsize=self.queue_size)
+            self._stop_event = ctx.Event()
+            self._display_fps_value = ctx.Value("d", 0.0)
+            self._display_frame_count_value = ctx.Value("i", 0)
+            self._display_process = ctx.Process(
+                target=_pygame_display_worker,
+                args=(
+                    self._frame_queue,
+                    self._stop_event,
+                    self._display_fps_value,
+                    self._display_frame_count_value,
+                    tuple(self.window_size),
+                    float(self.process_fps),
+                ),
+                daemon=True,
+            )
+            self._display_process.start()
+            return True
+        except Exception as exc:
+            print(f"Pygame process display unavailable, falling back to direct mode: {exc}")
+            self.close()
+            return False
 
     def get_window_size(self):
         return [int(self.window_size[0]), int(self.window_size[1])]
@@ -127,20 +256,140 @@ class DisplayManager:
         return self.sensor_list
 
     def render(self):
-        if not self.render_enabled():
+        if not self.enabled or self.render_mode == self.OFF_RENDER_MODE:
             return
 
+        if self.render_mode == self.PROCESS_RENDER_MODE:
+            self._publish_frame()
+            return
+
+        if not self.render_enabled():
+            return
         pygame.event.pump()
         for s in self.sensor_list:
             s.render()
-
         pygame.display.update()
+        self._record_direct_render()
 
     def clear(self):
         self.sensor_list.clear()
 
     def render_enabled(self):
-        return self.enabled and self.display is not None
+        return (
+            self.enabled
+            and self.render_mode == self.DIRECT_RENDER_MODE
+            and self.display is not None
+        )
+
+    def process_render_enabled(self):
+        return self.enabled and self.render_mode == self.PROCESS_RENDER_MODE
+
+    def get_render_mode(self):
+        return self.render_mode
+
+    def _record_direct_render(self):
+        self._direct_render_count += 1
+        self._direct_fps_window_frames += 1
+        now = time.monotonic()
+        elapsed = now - self._direct_fps_window_start
+        if elapsed >= 1.0:
+            self._direct_fps = self._direct_fps_window_frames / max(1e-6, elapsed)
+            self._direct_fps_window_frames = 0
+            self._direct_fps_window_start = now
+
+    def _queue_size(self):
+        if self._frame_queue is None:
+            return 0
+        try:
+            return int(self._frame_queue.qsize())
+        except (NotImplementedError, AttributeError, OSError):
+            return -1
+
+    def _process_alive(self):
+        process = self._display_process
+        return bool(process is not None and process.is_alive())
+
+    def _compose_frame(self):
+        frame = np.zeros(
+            (int(self.window_size[0]), int(self.window_size[1]), 3),
+            dtype=np.uint8,
+        )
+        for sensor in list(self.sensor_list):
+            image_provider = getattr(sensor, "display_image", None)
+            if image_provider is None:
+                continue
+            image = image_provider()
+            if image is None:
+                continue
+            image = np.asarray(image, dtype=np.uint8)
+            offset = self.get_display_offset(getattr(sensor, "display_pos", [0, 0]))
+            x0, y0 = int(offset[0]), int(offset[1])
+            x1 = min(frame.shape[0], x0 + image.shape[0])
+            y1 = min(frame.shape[1], y0 + image.shape[1])
+            if x1 <= x0 or y1 <= y0:
+                continue
+            frame[x0:x1, y0:y1, :] = image[: x1 - x0, : y1 - y0, :3]
+        return np.ascontiguousarray(frame)
+
+    def _publish_frame(self):
+        if self._frame_queue is None or not self._process_alive():
+            return
+        frame = self._compose_frame()
+        try:
+            self._frame_queue.put_nowait(frame)
+            self._publish_frame_count += 1
+            return
+        except queue.Full:
+            pass
+        try:
+            self._frame_queue.get_nowait()
+            self._dropped_frame_count += 1
+        except queue.Empty:
+            pass
+        try:
+            self._frame_queue.put_nowait(frame)
+            self._publish_frame_count += 1
+        except queue.Full:
+            self._dropped_frame_count += 1
+
+    def metrics(self):
+        visual_fps = float(self._direct_fps)
+        display_count = int(self._direct_render_count)
+        if self.render_mode == self.PROCESS_RENDER_MODE:
+            if self._display_fps_value is not None:
+                visual_fps = float(self._display_fps_value.value)
+            if self._display_frame_count_value is not None:
+                display_count = int(self._display_frame_count_value.value)
+        return {
+            "pygame_render_mode": self.render_mode,
+            "pygame_publish_frame_count": int(self._publish_frame_count),
+            "pygame_drop_frame_count": int(self._dropped_frame_count),
+            "pygame_visual_fps": visual_fps,
+            "pygame_display_frame_count": display_count,
+            "pygame_queue_size": int(self._queue_size()),
+            "pygame_queue_maxsize": int(self.queue_size if self.process_render_enabled() else 0),
+            "pygame_process_alive": bool(self._process_alive()),
+        }
+
+    def close(self):
+        if self._stop_event is not None:
+            try:
+                self._stop_event.set()
+            except Exception:
+                pass
+        if self._display_process is not None:
+            try:
+                self._display_process.join(timeout=1.0)
+            except Exception:
+                pass
+            if self._display_process.is_alive():
+                try:
+                    self._display_process.terminate()
+                except Exception:
+                    pass
+        self._display_process = None
+        self._frame_queue = None
+        self._stop_event = None
 
 
 Cameras = \
@@ -332,26 +581,33 @@ class CameraManager(object):
 
     def render(self):
         # if self.surface is not None:
-        if self.data is None:
+        img = self.display_image()
+        if img is None:
             return
-        img = self.data.swapaxes(0, 1)
-        
-        if self.sensor_item[0].startswith('sensor.lidar'):
-            #if sensor is lidar
-            if self.birdeye is not None:
-                birdeye = np.flip(self.birdeye, axis=1)
-                birdeye = np.rot90(birdeye, 1)
-                img[:,:,2] = (birdeye[:,:,0] <= 10) * (birdeye[:,:,1] <= 10) * (birdeye[:,:,2] >= 240) * 255
-                
         if not self.display_man.render_enabled():
             return
-        img = np.ascontiguousarray(img)
         surface_size = (int(img.shape[0]), int(img.shape[1]))
         if self.surface is None or self.surface.get_size() != surface_size:
             self.surface = pygame.Surface(surface_size).convert()
         pygame.surfarray.blit_array(self.surface, img)
         offset = self.display_man.get_display_offset(self.display_pos)
         self.display_man.display.blit(self.surface, offset)
+
+    def display_image(self):
+        if self.data is None:
+            return None
+        img = self.data.swapaxes(0, 1).copy()
+
+        if self.sensor_item[0].startswith('sensor.lidar') and self.birdeye is not None:
+            birdeye = np.flip(self.birdeye, axis=1)
+            birdeye = np.rot90(birdeye, 1)
+            img[:, :, 2] = (
+                (birdeye[:, :, 0] <= 10)
+                * (birdeye[:, :, 1] <= 10)
+                * (birdeye[:, :, 2] >= 240)
+                * 255
+            )
+        return np.ascontiguousarray(img)
 
     def destroy(self):
         self.deactivate()
