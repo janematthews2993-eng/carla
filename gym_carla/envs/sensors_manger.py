@@ -79,10 +79,7 @@ class DisplayManager:
         pygame.font.init()
 
         if self.enabled:
-            self.display = pygame.display.set_mode(
-                window_size,
-                pygame.HWSURFACE | pygame.DOUBLEBUF | pygame.SHOWN,
-            )
+            self.display = pygame.display.set_mode(window_size, pygame.SHOWN)
             driver = pygame.display.get_driver().lower()
             if driver in ("dummy", "offscreen"):
                 raise RuntimeError(
@@ -91,7 +88,7 @@ class DisplayManager:
                 )
             pygame.display.set_caption("Safe E2E CARLA Sensors")
             self.display.fill((0, 0, 0))
-            pygame.display.flip()
+            pygame.display.update()
             pygame.event.pump()
             print(f"Pygame sensor window enabled: driver={driver} size={window_size}")
         else:
@@ -108,6 +105,7 @@ class DisplayManager:
             raise RuntimeError(
                 "Pygame sensor window is enabled, but DISPLAY/WAYLAND_DISPLAY is missing."
             )
+        os.environ.setdefault("SDL_RENDER_VSYNC", "0")
         driver = os.environ.get("SDL_VIDEODRIVER", "").lower()
         if driver in ("dummy", "offscreen"):
             os.environ.pop("SDL_VIDEODRIVER", None)
@@ -136,7 +134,7 @@ class DisplayManager:
         for s in self.sensor_list:
             s.render()
 
-        pygame.display.flip()
+        pygame.display.update()
 
     def clear(self):
         self.sensor_list.clear()
@@ -345,9 +343,13 @@ class CameraManager(object):
                 birdeye = np.rot90(birdeye, 1)
                 img[:,:,2] = (birdeye[:,:,0] <= 10) * (birdeye[:,:,1] <= 10) * (birdeye[:,:,2] >= 240) * 255
                 
-        if self.display_man.render_enabled():
-            self.surface = pygame.surfarray.make_surface(img)
-
+        if not self.display_man.render_enabled():
+            return
+        img = np.ascontiguousarray(img)
+        surface_size = (int(img.shape[0]), int(img.shape[1]))
+        if self.surface is None or self.surface.get_size() != surface_size:
+            self.surface = pygame.Surface(surface_size).convert()
+        pygame.surfarray.blit_array(self.surface, img)
         offset = self.display_man.get_display_offset(self.display_pos)
         self.display_man.display.blit(self.surface, offset)
 
