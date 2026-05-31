@@ -14,6 +14,34 @@ import sys
 PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 
 # ==============================================================================
+# 窗口显示唯一配置入口：envmodel/formal RL 只允许修改下面 8 个 USER_* 参数。
+# ==============================================================================
+
+# envmodel 采集阶段 CARLA UE4 主界面显示开关。
+USER_ENV_MODEL_SHOW_CARLA_UE4_WINDOW = False
+
+# envmodel 采集阶段 pygame 传感器界面显示开关。
+USER_ENV_MODEL_SHOW_PYGAME_WINDOW = False
+
+# envmodel 采集阶段 OpenCV 训练图像回放窗口显示开关。
+USER_ENV_MODEL_SHOW_OPENCV_DISPLAY = False
+
+# envmodel 阶段不显示正式 RL reward/cost 曲线窗口。
+USER_ENV_MODEL_SHOW_FORMAL_REWARD_WINDOW = False
+
+# 正式 RL 阶段 CARLA UE4 主界面显示开关。
+USER_FORMAL_RL_SHOW_CARLA_UE4_WINDOW = False
+
+# 正式 RL 阶段 pygame 传感器界面显示开关。
+USER_FORMAL_RL_SHOW_PYGAME_WINDOW = False
+
+# 正式 RL 阶段 OpenCV 训练图像回放窗口显示开关。
+USER_FORMAL_RL_SHOW_OPENCV_DISPLAY = False
+
+# 正式 RL 阶段每回合 reward/cost 实时曲线窗口显示开关。
+USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW = False
+
+# ==============================================================================
 # 用户环境参数配置区：CARLA 环境、车辆、速度、路线和终止参数只允许在本文件修改。
 # ==============================================================================
 
@@ -63,7 +91,7 @@ USER_EGO_START = [
 USER_ALIGN_START_YAW_TO_ROAD = True  # 每次 reset 用道路切线覆盖 ego 初始朝向。
 
 # ------------------------------------------------------------------------------
-# 窗口显示参数：CARLA/pygame/OpenCV/正式 RL 曲线窗口只允许在本文件修改。
+# 非 split 旧入口内部兜底；envmodel/formal RL 不读取这里。
 # ------------------------------------------------------------------------------
 DEFAULT_SHOW_CARLA_UE4_WINDOW = False  # 内部默认：关闭 CARLA UE4 主界面。
 DEFAULT_SHOW_PYGAME_WINDOW = False  # 内部默认：关闭 pygame 传感器界面。
@@ -81,30 +109,6 @@ DEFAULT_SHOW_ALL_VISUALIZATION_PAGES = (
 
 # pygame 显示内部兼容名：CARLA 环境实际读取 enable_display。
 DEFAULT_ENABLE_DISPLAY = DEFAULT_SHOW_PYGAME_WINDOW
-
-# envmodel 采集阶段 CARLA UE4 主界面显示开关。
-USER_ENV_MODEL_SHOW_CARLA_UE4_WINDOW = False
-
-# envmodel 采集阶段 pygame 传感器界面显示开关。
-USER_ENV_MODEL_SHOW_PYGAME_WINDOW = False
-
-# envmodel 采集阶段 OpenCV 训练图像回放窗口显示开关。
-USER_ENV_MODEL_SHOW_OPENCV_DISPLAY = False
-
-# envmodel 阶段不显示正式 RL reward/cost 曲线窗口。
-USER_ENV_MODEL_SHOW_FORMAL_REWARD_WINDOW = False
-
-# 正式 RL 阶段 CARLA UE4 主界面显示开关。
-USER_FORMAL_RL_SHOW_CARLA_UE4_WINDOW = False
-
-# 正式 RL 阶段 pygame 传感器界面显示开关。
-USER_FORMAL_RL_SHOW_PYGAME_WINDOW = False
-
-# 正式 RL 阶段 OpenCV 训练图像回放窗口显示开关。
-USER_FORMAL_RL_SHOW_OPENCV_DISPLAY = False
-
-# 正式 RL 阶段每回合 reward/cost 实时曲线窗口显示开关。
-USER_FORMAL_RL_SHOW_REWARD_COST_WINDOW = False
 
 # ------------------------------------------------------------------------------
 # CARLA 服务与同步仿真参数
