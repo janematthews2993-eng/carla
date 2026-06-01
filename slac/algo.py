@@ -952,8 +952,15 @@ class SafetyCriticSlacAlgorithm:
     def _apply_formal_action_safety_np(self, raw_action):
         unshaped = np.asarray(raw_action, dtype=np.float32).copy()
         raw = np.clip(unshaped, -1.0, 1.0).astype(np.float32, copy=False)
+        warmup_fraction = self._formal_warmup_fraction()
         base_steer_limit = float(np.clip(self._current_formal_steer_limit(), 0.0, 1.0))
-        base_throttle_cap = 1.0
+        initial_throttle_cap = float(
+            np.clip(self.formal_steer_throttle_cap, 0.0, 1.0)
+        )
+        base_throttle_cap = float(
+            initial_throttle_cap
+            + warmup_fraction * (1.0 - initial_throttle_cap)
+        )
         envelope = self._formal_adaptive_action_envelope(
             base_steer_limit,
             base_throttle_cap,
@@ -986,7 +993,7 @@ class SafetyCriticSlacAlgorithm:
             raw[0] = float(np.clip(raw[0], -1.0, throttle_cap))
             throttle_limited = abs(float(raw[0]) - before) > 1e-6
         return raw, {
-            "fraction": self._formal_warmup_fraction(),
+            "fraction": warmup_fraction,
             "steer_limit": steer_limit,
             "steer_limited": steer_limited,
             "throttle_limited": throttle_limited,
@@ -999,7 +1006,7 @@ class SafetyCriticSlacAlgorithm:
             "adaptive_route_error_pressure": float(
                 envelope.get("route_error_pressure", 0.0)
             ),
-            "start_accel_cap": None,
+            "start_accel_cap": throttle_cap if warmup_fraction < 1.0 else None,
             "start_accel_floor": 0.0,
             "start_accel_floor_raw": 0.0,
             "start_accel_floor_applied": False,
