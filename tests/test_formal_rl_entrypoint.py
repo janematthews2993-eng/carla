@@ -98,11 +98,11 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_action_warmup_steps"]
         == train_ego_rl.USER_FORMAL_ACTION_WARMUP_STEPS
     )
-    assert config["formal_action_warmup_steps"] == 0
-    assert config["formal_initial_steer_limit"] == pytest.approx(1.00)
+    assert config["formal_action_warmup_steps"] == 30000
+    assert config["formal_initial_steer_limit"] == pytest.approx(0.30)
     assert config["formal_steer_limit"] == pytest.approx(1.00)
-    assert config["formal_steer_throttle_threshold"] == pytest.approx(1.00)
-    assert config["formal_steer_throttle_cap"] == pytest.approx(1.00)
+    assert config["formal_steer_throttle_threshold"] == pytest.approx(0.35)
+    assert config["formal_steer_throttle_cap"] == pytest.approx(0.35)
     assert config["formal_min_start_accel"] == pytest.approx(0.0)
     assert config["formal_min_start_accel_steps"] == 0
     assert config["formal_action_prior_weight"] == pytest.approx(0.0)
@@ -297,7 +297,7 @@ def test_formal_rl_visualization_cli_cannot_override_phase_lock():
             assert env_params[key] == value
 
 
-def test_formal_rl_static_lock_rejects_action_warmup(monkeypatch):
+def test_formal_rl_static_lock_rejects_action_warmup_override(monkeypatch):
     runtime_config = dict(
         train_ego_rl.USER_RUNTIME_CONFIG,
         formal_action_warmup_steps=100,
@@ -309,7 +309,7 @@ def test_formal_rl_static_lock_rejects_action_warmup(monkeypatch):
     monkeypatch.setattr(train_ego_rl, "USER_RUNTIME_CONFIG", runtime_config)
     monkeypatch.setattr(train_ego_rl, "USER_ALGORITHM_CONFIG", algo_config)
 
-    with pytest.raises(RuntimeError, match="formal_action_warmup_steps_must_be_0"):
+    with pytest.raises(RuntimeError, match="formal_rl.runtime_config.formal_action_warmup_steps"):
         train_ego_rl._validate_formal_rl_static_locks()
 
 

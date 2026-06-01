@@ -1027,9 +1027,11 @@ def _validate_split_training_entrypoint_config(args, config):
             )
         if int(config.get("formal_action_warmup_steps", 0)) < 0:
             raise ValueError("train_ego_rl.py formal_action_warmup_steps must be >= 0.")
-        if int(config.get("formal_action_warmup_steps", 0)) != 0:
+        if int(config.get("formal_action_warmup_steps", 0)) > int(
+            config.get("num_steps", 0)
+        ):
             raise ValueError(
-                "train_ego_rl.py formal_action_warmup_steps must be 0."
+                "train_ego_rl.py formal_action_warmup_steps must be <= num_steps."
             )
         if int(config.get("formal_min_start_accel_steps", 0)) < 0:
             raise ValueError(

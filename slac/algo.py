@@ -952,19 +952,53 @@ class SafetyCriticSlacAlgorithm:
     def _apply_formal_action_safety_np(self, raw_action):
         unshaped = np.asarray(raw_action, dtype=np.float32).copy()
         raw = np.clip(unshaped, -1.0, 1.0).astype(np.float32, copy=False)
-        steer_for_throttle = abs(float(raw[1])) if raw.shape[0] >= 2 else 0.0
+        base_steer_limit = float(np.clip(self._current_formal_steer_limit(), 0.0, 1.0))
+        base_throttle_cap = 1.0
+        envelope = self._formal_adaptive_action_envelope(
+            base_steer_limit,
+            base_throttle_cap,
+        )
+        steer_limit = float(
+            np.clip(envelope.get("steer_limit", base_steer_limit), 0.0, 1.0)
+        )
+        throttle_cap = float(
+            np.clip(envelope.get("throttle_cap", base_throttle_cap), -1.0, 1.0)
+        )
+        steer_for_throttle = abs(float(unshaped[1])) if raw.shape[0] >= 2 else 0.0
+        steer_limited = False
+        throttle_limited = False
+        if raw.shape[0] >= 2:
+            before = float(raw[1])
+            raw[1] = float(np.clip(raw[1], -steer_limit, steer_limit))
+            steer_limited = abs(float(raw[1]) - before) > 1e-6
+        turn_threshold = float(
+            np.clip(getattr(self, "formal_steer_throttle_threshold", 1.0), 0.0, 1.0)
+        )
+        turn_throttle_cap = 1.0
+        if raw.shape[0] >= 1 and raw.shape[0] >= 2 and steer_for_throttle > turn_threshold:
+            turn_throttle_cap = min(1.0, float(self.formal_steer_throttle_cap))
+            effective_cap = min(throttle_cap, turn_throttle_cap)
+            before = float(raw[0])
+            raw[0] = float(np.clip(raw[0], -1.0, effective_cap))
+            throttle_limited = throttle_limited or abs(float(raw[0]) - before) > 1e-6
+        elif raw.shape[0] >= 1 and throttle_cap < 1.0:
+            before = float(raw[0])
+            raw[0] = float(np.clip(raw[0], -1.0, throttle_cap))
+            throttle_limited = abs(float(raw[0]) - before) > 1e-6
         return raw, {
             "fraction": self._formal_warmup_fraction(),
-            "steer_limit": 1.0,
-            "steer_limited": False,
-            "throttle_limited": False,
+            "steer_limit": steer_limit,
+            "steer_limited": steer_limited,
+            "throttle_limited": throttle_limited,
             "unshaped": unshaped,
             "steer_for_throttle": steer_for_throttle,
-            "turn_throttle_cap": 1.0,
-            "adaptive_envelope_active": False,
-            "adaptive_steer_limit": 1.0,
-            "adaptive_throttle_cap": 1.0,
-            "adaptive_route_error_pressure": 0.0,
+            "turn_throttle_cap": turn_throttle_cap,
+            "adaptive_envelope_active": bool(envelope.get("active", False)),
+            "adaptive_steer_limit": float(envelope.get("steer_limit", steer_limit)),
+            "adaptive_throttle_cap": float(envelope.get("throttle_cap", throttle_cap)),
+            "adaptive_route_error_pressure": float(
+                envelope.get("route_error_pressure", 0.0)
+            ),
             "start_accel_cap": None,
             "start_accel_floor": 0.0,
             "start_accel_floor_raw": 0.0,

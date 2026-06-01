@@ -505,9 +505,10 @@ def _validate_formal_rl_static_locks():
             continue
         if action_warmup_steps < 0:
             errors.append(f"{label}.formal_action_warmup_steps={action_warmup_steps}")
-        elif action_warmup_steps != 0:
+        elif action_warmup_steps > USER_NUM_STEPS:
             errors.append(
-                f"{label}.formal_action_warmup_steps_must_be_0={action_warmup_steps}"
+                f"{label}.formal_action_warmup_steps_gt_num_steps="
+                f"{action_warmup_steps}>{USER_NUM_STEPS}"
             )
         try:
             min_start_steps = int(config.get("formal_min_start_accel_steps", 0))
@@ -1143,10 +1144,10 @@ def _validate_formal_runtime_envmodel_binding_for(
     steer_throttle_threshold = float(
         algo_config.get("formal_steer_throttle_threshold", 0.0)
     )
-    if abs(steer_throttle_threshold - 1.0) > 1e-6:
+    if not 0.0 <= steer_throttle_threshold <= 1.0:
         errors.append(f"formal_steer_throttle_threshold={steer_throttle_threshold}")
     steer_throttle_cap = float(algo_config.get("formal_steer_throttle_cap", 0.0))
-    if abs(steer_throttle_cap - 1.0) > 1e-6:
+    if not -1.0 <= steer_throttle_cap <= 1.0:
         errors.append(f"formal_steer_throttle_cap={steer_throttle_cap}")
     if not bool(env_params.get("formal_terminate_on_offroad", False)):
         errors.append("formal_terminate_on_offroad=False")
