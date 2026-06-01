@@ -919,14 +919,15 @@ def _bind_formal_start_action_warmup_to_envmodel(metadata):
             logger.write_event("formal_envmodel_replay_action_stats", stats)
         return
     bound_steer_limit = float(stats["bound_initial_steer_limit"])
-    bound_floor = float(stats["bound_min_start_accel"])
     USER_FORMAL_REPLAY_ACCEL_STATS = dict(stats)
     USER_FORMAL_INITIAL_STEER_LIMIT = bound_steer_limit
-    USER_FORMAL_MIN_START_ACCEL = bound_floor
     USER_RUNTIME_CONFIG["formal_initial_steer_limit"] = bound_steer_limit
-    USER_RUNTIME_CONFIG["formal_min_start_accel"] = bound_floor
     USER_ALGORITHM_CONFIG["formal_initial_steer_limit"] = bound_steer_limit
-    USER_ALGORITHM_CONFIG["formal_min_start_accel"] = bound_floor
+    if int(USER_ALGORITHM_CONFIG.get("formal_min_start_accel_steps", 0)) > 0:
+        bound_floor = float(stats["bound_min_start_accel"])
+        USER_FORMAL_MIN_START_ACCEL = bound_floor
+        USER_RUNTIME_CONFIG["formal_min_start_accel"] = bound_floor
+        USER_ALGORITHM_CONFIG["formal_min_start_accel"] = bound_floor
     logger = current_run_logger()
     if logger is not None:
         logger.write_event("formal_envmodel_replay_action_bound", stats)
