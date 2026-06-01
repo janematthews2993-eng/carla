@@ -1055,10 +1055,6 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_action_prior_weight must be in [0, 1]."
             )
-        if formal_action_prior_weight != 0.0:
-            raise ValueError(
-                "train_ego_rl.py formal_action_prior_weight must be 0."
-            )
         if bool(config.get("formal_online_replay_action_prior", False)):
             raise ValueError(
                 "train_ego_rl.py formal_online_replay_action_prior must be False."

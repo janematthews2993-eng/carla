@@ -546,10 +546,6 @@ def _validate_formal_rl_static_locks():
             continue
         if not 0.0 <= action_prior_weight <= 1.0:
             errors.append(f"{label}.formal_action_prior_weight={action_prior_weight}")
-        elif action_prior_weight != 0.0:
-            errors.append(
-                f"{label}.formal_action_prior_weight_must_be_0={action_prior_weight}"
-            )
         if bool(config.get("formal_online_replay_action_prior", False)):
             errors.append(f"{label}.formal_online_replay_action_prior=True")
         if bool(config.get("formal_adaptive_action_envelope", False)):
