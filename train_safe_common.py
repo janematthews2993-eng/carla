@@ -1037,17 +1037,17 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_min_start_accel_steps must be >= 0."
             )
-        if int(config.get("formal_min_start_accel_steps", 0)) != 0:
+        if int(config.get("formal_min_start_accel_steps", 0)) > int(
+            config.get("num_steps", 0)
+        ):
             raise ValueError(
-                "train_ego_rl.py formal_min_start_accel_steps must be 0."
+                "train_ego_rl.py formal_min_start_accel_steps must be <= num_steps."
             )
         formal_min_start_accel = float(config.get("formal_min_start_accel", 0.0))
         if formal_min_start_accel < 0.0 or formal_min_start_accel > 1.0:
             raise ValueError(
                 "train_ego_rl.py formal_min_start_accel must be in [0, 1]."
             )
-        if formal_min_start_accel != 0.0:
-            raise ValueError("train_ego_rl.py formal_min_start_accel must be 0.")
         formal_action_prior_weight = float(
             config.get("formal_action_prior_weight", 0.0)
         )

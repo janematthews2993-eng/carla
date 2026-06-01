@@ -141,7 +141,7 @@ def test_reference_config_keeps_full_contract_action_range():
     assert info["throttle_limited"] is False
 
 
-def test_formal_policy_action_safety_is_noop_for_actor_output():
+def test_formal_policy_action_safety_clips_actor_output_during_warmup():
     algo = _formal_algo(
         formal_env_step=0,
         warmup_steps=1000,
@@ -157,14 +157,14 @@ def test_formal_policy_action_safety_is_noop_for_actor_output():
         np.array([1.0, -0.95], dtype=np.float32)
     )
 
-    assert shaped[0] == pytest.approx(1.0)
-    assert shaped[1] == pytest.approx(-0.95)
-    assert info["steer_limited"] is False
-    assert info["throttle_limited"] is False
+    assert shaped[0] == pytest.approx(0.10)
+    assert shaped[1] == pytest.approx(-0.20)
+    assert info["steer_limited"] is True
+    assert info["throttle_limited"] is True
     assert info["start_accel_floor_applied"] is False
 
 
-def test_formal_turn_accel_cap_is_disabled_for_actor_output():
+def test_formal_turn_accel_cap_limits_actor_output_during_warmup():
     algo = _formal_algo(
         formal_env_step=0,
         warmup_steps=30000,
@@ -178,26 +178,35 @@ def test_formal_turn_accel_cap_is_disabled_for_actor_output():
         np.array([1.0, 0.95], dtype=np.float32)
     )
 
-    assert shaped[0] == pytest.approx(1.0)
-    assert shaped[1] == pytest.approx(0.95)
-    assert info["steer_limited"] is False
-    assert info["throttle_limited"] is False
+    assert shaped[0] == pytest.approx(0.45)
+    assert shaped[1] == pytest.approx(0.28)
+    assert info["steer_limited"] is True
+    assert info["throttle_limited"] is True
 
 
-def test_formal_start_accel_floor_is_disabled_for_actor_output():
+def test_formal_start_accel_floor_only_applies_to_low_speed_no_progress():
     algo = _formal_algo(
         formal_env_step=0,
-        min_start_accel=0.35,
+        min_start_accel=0.20,
         min_start_accel_steps=12000,
     )
+    algo.last_info = {"speed_mps": 0.0, "route_progress_delta": 0.0}
 
     shaped, info = algo._apply_formal_action_safety_np(
         np.array([-0.5, 0.0], dtype=np.float32)
     )
 
-    assert shaped[0] == pytest.approx(-0.5)
+    assert shaped[0] == pytest.approx(0.20)
     assert shaped[1] == pytest.approx(0.0)
-    assert info["start_accel_floor"] == pytest.approx(0.0)
+    assert info["start_accel_floor"] == pytest.approx(0.20)
+    assert info["start_accel_floor_applied"] is True
+
+    algo.last_info = {"speed_mps": 4.0, "route_progress_delta": 0.2}
+    shaped, info = algo._apply_formal_action_safety_np(
+        np.array([-0.5, 0.0], dtype=np.float32)
+    )
+
+    assert shaped[0] == pytest.approx(-0.5)
     assert info["start_accel_floor_applied"] is False
 
 

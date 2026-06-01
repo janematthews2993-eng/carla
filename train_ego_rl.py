@@ -520,9 +520,10 @@ def _validate_formal_rl_static_locks():
             continue
         if min_start_steps < 0:
             errors.append(f"{label}.formal_min_start_accel_steps={min_start_steps}")
-        elif min_start_steps != 0:
+        elif min_start_steps > USER_NUM_STEPS:
             errors.append(
-                f"{label}.formal_min_start_accel_steps_must_be_0={min_start_steps}"
+                f"{label}.formal_min_start_accel_steps_gt_num_steps="
+                f"{min_start_steps}>{USER_NUM_STEPS}"
             )
         try:
             min_start_accel = float(config.get("formal_min_start_accel", 0.0))
@@ -534,8 +535,6 @@ def _validate_formal_rl_static_locks():
             continue
         if not 0.0 <= min_start_accel <= 1.0:
             errors.append(f"{label}.formal_min_start_accel={min_start_accel}")
-        elif min_start_accel != 0.0:
-            errors.append(f"{label}.formal_min_start_accel_must_be_0={min_start_accel}")
         try:
             action_prior_weight = float(config.get("formal_action_prior_weight", 0.0))
         except (TypeError, ValueError):
@@ -920,7 +919,17 @@ def _bind_formal_start_action_warmup_to_envmodel(metadata):
     USER_RUNTIME_CONFIG["formal_initial_steer_limit"] = bound_steer_limit
     USER_ALGORITHM_CONFIG["formal_initial_steer_limit"] = bound_steer_limit
     if int(USER_ALGORITHM_CONFIG.get("formal_min_start_accel_steps", 0)) > 0:
-        bound_floor = float(stats["bound_min_start_accel"])
+        configured_floor = float(
+            USER_ALGORITHM_CONFIG.get("formal_min_start_accel", 0.0)
+        )
+        stats_floor = float(stats["bound_min_start_accel"])
+        bound_floor = (
+            min(configured_floor, stats_floor)
+            if configured_floor > 0.0
+            else stats_floor
+        )
+        stats["configured_min_start_accel"] = configured_floor
+        stats["effective_min_start_accel"] = bound_floor
         USER_FORMAL_MIN_START_ACCEL = bound_floor
         USER_RUNTIME_CONFIG["formal_min_start_accel"] = bound_floor
         USER_ALGORITHM_CONFIG["formal_min_start_accel"] = bound_floor
@@ -1126,8 +1135,8 @@ def _validate_formal_runtime_envmodel_binding_for(
         errors.append(str(exc))
     min_start_accel = float(algo_config.get("formal_min_start_accel", 0.0))
     if int(algo_config.get("formal_min_start_accel_steps", 0)) > 0 and not (
-        USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN
-        <= min_start_accel
+        0.0
+        < min_start_accel
         <= USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX
     ):
         errors.append(f"formal_min_start_accel={min_start_accel}")

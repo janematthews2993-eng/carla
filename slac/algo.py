@@ -949,6 +949,19 @@ class SafetyCriticSlacAlgorithm:
             "route_error_pressure": 0.0,
         }
 
+    def _formal_low_speed_no_progress_context(self):
+        info = getattr(self, "last_info", {}) or {}
+        try:
+            speed = float(info.get("speed_mps", info.get("ego_speed_mps", np.inf)))
+        except (TypeError, ValueError):
+            speed = np.inf
+        try:
+            progress = float(info.get("route_progress_delta", 0.0))
+        except (TypeError, ValueError):
+            progress = 0.0
+        stopped = bool(info.get("ego_is_stopped", False))
+        return (speed < 0.8 and progress < 0.03) or stopped
+
     def _apply_formal_action_safety_np(self, raw_action):
         unshaped = np.asarray(raw_action, dtype=np.float32).copy()
         raw = np.clip(unshaped, -1.0, 1.0).astype(np.float32, copy=False)
@@ -982,16 +995,33 @@ class SafetyCriticSlacAlgorithm:
             np.clip(getattr(self, "formal_steer_throttle_threshold", 1.0), 0.0, 1.0)
         )
         turn_throttle_cap = 1.0
+        effective_accel_cap = throttle_cap
         if raw.shape[0] >= 1 and raw.shape[0] >= 2 and steer_for_throttle > turn_threshold:
             turn_throttle_cap = min(1.0, float(self.formal_steer_throttle_cap))
-            effective_cap = min(throttle_cap, turn_throttle_cap)
+            effective_accel_cap = min(throttle_cap, turn_throttle_cap)
             before = float(raw[0])
-            raw[0] = float(np.clip(raw[0], -1.0, effective_cap))
+            raw[0] = float(np.clip(raw[0], -1.0, effective_accel_cap))
             throttle_limited = throttle_limited or abs(float(raw[0]) - before) > 1e-6
         elif raw.shape[0] >= 1 and throttle_cap < 1.0:
             before = float(raw[0])
             raw[0] = float(np.clip(raw[0], -1.0, throttle_cap))
             throttle_limited = abs(float(raw[0]) - before) > 1e-6
+        start_accel_floor = 0.0
+        start_accel_floor_raw = 0.0
+        start_accel_floor_applied = False
+        if raw.shape[0] >= 1 and self._formal_low_speed_no_progress_context():
+            start_accel_floor = float(
+                np.clip(self._current_formal_min_start_accel(), 0.0, 1.0)
+            )
+            start_accel_floor_raw = self._formal_env_accel_to_raw_np(
+                start_accel_floor
+            )
+            start_accel_floor_raw = min(start_accel_floor_raw, effective_accel_cap)
+            if start_accel_floor_raw > 0.0 and raw[0] < start_accel_floor_raw:
+                before = float(raw[0])
+                raw[0] = float(start_accel_floor_raw)
+                throttle_limited = throttle_limited or abs(raw[0] - before) > 1e-6
+                start_accel_floor_applied = True
         return raw, {
             "fraction": warmup_fraction,
             "steer_limit": steer_limit,
@@ -1007,9 +1037,9 @@ class SafetyCriticSlacAlgorithm:
                 envelope.get("route_error_pressure", 0.0)
             ),
             "start_accel_cap": throttle_cap if warmup_fraction < 1.0 else None,
-            "start_accel_floor": 0.0,
-            "start_accel_floor_raw": 0.0,
-            "start_accel_floor_applied": False,
+            "start_accel_floor": start_accel_floor,
+            "start_accel_floor_raw": start_accel_floor_raw,
+            "start_accel_floor_applied": start_accel_floor_applied,
         }
 
     def _formal_action_prior_loss(
