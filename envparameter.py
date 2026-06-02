@@ -21,7 +21,7 @@ PROJECT_ROOT = os.path.dirname(os.path.abspath(__file__))
 USER_ENV_MODEL_SHOW_CARLA_UE4_WINDOW = False
 
 # envmodel 采集阶段 pygame 传感器界面显示开关。
-USER_ENV_MODEL_SHOW_PYGAME_WINDOW = False
+USER_ENV_MODEL_SHOW_PYGAME_WINDOW = True
 
 # envmodel 采集阶段 OpenCV 训练图像回放窗口显示开关。
 USER_ENV_MODEL_SHOW_OPENCV_DISPLAY = False
