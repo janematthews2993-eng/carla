@@ -79,6 +79,40 @@ def test_select_next_run_resumes_latest_unfinished_checkpoint(tmp_path):
     assert start_mode == "resume_latest"
 
 
+def test_select_next_run_uses_checkpoint_step_when_progress_lags(monkeypatch, tmp_path):
+    output_root = tmp_path / "training_runs"
+    older = output_root / "roundabout" / "active-formal-20260529-010000"
+    newer_bad_restart = output_root / "roundabout" / "active-formal-20260529-020000"
+    older_checkpoint = older / "checkpoints" / "latest.pt"
+    newer_checkpoint = newer_bad_restart / "checkpoints" / "latest.pt"
+    older_checkpoint.parent.mkdir(parents=True, exist_ok=True)
+    newer_checkpoint.parent.mkdir(parents=True, exist_ok=True)
+    older_checkpoint.write_text("checkpoint", encoding="utf-8")
+    newer_checkpoint.write_text("checkpoint", encoding="utf-8")
+    _write_progress(older, 100)
+    _write_progress(newer_bad_restart, 28)
+    payloads = {
+        older_checkpoint: _checkpoint_payload(10588),
+        newer_checkpoint: _checkpoint_payload(28),
+    }
+    monkeypatch.setattr(
+        guardian,
+        "_load_checkpoint_payload",
+        lambda path: payloads[Path(path)],
+    )
+
+    run_name, start_mode = guardian._select_next_run(
+        output_root,
+        "active",
+        300000,
+        restart_from_random_boundary=False,
+        random_boundary_env_steps=1000,
+    )
+
+    assert run_name == "active-formal-20260529-010000"
+    assert start_mode == "resume_latest"
+
+
 def test_select_next_run_fresh_start_ignores_latest_unfinished_checkpoint(tmp_path):
     output_root = tmp_path / "training_runs"
     run_dir = output_root / "roundabout" / "active-formal-20260529-010000"
@@ -98,6 +132,22 @@ def test_select_next_run_fresh_start_ignores_latest_unfinished_checkpoint(tmp_pa
 
     assert run_name == "active"
     assert start_mode == "restart_formal_rl"
+
+
+def test_carla_actor_registry_traceback_is_recoverable(tmp_path):
+    log_path = tmp_path / "attempt.log"
+    log_path.write_text(
+        "\n".join(
+            [
+                "Traceback (most recent call last):",
+                "what(): Responding error from function set_actor_simulate_physics:",
+                "Actor could not be found in the registry.",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    assert guardian._is_recoverable(1, log_path)
 
 
 def test_random_boundary_materialization_is_disabled(monkeypatch, tmp_path):
