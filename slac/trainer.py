@@ -4455,12 +4455,31 @@ class Trainer:
 
     def _publish_formal_reward_canvas(self, canvas):
         display_manager = getattr(getattr(self, "env", None), "display_manager", None)
-        if display_manager is None:
-            return
         setter = getattr(display_manager, "set_overlay_image", None)
-        if setter is None:
+        display_active = False
+        if display_manager is not None:
+            display_active = (
+                getattr(display_manager, "render_enabled", lambda: False)()
+                or getattr(display_manager, "process_render_enabled", lambda: False)()
+            )
+        if display_active and setter is not None:
+            setter(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB))
+            if getattr(display_manager, "process_render_enabled", lambda: False)():
+                try:
+                    display_manager.render()
+                except Exception:
+                    pass
             return
-        setter(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB))
+        try:
+            cv2.imshow(self._formal_reward_window_name, canvas)
+            cv2.waitKey(1)
+        except Exception as exc:
+            if not getattr(self, "_formal_reward_window_error_logged", False):
+                self._formal_reward_window_error_logged = True
+                self._runtime_event(
+                    "formal_reward_window_unavailable",
+                    {"error": str(exc)},
+                )
 
     @staticmethod
     def _moving_average(values, window=20):
