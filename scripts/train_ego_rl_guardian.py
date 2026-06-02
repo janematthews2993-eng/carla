@@ -31,6 +31,14 @@ RECOVERABLE_MARKERS = (
     "killed",
     "localhost:2000",
 )
+FORCE_RECOVERABLE_MARKERS = (
+    "formal rl reset failed after terminal episode",
+    "carla reset traffic-manager setup timed out",
+    "carla reset traffic-manager timeout",
+    "rpc::timeout",
+    "set_actor_simulate_physics",
+    "actor could not be found in the registry",
+)
 CONTRACT_MISMATCH_MARKER = "reward/cost contract mismatch"
 NON_RECOVERABLE_MARKERS = (
     "formal rl environment model semantic contract mismatch",
@@ -119,6 +127,21 @@ def _is_complete(run_dir: Path, target_steps: int) -> bool:
     )
 
 
+def _latest_checkpoint_state(checkpoint: Path) -> tuple[bool, int] | None:
+    try:
+        payload = _load_checkpoint_payload(checkpoint)
+    except Exception:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    phase = str(payload.get("phase", ""))
+    progress = payload.get("progress", {})
+    if not phase and isinstance(progress, dict):
+        phase = str(progress.get("phase", ""))
+    is_formal = "formal" in phase or "rl" in phase
+    return is_formal, _checkpoint_env_step(payload)
+
+
 def _latest_unfinished_run(output_root: Path, run_prefix: str, target_steps: int) -> str | None:
     scenario_root = output_root / DEFAULT_SCENARIO
     if not scenario_root.is_dir():
@@ -134,14 +157,18 @@ def _latest_unfinished_run(output_root: Path, run_prefix: str, target_steps: int
         if not checkpoint.exists():
             continue
         progress = _load_progress(run_dir)
-        if not _is_formal_progress(progress):
+        checkpoint_state = _latest_checkpoint_state(checkpoint)
+        checkpoint_is_formal = bool(checkpoint_state and checkpoint_state[0])
+        if not _is_formal_progress(progress) and not checkpoint_is_formal:
             continue
         if not _run_matches_current_contract(run_dir, progress, current_contract_hash):
             continue
         progress_step = _progress_env_step(progress)
-        if progress_step >= int(target_steps):
+        checkpoint_step = int(checkpoint_state[1]) if checkpoint_state else 0
+        env_step = max(progress_step, checkpoint_step)
+        if env_step >= int(target_steps):
             continue
-        candidates.append((progress_step, checkpoint.stat().st_mtime, run_dir.name))
+        candidates.append((env_step, checkpoint.stat().st_mtime, run_dir.name))
     if not candidates:
         return None
     candidates.sort(reverse=True)
@@ -407,6 +434,8 @@ def _is_recoverable(returncode: int, log_path: Path) -> bool:
     if returncode == 0:
         return True
     text = _tail_text(log_path)
+    if any(marker in text for marker in FORCE_RECOVERABLE_MARKERS):
+        return True
     if any(marker in text for marker in NON_RECOVERABLE_MARKERS):
         return False
     return any(marker in text for marker in RECOVERABLE_MARKERS)

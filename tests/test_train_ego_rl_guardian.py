@@ -191,3 +191,36 @@ def test_contract_mismatch_archives_existing_boundary_target(tmp_path):
         (archived / "contract_mismatch_archive.json").read_text(encoding="utf-8")
     )
     assert marker["reason"] == guardian.CONTRACT_MISMATCH_MARKER
+
+
+def test_carla_reset_traceback_is_recoverable(tmp_path):
+    log_path = tmp_path / "attempt.log"
+    log_path.write_text(
+        "\n".join(
+            [
+                "Traceback (most recent call last):",
+                "RuntimeError: CARLA reset traffic-manager setup timed out "
+                "(attempt 3/3): rpc::timeout",
+                "RuntimeError: Formal RL reset failed after terminal episode; "
+                "diagnostics were attached to the last episode summary.",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    assert guardian._is_recoverable(1, log_path) is True
+
+
+def test_entry_guard_traceback_stays_non_recoverable(tmp_path):
+    log_path = tmp_path / "attempt.log"
+    log_path.write_text(
+        "\n".join(
+            [
+                "Traceback (most recent call last):",
+                "FORMAL_RL_ENTRY_GUARD=FAIL",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    assert guardian._is_recoverable(1, log_path) is False
