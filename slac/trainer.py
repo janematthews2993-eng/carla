@@ -1089,14 +1089,6 @@ class Trainer:
                     1.0,
                 )
             )
-            and high_throttle_turn_rate
-            >= float(
-                getattr(
-                    self,
-                    "formal_actor_health_guard_high_throttle_turn_rate",
-                    1.0,
-                )
-            )
         )
         short_bad_episode_pattern = (
             episode_bad_rate >= 0.95

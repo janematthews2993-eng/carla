@@ -53,7 +53,9 @@ def test_split_entrypoints_share_total_reward_contract_config():
 def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     monkeypatch.delenv(train_safe_common.SAFE_E2E_EXPECT_ENTRYPOINT_ENV, raising=False)
     monkeypatch.delenv(train_safe_common.SAFE_E2E_EXPECT_PHASE_ENV, raising=False)
-    args = _formal_args()
+    args = _formal_args(
+        ["--training-start-mode", "restart_formal_rl", "--no-resume-training"]
+    )
 
     train_safe_common._apply_visualization_defaults(args)
     train_safe_common._apply_training_start_mode(args)
@@ -1030,6 +1032,63 @@ def test_formal_actor_health_guard_allows_short_bad_episodes_without_action_coll
     assert trainer._formal_actor_guard_last_metrics["episode_bad_rate"] == pytest.approx(1.0)
     assert trainer._formal_actor_guard_last_metrics["saturated_action_rate"] == pytest.approx(0.0)
     assert trainer._formal_actor_guard_last_metrics["high_throttle_turn_rate"] == pytest.approx(0.0)
+
+
+def test_formal_actor_health_guard_pauses_short_directional_bad_actor_updates_without_high_throttle():
+    class DummyAlgo:
+        learning_steps_sac = 100
+
+    trainer = object.__new__(Trainer)
+    trainer.algo = DummyAlgo()
+    trainer.formal_actor_health_guard_enabled = True
+    trainer.formal_actor_health_guard_window = 8
+    trainer.formal_actor_health_guard_min_samples = 8
+    trainer.formal_actor_health_guard_min_actor_updates = 2
+    trainer.formal_actor_health_guard_bad_terminal_rate = 0.95
+    trainer.formal_actor_health_guard_saturated_action_rate = 0.95
+    trainer.formal_actor_health_guard_directional_bad_terminal_rate = 0.95
+    trainer.formal_actor_health_guard_directional_turn_rate = 0.65
+    trainer.formal_actor_health_guard_high_throttle_turn_rate = 0.95
+    trainer.formal_actor_health_guard_cooldown_sac_steps = 12
+    trainer._formal_actor_health_window = deque(maxlen=8)
+    trainer._formal_episode_window = deque(
+        (
+            {
+                "length": 20,
+                "offroad": 1.0,
+                "collision": 0.0,
+                "solid": 0.0,
+                "route_deviation": 0.0,
+            }
+            for _ in range(8)
+        ),
+        maxlen=50,
+    )
+    trainer._formal_actor_guard_cooldown_until_sac = 0
+    trainer._formal_actor_guard_last_reason = ""
+    trainer._formal_actor_guard_last_metrics = {}
+    trainer._formal_actor_updates_applied = 2
+    trainer._runtime_event = lambda *args, **kwargs: None
+
+    for _ in range(8):
+        trainer._update_formal_actor_health(
+            {
+                "terminal_reason": "off_drivable_road",
+                "control_throttle": 0.0,
+                "control_steer": -0.99,
+                "route_progress_delta": 0.20,
+                "speed_mps": 3.0,
+            }
+        )
+
+    allowed, active, reason = trainer._formal_actor_health_guard_state()
+    info = trainer._formal_actor_health_guard_info()
+
+    assert allowed is False
+    assert active is True
+    assert "recent_short_failure_directional_turn" in reason
+    assert info["formal_actor_health_directional_turn_rate"] == pytest.approx(1.0)
+    assert info["formal_actor_health_high_throttle_turn_rate"] == pytest.approx(0.0)
 
 
 def test_formal_resume_enforces_configured_optimizer_lrs_from_legacy_checkpoint():
