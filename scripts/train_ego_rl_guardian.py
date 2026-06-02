@@ -513,13 +513,14 @@ def main(argv: list[str] | None = None) -> int:
     if preflight_code != 0:
         return preflight_code
 
+    fresh_start_next = bool(args.fresh_start)
     while True:
         completion_prefix = (
             _boundary_run_name(args.run_name, args.random_boundary_env_steps)
             if args.restart_from_random_boundary
             else args.run_name
         )
-        if not args.fresh_start:
+        if not fresh_start_next:
             completed_run = _latest_completed_run(
                 args.output_root,
                 completion_prefix,
@@ -536,8 +537,9 @@ def main(argv: list[str] | None = None) -> int:
             args.target_steps,
             args.restart_from_random_boundary,
             args.random_boundary_env_steps,
-            fresh_start=bool(args.fresh_start),
+            fresh_start=fresh_start_next,
         )
+        fresh_start_next = False
         run_dir = _latest_run_dir(args.output_root, run_name)
 
         attempt += 1
