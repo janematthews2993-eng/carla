@@ -63,6 +63,53 @@ def _is_formal_progress(progress: dict | None) -> bool:
     return "formal" in phase or "rl" in phase
 
 
+def _current_envmodel_contract_hash() -> str | None:
+    try:
+        import envparameter as envcfg  # noqa: PLC0415
+
+        metadata_path = Path(envcfg.USER_ENV_MODEL_DIR) / "metadata.json"
+        with metadata_path.open(encoding="utf-8") as f:
+            metadata = json.load(f)
+    except (OSError, RuntimeError, json.JSONDecodeError):
+        return None
+    contract_hash = metadata.get("training_contract_hash")
+    return str(contract_hash) if contract_hash else None
+
+
+def _run_contract_hash(run_dir: Path, progress: dict | None) -> str | None:
+    if progress:
+        progress_hash = progress.get("training_contract_hash")
+        if progress_hash:
+            return str(progress_hash)
+    contract_path = run_dir / "reward_cost_contract.json"
+    try:
+        with contract_path.open(encoding="utf-8") as f:
+            contract = json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return None
+    contract_hash = contract.get("sha256")
+    return str(contract_hash) if contract_hash else None
+
+
+def _run_matches_current_contract(
+    run_dir: Path,
+    progress: dict | None,
+    current_contract_hash: str | None,
+) -> bool:
+    if not current_contract_hash:
+        return True
+    return _run_contract_hash(run_dir, progress) == current_contract_hash
+
+
+def _contract_filter_hash_for_output_root(output_root: Path) -> str | None:
+    try:
+        if output_root.resolve() != DEFAULT_OUTPUT_ROOT.resolve():
+            return None
+    except OSError:
+        return None
+    return _current_envmodel_contract_hash()
+
+
 def _is_complete(run_dir: Path, target_steps: int) -> bool:
     progress = _load_progress(run_dir)
     return (
@@ -76,6 +123,7 @@ def _latest_unfinished_run(output_root: Path, run_prefix: str, target_steps: int
     scenario_root = output_root / DEFAULT_SCENARIO
     if not scenario_root.is_dir():
         return None
+    current_contract_hash = _contract_filter_hash_for_output_root(output_root)
     candidates: list[tuple[int, float, str]] = []
     for run_dir in scenario_root.iterdir():
         if not run_dir.is_dir():
@@ -87,6 +135,8 @@ def _latest_unfinished_run(output_root: Path, run_prefix: str, target_steps: int
             continue
         progress = _load_progress(run_dir)
         if not _is_formal_progress(progress):
+            continue
+        if not _run_matches_current_contract(run_dir, progress, current_contract_hash):
             continue
         progress_step = _progress_env_step(progress)
         if progress_step >= int(target_steps):
@@ -102,6 +152,7 @@ def _latest_completed_run(output_root: Path, run_prefix: str, target_steps: int)
     scenario_root = output_root / DEFAULT_SCENARIO
     if not scenario_root.is_dir():
         return None
+    current_contract_hash = _contract_filter_hash_for_output_root(output_root)
     candidates: list[tuple[float, str]] = []
     for run_dir in scenario_root.iterdir():
         if not run_dir.is_dir():
@@ -112,6 +163,7 @@ def _latest_completed_run(output_root: Path, run_prefix: str, target_steps: int)
         if (
             progress is not None
             and progress.get("phase") == "formal_rl_training_complete"
+            and _run_matches_current_contract(run_dir, progress, current_contract_hash)
             and _progress_env_step(progress) >= int(target_steps)
         ):
             candidates.append(((run_dir / "results" / "progress.json").stat().st_mtime, run_dir.name))
