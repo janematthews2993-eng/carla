@@ -544,7 +544,7 @@ USER_RESET_START_SPEED = 0.0
 
 # Ego 连续动作范围：加速度单位 m/s^2，转向为 CARLA steer 归一化值。
 USER_CONTINUOUS_ACCEL_RANGE = [-3.0, 3.0]
-USER_CONTINUOUS_STEER_RANGE = [-1.0, 1.0]
+USER_CONTINUOUS_STEER_RANGE = [-0.5, 0.5]
 
 # replay 中动作的来源：记录最终实际执行动作，正式 RL 必须与 envmodel 一致。
 USER_REPLAY_ACTION_SOURCE = "normalized_mean_executed_action_over_action_repeat"

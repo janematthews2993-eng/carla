@@ -1094,7 +1094,7 @@ def _validate_formal_runtime_envmodel_binding_for(
         errors.append(
             f"continuous_accel_range={env_params.get('continuous_accel_range')}"
         )
-    if list(env_params.get("continuous_steer_range", [])) != [-1.0, 1.0]:
+    if list(env_params.get("continuous_steer_range", [])) != [-0.5, 0.5]:
         errors.append(
             f"continuous_steer_range={env_params.get('continuous_steer_range')}"
         )
