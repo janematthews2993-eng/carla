@@ -181,11 +181,11 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_failure_warning_interval_env_steps"]
         == train_ego_rl.USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS
     )
-    assert train_ego_rl.USER_CHECKPOINT_INTERVAL == 100000
+    assert train_ego_rl.USER_CHECKPOINT_INTERVAL == 20000
     assert args.checkpoint_interval == envcfg._resolved_checkpoint_interval(
         train_ego_rl.USER_RUNTIME_CONFIG
     )
-    assert args.checkpoint_interval == 100000
+    assert args.checkpoint_interval == 20000
     assert args.console_progress_only is True
     assert os.path.realpath(args.env_model_dir) == os.path.realpath(
         os.path.join(ROOT_DIR, "envmodel")
