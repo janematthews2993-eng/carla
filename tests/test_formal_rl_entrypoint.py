@@ -1091,6 +1091,62 @@ def test_formal_actor_health_guard_pauses_short_directional_bad_actor_updates_wi
     assert info["formal_actor_health_high_throttle_turn_rate"] == pytest.approx(0.0)
 
 
+def test_formal_actor_health_guard_pauses_short_alternating_large_turn_bad_actor_updates():
+    class DummyAlgo:
+        learning_steps_sac = 100
+
+    trainer = object.__new__(Trainer)
+    trainer.algo = DummyAlgo()
+    trainer.formal_actor_health_guard_enabled = True
+    trainer.formal_actor_health_guard_window = 8
+    trainer.formal_actor_health_guard_min_samples = 8
+    trainer.formal_actor_health_guard_min_actor_updates = 2
+    trainer.formal_actor_health_guard_bad_terminal_rate = 0.95
+    trainer.formal_actor_health_guard_saturated_action_rate = 0.95
+    trainer.formal_actor_health_guard_directional_bad_terminal_rate = 0.95
+    trainer.formal_actor_health_guard_directional_turn_rate = 0.65
+    trainer.formal_actor_health_guard_high_throttle_turn_rate = 0.95
+    trainer.formal_actor_health_guard_cooldown_sac_steps = 12
+    trainer._formal_actor_health_window = deque(maxlen=8)
+    trainer._formal_episode_window = deque(
+        (
+            {
+                "length": 18,
+                "offroad": 1.0,
+                "collision": 0.0,
+                "solid": 0.0,
+                "route_deviation": 0.0,
+            }
+            for _ in range(8)
+        ),
+        maxlen=50,
+    )
+    trainer._formal_actor_guard_cooldown_until_sac = 0
+    trainer._formal_actor_guard_last_reason = ""
+    trainer._formal_actor_guard_last_metrics = {}
+    trainer._formal_actor_updates_applied = 2
+    trainer._runtime_event = lambda *args, **kwargs: None
+
+    for steer in (-0.99, 0.99) * 4:
+        trainer._update_formal_actor_health(
+            {
+                "terminal_reason": "off_drivable_road",
+                "control_throttle": 0.0,
+                "control_steer": steer,
+                "route_progress_delta": 0.20,
+                "speed_mps": 3.0,
+            }
+        )
+
+    allowed, active, reason = trainer._formal_actor_health_guard_state()
+
+    assert allowed is False
+    assert active is True
+    assert "recent_short_failure_large_turn" in reason
+    assert trainer._formal_actor_guard_last_metrics["large_turn_rate"] == pytest.approx(1.0)
+    assert trainer._formal_actor_guard_last_metrics["directional_turn_rate"] == pytest.approx(0.5)
+
+
 def test_formal_resume_enforces_configured_optimizer_lrs_from_legacy_checkpoint():
     def _adam_with_scheduler(lr):
         param = torch.nn.Parameter(torch.zeros(()))

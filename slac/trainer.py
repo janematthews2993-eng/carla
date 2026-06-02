@@ -923,6 +923,7 @@ class Trainer:
         saturated_action = throttle >= 0.85 and steer >= 0.70
         left_turn = signed_steer <= -0.35
         right_turn = signed_steer >= 0.35
+        large_turn = left_turn or right_turn
         high_throttle_turn = throttle >= 0.65 and (left_turn or right_turn)
         low_progress = progress_delta <= 0.03 and speed_mps <= 0.80
         health_window = getattr(self, "_formal_actor_health_window", None)
@@ -932,6 +933,7 @@ class Trainer:
             {
                 "bad_terminal": float(bad_terminal),
                 "saturated_action": float(saturated_action),
+                "large_turn": float(large_turn),
                 "left_turn": float(left_turn),
                 "right_turn": float(right_turn),
                 "high_throttle_left_turn": float(throttle >= 0.65 and left_turn),
@@ -970,6 +972,7 @@ class Trainer:
         )
         left_turn_rate = float(np.mean([row["left_turn"] for row in window]))
         right_turn_rate = float(np.mean([row["right_turn"] for row in window]))
+        large_turn_rate = float(np.mean([row["large_turn"] for row in window]))
         directional_turn_rate = max(left_turn_rate, right_turn_rate)
         high_throttle_left_turn_rate = float(
             np.mean([row["high_throttle_left_turn"] for row in window])
@@ -1018,6 +1021,7 @@ class Trainer:
         self._formal_actor_guard_last_metrics = {
             "bad_terminal_rate": bad_terminal_rate,
             "saturated_action_rate": saturated_action_rate,
+            "large_turn_rate": large_turn_rate,
             "directional_turn_rate": directional_turn_rate,
             "high_throttle_turn_rate": high_throttle_turn_rate,
             "low_progress_rate": low_progress_rate,
@@ -1090,6 +1094,18 @@ class Trainer:
                 )
             )
         )
+        recent_short_large_turn_collapse = (
+            recent_short_bad_rate >= 0.75
+            and recent_short_median_length <= 35.0
+            and large_turn_rate
+            >= float(
+                getattr(
+                    self,
+                    "formal_actor_health_guard_directional_turn_rate",
+                    1.0,
+                )
+            )
+        )
         short_bad_episode_pattern = (
             episode_bad_rate >= 0.95
             and episode_length_median <= 60.0
@@ -1106,6 +1122,7 @@ class Trainer:
             or episode_failure_collapse
             or recent_short_failure_collapse
             or recent_short_directional_collapse
+            or recent_short_large_turn_collapse
         ):
             if saturated_collapse:
                 reason_prefix = "bad_terminal_and_saturated_action_rates"
@@ -1117,12 +1134,15 @@ class Trainer:
                 reason_prefix = "low_progress_action_collapse"
             elif recent_short_failure_collapse:
                 reason_prefix = "recent_short_failure_action_collapse"
-            else:
+            elif recent_short_directional_collapse:
                 reason_prefix = "recent_short_failure_directional_turn"
+            else:
+                reason_prefix = "recent_short_failure_large_turn"
             reason = (
                 f"{reason_prefix} "
                 f"bad_terminal_rate={bad_terminal_rate:.3f} "
                 f"saturated_action_rate={saturated_action_rate:.3f} "
+                f"large_turn_rate={large_turn_rate:.3f} "
                 f"directional_turn_rate={directional_turn_rate:.3f} "
                 f"high_throttle_turn_rate={high_throttle_turn_rate:.3f} "
                 f"low_progress_rate={low_progress_rate:.3f} "
@@ -1148,6 +1168,7 @@ class Trainer:
                     "actor_updates_applied": int(self._formal_actor_updates_applied),
                     "bad_terminal_rate": bad_terminal_rate,
                     "saturated_action_rate": saturated_action_rate,
+                    "large_turn_rate": large_turn_rate,
                     "directional_turn_rate": directional_turn_rate,
                     "high_throttle_turn_rate": high_throttle_turn_rate,
                     "low_progress_rate": low_progress_rate,
