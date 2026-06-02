@@ -910,6 +910,18 @@ def _apply_training_start_mode(args):
                 "正式训练必须使用 restart_formal_rl 或 resume_latest。"
             )
         if args.training_start_mode == "resume_latest":
+            resume_run_name = envcfg.latest_unfinished_formal_run_name(vars(args))
+            if resume_run_name is None:
+                raise RuntimeError(
+                    "resume_latest requested, but no unfinished formal RL "
+                    "checkpoint was found for the current envmodel contract."
+                )
+            if resume_run_name != args.run_name:
+                print(
+                    "Resolved formal RL resume run: "
+                    f"{args.run_name} -> {resume_run_name}"
+                )
+                args.run_name = resume_run_name
             args.resume_training = True
             return
         if args.resume_training is not None:

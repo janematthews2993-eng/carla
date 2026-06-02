@@ -2626,6 +2626,11 @@ def _latest_unfinished_run_name(runtime_config):
     return candidates[0][1]
 
 
+def latest_unfinished_formal_run_name(runtime_config=None):
+    runtime = runtime_config or make_formal_rl_runtime_config()
+    return _latest_unfinished_run_name(runtime)
+
+
 def resolve_formal_run_defaults(runtime_config):
     start_mode = _selected_training_start_mode(runtime_config)
     if start_mode == "restart_formal_rl":
