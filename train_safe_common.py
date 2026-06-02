@@ -245,7 +245,7 @@ def _validate_runtime_entrypoint_guard(args):
         errors.append("play=True")
     if args.scenario != "roundabout":
         errors.append(f"scenario={args.scenario}")
-    if args.training_start_mode != "restart_formal_rl":
+    if args.training_start_mode not in {"restart_formal_rl", "resume_latest"}:
         errors.append(f"training_start_mode={args.training_start_mode}")
     if int(args.initial_collection_steps) != 0:
         errors.append(f"initial_collection_steps={args.initial_collection_steps}")
