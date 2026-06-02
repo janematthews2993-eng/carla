@@ -45,6 +45,20 @@ def test_process_publish_drops_old_frame_without_blocking():
     assert display._frame_queue.qsize() == 1
 
 
+def test_process_compose_appends_single_window_metrics_overlay():
+    display = object.__new__(DisplayManager)
+    display.window_size = [4, 4]
+    display.grid_size = [1, 1]
+    display.sensor_list = []
+
+    display.set_overlay_image(np.full((8, 12, 3), 200, dtype=np.uint8))
+    frame = display._compose_frame()
+
+    assert frame.shape[0] == 4
+    assert frame.shape[1] > 4
+    assert np.any(frame[:, 4:, :] == 200)
+
+
 def test_process_mode_falls_back_to_direct(monkeypatch):
     called = {"direct": False}
 

@@ -16,7 +16,6 @@ import envparameter as envcfg
 import train_ego_rl
 import train_env_model
 import train_safe_common
-import slac.trainer as trainer_module
 from slac.algo import LatentPolicySafetyCriticSlac, _formal_actor_lr
 from slac.trainer import Trainer
 
@@ -1320,6 +1319,16 @@ def test_formal_reward_window_draws_reward_average_and_episode_length(monkeypatc
     trainer._formal_total_reward_history = []
     trainer._formal_reward_window_name = "Formal RL Total Reward"
     trainer._formal_reward_window_ready = False
+    overlays = []
+
+    class DisplayManager:
+        def set_overlay_image(self, image):
+            overlays.append(image)
+
+    class Env:
+        display_manager = DisplayManager()
+
+    trainer.env = Env()
     calls = []
 
     def draw_curve(self, canvas, values, **kwargs):
@@ -1335,13 +1344,12 @@ def test_formal_reward_window_draws_reward_average_and_episode_length(monkeypatc
         )
 
     monkeypatch.setattr(Trainer, "_draw_episode_curve", draw_curve)
-    monkeypatch.setattr(trainer_module.cv2, "namedWindow", lambda *args, **kwargs: None)
-    monkeypatch.setattr(trainer_module.cv2, "imshow", lambda *args, **kwargs: None)
-    monkeypatch.setattr(trainer_module.cv2, "waitKey", lambda *args, **kwargs: None)
 
     trainer._update_formal_reward_window(100, reward_return=12.5, episode_length=88)
 
     assert trainer._formal_reward_window_ready is True
+    assert len(overlays) == 1
+    assert overlays[0].shape == (520, 920, 3)
     assert trainer._formal_total_reward_history == [(100, 12.5, 88.0)]
     assert calls == [
         {

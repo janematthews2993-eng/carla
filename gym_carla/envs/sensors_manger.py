@@ -121,6 +121,8 @@ def _pygame_display_worker(frame_queue, stop_event, fps_value, frame_count_value
             if latest_frame is not None:
                 frame = np.ascontiguousarray(latest_frame)
                 surface_size = (int(frame.shape[0]), int(frame.shape[1]))
+                if display.get_size() != surface_size:
+                    display = pygame.display.set_mode(surface_size, pygame.SHOWN)
                 if surface is None or surface.get_size() != surface_size:
                     surface = pygame.Surface(surface_size).convert()
                 pygame.surfarray.blit_array(surface, frame)
@@ -170,6 +172,7 @@ class DisplayManager:
         self._display_frame_count_value = None
         self._publish_frame_count = 0
         self._dropped_frame_count = 0
+        self._overlay_image = None
         self._direct_render_count = 0
         self._direct_fps = 0.0
         self._direct_fps_window_start = time.monotonic()
@@ -255,6 +258,16 @@ class DisplayManager:
     def get_sensor_list(self):
         return self.sensor_list
 
+    def set_overlay_image(self, image):
+        if image is None:
+            self._overlay_image = None
+            return
+        image = np.asarray(image, dtype=np.uint8)
+        if image.ndim != 3 or image.shape[2] < 3:
+            self._overlay_image = None
+            return
+        self._overlay_image = np.ascontiguousarray(image[:, :, :3])
+
     def render(self):
         if not self.enabled or self.render_mode == self.OFF_RENDER_MODE:
             return
@@ -329,7 +342,32 @@ class DisplayManager:
             if x1 <= x0 or y1 <= y0:
                 continue
             frame[x0:x1, y0:y1, :] = image[: x1 - x0, : y1 - y0, :3]
-        return np.ascontiguousarray(frame)
+        return self._append_overlay(frame)
+
+    def _append_overlay(self, frame):
+        overlay = getattr(self, "_overlay_image", None)
+        if overlay is None:
+            return np.ascontiguousarray(frame)
+        try:
+            import cv2
+
+            target_width = int(frame.shape[0])
+            target_height = max(180, min(int(frame.shape[1]), int(frame.shape[1] * 0.72)))
+            resized = cv2.resize(
+                overlay,
+                (target_width, target_height),
+                interpolation=cv2.INTER_AREA,
+            )
+            resized = np.transpose(resized, (1, 0, 2))
+            combined = np.zeros(
+                (int(frame.shape[0]), int(frame.shape[1]) + target_height, 3),
+                dtype=np.uint8,
+            )
+            combined[:, : int(frame.shape[1]), :] = frame
+            combined[:, int(frame.shape[1]) :, :] = resized
+            return np.ascontiguousarray(combined)
+        except Exception:
+            return np.ascontiguousarray(frame)
 
     def _publish_frame(self):
         if self._frame_queue is None or not self._process_alive():

@@ -885,12 +885,6 @@ class Trainer:
                             ) + 1
             except Exception:
                 pass
-        if bool(getattr(self, "_formal_reward_window_ready", False)):
-            try:
-                cv2.waitKey(1)
-            except cv2.error:
-                pass
-
     @staticmethod
     def _formal_info_float(info, name, default=0.0):
         try:
@@ -4378,16 +4372,17 @@ class Trainer:
                 moving_average_label=None,
             )
 
-        try:
-            if not self._formal_reward_window_ready:
-                cv2.namedWindow(self._formal_reward_window_name, cv2.WINDOW_NORMAL)
-                self._formal_reward_window_ready = True
-            cv2.imshow(self._formal_reward_window_name, canvas)
-            cv2.waitKey(1)
-        except cv2.error as exc:
-            raise RuntimeError(
-                "Formal RL total_reward 窗口已在 envparameter.py 开启，但 OpenCV 无法创建窗口。"
-            ) from exc
+        self._publish_formal_reward_canvas(canvas)
+        self._formal_reward_window_ready = True
+
+    def _publish_formal_reward_canvas(self, canvas):
+        display_manager = getattr(getattr(self, "env", None), "display_manager", None)
+        if display_manager is None:
+            return
+        setter = getattr(display_manager, "set_overlay_image", None)
+        if setter is None:
+            return
+        setter(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB))
 
     @staticmethod
     def _moving_average(values, window=20):
@@ -4548,7 +4543,7 @@ class Trainer:
         )
 
     def close_visualization_windows(self):
-        if not (self.show_opencv_display or self._formal_reward_window_ready):
+        if not self.show_opencv_display:
             return
         try:
             cv2.destroyAllWindows()
