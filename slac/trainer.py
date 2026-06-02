@@ -922,16 +922,23 @@ class Trainer:
             or info.get("solid_or_offroad_wheel", False)
         )
         throttle = self._formal_info_float(info, "control_throttle")
+        raw_accel = abs(self._formal_info_float(info, "raw_executed_action_accel"))
         signed_steer = self._formal_info_float(info, "control_steer")
         steer = abs(signed_steer)
         progress_delta = self._formal_info_float(info, "route_progress_delta")
         speed_mps = self._formal_info_float(info, "speed_mps")
+        policy_steer_limit = abs(self._formal_info_float(info, "policy_steer_limit"))
+        if policy_steer_limit <= 0.0:
+            policy_steer_limit = abs(
+                float(getattr(self.algo, "formal_steer_limit", 1.0))
+            )
+        turn_threshold = max(0.08, min(0.35, 0.50 * policy_steer_limit))
         saturated_action = throttle >= 0.85 and steer >= 0.70
-        high_throttle = throttle >= 0.85
-        left_turn = signed_steer <= -0.35
-        right_turn = signed_steer >= 0.35
+        high_throttle = throttle >= 0.85 or raw_accel >= 1.0
+        left_turn = signed_steer <= -turn_threshold
+        right_turn = signed_steer >= turn_threshold
         large_turn = left_turn or right_turn
-        high_throttle_turn = throttle >= 0.65 and (left_turn or right_turn)
+        high_throttle_turn = high_throttle and (left_turn or right_turn)
         cost_breakdown = info.get("formal_cost_breakdown", {})
         cost_fast = (
             self._formal_info_float(cost_breakdown, "cost_fast")
@@ -959,8 +966,9 @@ class Trainer:
                 "left_turn": float(left_turn),
                 "right_turn": float(right_turn),
                 "high_throttle": float(high_throttle),
-                "high_throttle_left_turn": float(throttle >= 0.65 and left_turn),
-                "high_throttle_right_turn": float(throttle >= 0.65 and right_turn),
+                "turn_threshold": float(turn_threshold),
+                "high_throttle_left_turn": float(high_throttle and left_turn),
+                "high_throttle_right_turn": float(high_throttle and right_turn),
                 "high_throttle_turn": float(high_throttle_turn),
                 "overspeed": float(overspeed),
                 "high_throttle_overspeed": float(high_throttle and overspeed),
@@ -1159,6 +1167,12 @@ class Trainer:
             recent_short_bad_rate >= 0.75
             and recent_short_median_length <= 35.0
         )
+        recent_short_bad_episode_collapse = (
+            recent_short_bad_rate >= 0.75
+            and recent_short_median_length <= 70.0
+            and bad_terminal_rate
+            >= float(getattr(self, "formal_actor_health_guard_bad_terminal_rate", 1.0))
+        )
         if (
             saturated_collapse
             or high_throttle_overspeed_collapse
@@ -1166,6 +1180,7 @@ class Trainer:
             or low_progress_collapse
             or episode_failure_collapse
             or recent_short_failure_collapse
+            or recent_short_bad_episode_collapse
             or recent_short_directional_collapse
             or recent_short_large_turn_collapse
             or recent_short_high_throttle_collapse
@@ -1182,6 +1197,8 @@ class Trainer:
                 reason_prefix = "low_progress_action_collapse"
             elif recent_short_failure_collapse:
                 reason_prefix = "recent_short_failure_action_collapse"
+            elif recent_short_bad_episode_collapse:
+                reason_prefix = "recent_short_bad_episode_collapse"
             elif recent_short_directional_collapse:
                 reason_prefix = "recent_short_failure_directional_turn"
             elif recent_short_high_throttle_collapse:
