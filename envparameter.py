@@ -2583,12 +2583,22 @@ def _run_name_matches_user_prefix(run_name, runtime_config):
     return run_name == user_run_name or run_name.startswith(f"{user_run_name}-")
 
 
+def _current_envmodel_contract_hash():
+    try:
+        metadata = load_environment_model_metadata()
+    except RuntimeError:
+        return None
+    contract_hash = metadata.get("training_contract_hash")
+    return str(contract_hash) if contract_hash else None
+
+
 def _latest_unfinished_run_name(runtime_config):
     scenario_root = os.path.join(
         _runtime_value(runtime_config, "output_root"), "roundabout"
     )
     if not os.path.isdir(scenario_root):
         return None
+    current_contract_hash = _current_envmodel_contract_hash()
     candidates = []
     for run_name in os.listdir(scenario_root):
         if not _run_name_matches_user_prefix(run_name, runtime_config):
@@ -2602,6 +2612,9 @@ def _latest_unfinished_run_name(runtime_config):
             with open(progress_path, encoding="utf-8") as f:
                 progress = json.load(f)
         except (OSError, json.JSONDecodeError):
+            continue
+        progress_contract_hash = progress.get("training_contract_hash")
+        if current_contract_hash and progress_contract_hash != current_contract_hash:
             continue
         if _progress_is_formal_rl(progress) and _progress_is_unfinished(
             progress, runtime_config

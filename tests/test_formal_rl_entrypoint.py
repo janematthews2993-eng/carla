@@ -64,8 +64,8 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     train_safe_common._validate_split_training_entrypoint_config(args, config)
 
     assert args.training_phase == "formal_rl"
-    assert args.training_start_mode == "resume_latest"
-    assert args.resume_training is True
+    assert args.training_start_mode == "restart_formal_rl"
+    assert args.resume_training is False
     assert args.initial_collection_steps == 0
     assert args.initial_learning_steps == 0
     assert config["num_steps"] == 300000
@@ -199,17 +199,19 @@ def test_formal_rl_static_lock_accepts_neutral_actor_controls():
     train_ego_rl._validate_formal_rl_static_locks()
 
 
-def test_train_ego_rl_default_button_starts_fresh_formal_rl():
-    assert train_ego_rl.USER_RL_TRAINING_START_BUTTON == 1
+def test_train_ego_rl_default_button_prefers_checkpoint_resume():
+    assert train_ego_rl.USER_RL_TRAINING_START_BUTTON == 2
     assert train_ego_rl.USER_RL_TRAINING_START_BUTTON_OPTIONS == {
         1: "restart_formal_rl",
         2: "resume_latest_unfinished",
     }
-    assert train_ego_rl.USER_CLI_DEFAULTS["training_start_mode"] == "restart_formal_rl"
-    assert train_ego_rl.USER_CLI_DEFAULTS["resume_training"] is False
 
 
-def test_train_ego_rl_button_two_resumes_latest_unfinished_checkpoint(tmp_path):
+def test_train_ego_rl_button_two_resumes_latest_matching_checkpoint(
+    monkeypatch,
+    tmp_path,
+):
+    monkeypatch.setattr(envcfg, "_current_envmodel_contract_hash", lambda: "current")
     runtime_config = dict(
         train_ego_rl.USER_RUNTIME_CONFIG,
         output_root=str(tmp_path),
@@ -219,10 +221,11 @@ def test_train_ego_rl_button_two_resumes_latest_unfinished_checkpoint(tmp_path):
         rl_training_start_button_options=train_ego_rl.USER_RL_TRAINING_START_BUTTON_OPTIONS,
     )
 
-    for run_name, step, mtime in (
-        ("active-formal-old", 40, 1000),
-        ("active-formal-new", 60, 2000),
-        ("other-formal-new", 160, 3000),
+    for run_name, step, mtime, contract_hash in (
+        ("active-formal-old", 40, 1000, "current"),
+        ("active-formal-new", 60, 2000, "current"),
+        ("active-formal-incompatible", 60, 3000, "old"),
+        ("other-formal-new", 60, 4000, "current"),
     ):
         run_dir = tmp_path / "roundabout" / run_name
         checkpoint_path = run_dir / "checkpoints" / "latest.pt"
@@ -235,6 +238,7 @@ def test_train_ego_rl_button_two_resumes_latest_unfinished_checkpoint(tmp_path):
                 {
                     "phase": "formal_rl_training",
                     "formal_rl_env_step": step,
+                    "training_contract_hash": contract_hash,
                 }
             ),
             encoding="utf-8",
