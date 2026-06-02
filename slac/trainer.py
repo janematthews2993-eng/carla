@@ -411,7 +411,10 @@ class Trainer:
             "bad_terminal_rate": 0.0,
             "saturated_action_rate": 0.0,
             "directional_turn_rate": 0.0,
+            "high_throttle_rate": 0.0,
             "high_throttle_turn_rate": 0.0,
+            "overspeed_rate": 0.0,
+            "high_throttle_overspeed_rate": 0.0,
         }
         self._formal_actor_updates_applied = 0
         self._last_formal_failure_warning_step = -10**12
@@ -624,7 +627,10 @@ class Trainer:
             "formal_actor_health_bad_terminal_rate",
             "formal_actor_health_saturated_action_rate",
             "formal_actor_health_directional_turn_rate",
+            "formal_actor_health_high_throttle_rate",
             "formal_actor_health_high_throttle_turn_rate",
+            "formal_actor_health_overspeed_rate",
+            "formal_actor_health_high_throttle_overspeed_rate",
             "formal_actor_health_recent_short_bad_rate",
             "formal_actor_health_recent_short_median_length",
             "formal_actor_health_cooldown_remaining_sac",
@@ -921,10 +927,26 @@ class Trainer:
         progress_delta = self._formal_info_float(info, "route_progress_delta")
         speed_mps = self._formal_info_float(info, "speed_mps")
         saturated_action = throttle >= 0.85 and steer >= 0.70
+        high_throttle = throttle >= 0.85
         left_turn = signed_steer <= -0.35
         right_turn = signed_steer >= 0.35
         large_turn = left_turn or right_turn
         high_throttle_turn = throttle >= 0.65 and (left_turn or right_turn)
+        cost_breakdown = info.get("formal_cost_breakdown", {})
+        cost_fast = (
+            self._formal_info_float(cost_breakdown, "cost_fast")
+            if isinstance(cost_breakdown, dict)
+            else 0.0
+        )
+        target_speed_mps = self._formal_info_float(info, "target_speed_mps")
+        speed_margin_mps = max(0.25, 0.05 * target_speed_mps)
+        overspeed = bool(
+            cost_fast > 1e-6
+            or (
+                target_speed_mps > 0.0
+                and speed_mps >= target_speed_mps + speed_margin_mps
+            )
+        )
         low_progress = progress_delta <= 0.03 and speed_mps <= 0.80
         health_window = getattr(self, "_formal_actor_health_window", None)
         if health_window is None:
@@ -936,9 +958,12 @@ class Trainer:
                 "large_turn": float(large_turn),
                 "left_turn": float(left_turn),
                 "right_turn": float(right_turn),
+                "high_throttle": float(high_throttle),
                 "high_throttle_left_turn": float(throttle >= 0.65 and left_turn),
                 "high_throttle_right_turn": float(throttle >= 0.65 and right_turn),
                 "high_throttle_turn": float(high_throttle_turn),
+                "overspeed": float(overspeed),
+                "high_throttle_overspeed": float(high_throttle and overspeed),
                 "low_progress": float(low_progress),
             }
         )
@@ -974,6 +999,9 @@ class Trainer:
         right_turn_rate = float(np.mean([row["right_turn"] for row in window]))
         large_turn_rate = float(np.mean([row["large_turn"] for row in window]))
         directional_turn_rate = max(left_turn_rate, right_turn_rate)
+        high_throttle_rate = float(
+            np.mean([row.get("high_throttle", 0.0) for row in window])
+        )
         high_throttle_left_turn_rate = float(
             np.mean([row["high_throttle_left_turn"] for row in window])
         )
@@ -983,6 +1011,10 @@ class Trainer:
         high_throttle_turn_rate = max(
             high_throttle_left_turn_rate,
             high_throttle_right_turn_rate,
+        )
+        overspeed_rate = float(np.mean([row.get("overspeed", 0.0) for row in window]))
+        high_throttle_overspeed_rate = float(
+            np.mean([row.get("high_throttle_overspeed", 0.0) for row in window])
         )
         low_progress_rate = float(np.mean([row["low_progress"] for row in window]))
         recent_episodes = list(getattr(self, "_formal_episode_window", ()))
@@ -1023,7 +1055,10 @@ class Trainer:
             "saturated_action_rate": saturated_action_rate,
             "large_turn_rate": large_turn_rate,
             "directional_turn_rate": directional_turn_rate,
+            "high_throttle_rate": high_throttle_rate,
             "high_throttle_turn_rate": high_throttle_turn_rate,
+            "overspeed_rate": overspeed_rate,
+            "high_throttle_overspeed_rate": high_throttle_overspeed_rate,
             "low_progress_rate": low_progress_rate,
             "episode_bad_rate": episode_bad_rate,
             "episode_length_median": episode_length_median,
@@ -1038,6 +1073,15 @@ class Trainer:
             >= float(
                 getattr(self, "formal_actor_health_guard_saturated_action_rate", 1.0)
             )
+        )
+        high_throttle_threshold = float(
+            getattr(self, "formal_actor_health_guard_high_throttle_turn_rate", 1.0)
+        )
+        high_throttle_overspeed_collapse = (
+            bad_terminal_rate
+            >= float(getattr(self, "formal_actor_health_guard_bad_terminal_rate", 1.0))
+            and high_throttle_rate >= high_throttle_threshold
+            and high_throttle_overspeed_rate >= min(0.25, high_throttle_threshold)
         )
         directional_collapse = (
             bad_terminal_rate
@@ -1057,16 +1101,11 @@ class Trainer:
                 )
             )
             and high_throttle_turn_rate
-            >= float(
-                getattr(
-                    self,
-                    "formal_actor_health_guard_high_throttle_turn_rate",
-                    1.0,
-                )
-            )
+            >= high_throttle_threshold
         )
         action_collapse_signal = (
             saturated_collapse
+            or high_throttle_overspeed_collapse
             or directional_collapse
             or low_progress_rate >= 0.80
         )
@@ -1106,6 +1145,11 @@ class Trainer:
                 )
             )
         )
+        recent_short_high_throttle_collapse = (
+            recent_short_bad_rate >= 0.75
+            and recent_short_median_length <= 35.0
+            and high_throttle_rate >= high_throttle_threshold
+        )
         short_bad_episode_pattern = (
             episode_bad_rate >= 0.95
             and episode_length_median <= 60.0
@@ -1117,15 +1161,19 @@ class Trainer:
         )
         if (
             saturated_collapse
+            or high_throttle_overspeed_collapse
             or directional_collapse
             or low_progress_collapse
             or episode_failure_collapse
             or recent_short_failure_collapse
             or recent_short_directional_collapse
             or recent_short_large_turn_collapse
+            or recent_short_high_throttle_collapse
         ):
             if saturated_collapse:
                 reason_prefix = "bad_terminal_and_saturated_action_rates"
+            elif high_throttle_overspeed_collapse:
+                reason_prefix = "bad_terminal_and_high_throttle_overspeed_rates"
             elif directional_collapse:
                 reason_prefix = "bad_terminal_and_directional_turn_rates"
             elif episode_failure_collapse:
@@ -1136,6 +1184,8 @@ class Trainer:
                 reason_prefix = "recent_short_failure_action_collapse"
             elif recent_short_directional_collapse:
                 reason_prefix = "recent_short_failure_directional_turn"
+            elif recent_short_high_throttle_collapse:
+                reason_prefix = "recent_short_failure_high_throttle"
             else:
                 reason_prefix = "recent_short_failure_large_turn"
             reason = (
@@ -1144,7 +1194,10 @@ class Trainer:
                 f"saturated_action_rate={saturated_action_rate:.3f} "
                 f"large_turn_rate={large_turn_rate:.3f} "
                 f"directional_turn_rate={directional_turn_rate:.3f} "
+                f"high_throttle_rate={high_throttle_rate:.3f} "
                 f"high_throttle_turn_rate={high_throttle_turn_rate:.3f} "
+                f"overspeed_rate={overspeed_rate:.3f} "
+                f"high_throttle_overspeed_rate={high_throttle_overspeed_rate:.3f} "
                 f"low_progress_rate={low_progress_rate:.3f} "
                 f"action_collapse_signal={float(action_collapse_signal):.1f} "
                 f"short_bad_episode_pattern={float(short_bad_episode_pattern):.1f} "
@@ -1170,7 +1223,10 @@ class Trainer:
                     "saturated_action_rate": saturated_action_rate,
                     "large_turn_rate": large_turn_rate,
                     "directional_turn_rate": directional_turn_rate,
+                    "high_throttle_rate": high_throttle_rate,
                     "high_throttle_turn_rate": high_throttle_turn_rate,
+                    "overspeed_rate": overspeed_rate,
+                    "high_throttle_overspeed_rate": high_throttle_overspeed_rate,
                     "low_progress_rate": low_progress_rate,
                     "episode_bad_rate": episode_bad_rate,
                     "episode_length_median": episode_length_median,
@@ -1215,8 +1271,17 @@ class Trainer:
             "formal_actor_health_directional_turn_rate": float(
                 metrics.get("directional_turn_rate", 0.0)
             ),
+            "formal_actor_health_high_throttle_rate": float(
+                metrics.get("high_throttle_rate", 0.0)
+            ),
             "formal_actor_health_high_throttle_turn_rate": float(
                 metrics.get("high_throttle_turn_rate", 0.0)
+            ),
+            "formal_actor_health_overspeed_rate": float(
+                metrics.get("overspeed_rate", 0.0)
+            ),
+            "formal_actor_health_high_throttle_overspeed_rate": float(
+                metrics.get("high_throttle_overspeed_rate", 0.0)
             ),
             "formal_actor_health_recent_short_bad_rate": float(
                 metrics.get("recent_short_bad_rate", 0.0)
