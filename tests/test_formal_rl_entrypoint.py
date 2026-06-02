@@ -43,6 +43,7 @@ def test_split_entrypoints_share_total_reward_contract_config():
         "total_reward_clip_low",
         "total_reward_clip_high",
         "total_reward_ema_window",
+        "cost_timeout_value",
     )
     for key in keys:
         assert train_env_model.USER_ENVIRONMENT_PARAMS[key] == train_ego_rl.USER_ENVIRONMENT_PARAMS[key]

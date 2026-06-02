@@ -149,6 +149,7 @@ class CarlaEnv(gym.Env):
         self.cost_steer_value = float(params['cost_steer_value'])
         self.cost_steer_squared_threshold = float(params['cost_steer_squared_threshold'])
         self.cost_terminal_out_value = float(params['cost_terminal_out_value'])
+        self.cost_timeout_value = float(params['cost_timeout_value'])
         self.cost_boundary_warning_value = float(params['cost_boundary_warning_value'])
         self.cost_route_tracking_max = float(params['cost_route_tracking_max'])
         self.cost_route_tracking_gain = float(params['cost_route_tracking_gain'])
@@ -5707,6 +5708,10 @@ class CarlaEnv(gym.Env):
                         "route_deviation_solid_or_offroad"
                     ),
                 },
+                "timeout": {
+                    "value": float(getattr(self, "cost_timeout_value", 0.0)),
+                    "trigger": "formal_terminal_reason_timeout",
+                },
                 "total": "sum_cost_keys_starting_with_cost_",
             },
             "terminal": {
@@ -6433,6 +6438,10 @@ class CarlaEnv(gym.Env):
             cost["cost_terminal_out"] = float(
                 getattr(self, "cost_terminal_out_value", 35.0)
             )
+
+        cost["cost_timeout"] = 0.0
+        if not self.collection_mode and self.terminal_reason == "timeout":
+            cost["cost_timeout"] = float(getattr(self, "cost_timeout_value", 0.0))
 
         cost['cost'] = sum(v for k, v in cost.items() if k.startswith('cost_'))
         self._last_cost_components = dict(cost)

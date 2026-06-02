@@ -588,6 +588,7 @@ def test_formal_no_progress_stuck_adds_terminal_cost(monkeypatch):
     env.cost_lat_accel_threshold = 4.0
     env.cost_steer_value = 1.0
     env.cost_steer_squared_threshold = 0.1
+    env.cost_timeout_value = 60.0
     env.collision_sensor = SimpleNamespace(history=[])
     env.local_waypoints = []
     env.target_waypoint = SimpleNamespace(lane_width=3.5)
@@ -854,6 +855,41 @@ def test_formal_offroad_terminal_adds_safety_cost(monkeypatch):
     assert cost["cost"] == pytest.approx(35.0)
 
 
+def test_formal_timeout_terminal_adds_timeout_cost(monkeypatch):
+    env = object.__new__(CarlaEnv)
+    env.collection_mode = False
+    env.terminal_reason = "timeout"
+    env.cost_collision_value = 100.0
+    env.cost_out_value = 1.0
+    env.cost_out_lane_width_multiplier = 1.5
+    env.cost_fast_value = 10.0
+    env.cost_desired_speed_mps = 5.55
+    env.cost_lat_value = 1.0
+    env.cost_lat_accel_threshold = 4.0
+    env.cost_steer_value = 1.0
+    env.cost_steer_squared_threshold = 0.1
+    env.cost_timeout_value = 60.0
+    env.collision_sensor = SimpleNamespace(history=[])
+    env.local_waypoints = []
+    env.target_waypoint = SimpleNamespace(lane_width=3.5)
+    env._last_solid_or_offroad_active = False
+    env.ego = SimpleNamespace(
+        get_velocity=lambda: SimpleNamespace(x=0.0, y=0.0, z=0.0),
+        get_control=lambda: SimpleNamespace(steer=0.0),
+    )
+    monkeypatch.setattr(carla_env_module, "get_pos", lambda ego: (0.0, 0.0))
+    monkeypatch.setattr(
+        carla_env_module,
+        "get_lane_dis",
+        lambda waypoints, ego_x, ego_y: (0.0, np.array([1.0, 0.0])),
+    )
+
+    cost = env._get_cost()
+
+    assert cost["cost_timeout"] == pytest.approx(60.0)
+    assert cost["cost"] == pytest.approx(60.0)
+
+
 def test_formal_cost_adds_near_collision_and_action_smoothness(monkeypatch):
     env = object.__new__(CarlaEnv)
     env.collection_mode = False
@@ -972,6 +1008,7 @@ def test_reward_cost_contract_exposes_formal_safety_terms():
     env.cost_lat_accel_threshold = 4.0
     env.cost_steer_value = 0.2
     env.cost_steer_squared_threshold = 0.1
+    env.cost_timeout_value = 60.0
     env.terminate_on_offroad = True
     env.collection_mode = False
     env.formal_terminate_on_offroad = True
@@ -1037,6 +1074,7 @@ def test_reward_cost_contract_exposes_formal_safety_terms():
             "action_smooth",
             "boundary_warning",
             "terminal_out",
+            "timeout",
         ]
     ).issubset(contract["cost"])
     assert contract["reward"]["task_reward"]["goal_success"] == pytest.approx(20.0)

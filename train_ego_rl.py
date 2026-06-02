@@ -1000,6 +1000,7 @@ def _formal_runtime_environment_overrides_for(env_params):
             env_params["stuck_terminal_grace_steps"]
         ),
         "runtime_cost_terminal_out_value": float(env_params["cost_terminal_out_value"]),
+        "runtime_cost_timeout_value": float(env_params["cost_timeout_value"]),
         "runtime_cost_action_smooth_steer_gain": float(
             env_params["cost_action_smooth_steer_gain"]
         ),
@@ -1403,6 +1404,12 @@ def _run_formal_rl_preflight(argv=None):
         f"{USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE} "
         "formal_actor_health_guard_high_throttle_turn_rate="
         f"{USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE} "
+        f"reward_step={USER_ENVIRONMENT_PARAMS['reward_step']} "
+        f"goal_success={USER_ENVIRONMENT_PARAMS['reward_goal_success']} "
+        f"cost_collision={USER_ENVIRONMENT_PARAMS['cost_collision_value']} "
+        "cost_near_collision_max="
+        f"{USER_ENVIRONMENT_PARAMS['cost_near_collision_max']} "
+        f"cost_timeout={USER_ENVIRONMENT_PARAMS['cost_timeout_value']} "
         "runtime_stuck_terminal_grace_steps="
         f"{USER_ENVIRONMENT_PARAMS.get('stuck_terminal_grace_steps')} "
         f"formal_adaptive_action_envelope={USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE} "

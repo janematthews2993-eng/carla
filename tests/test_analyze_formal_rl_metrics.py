@@ -1,0 +1,105 @@
+import csv
+from pathlib import Path
+
+import pytest
+
+from scripts import analyze_formal_rl_metrics as metrics
+
+
+def _write_run(tmp_path: Path, name: str, stdout_text: str, rewards: dict[int, float]):
+    run_dir = tmp_path / name
+    results = run_dir / "results"
+    results.mkdir(parents=True)
+    path = results / "formal_step_debug.csv"
+    fields = (
+        "formal_env_step",
+        "episode_index",
+        "episode_step",
+        "terminal",
+        "terminal_reason",
+        "total_reward",
+        "route_progress",
+        "lateral_distance",
+        "yaw_error",
+        "speed_mps",
+    )
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        step = 0
+        for episode, reward in sorted(rewards.items()):
+            for episode_step in (1, 2):
+                step += 2
+                writer.writerow(
+                    {
+                        "formal_env_step": step,
+                        "episode_index": episode,
+                        "episode_step": episode_step,
+                        "terminal": "False",
+                        "terminal_reason": "",
+                        "total_reward": reward / 2.0,
+                        "route_progress": episode * 10 + episode_step,
+                        "lateral_distance": "0.5",
+                        "yaw_error": "0.1",
+                        "speed_mps": "3.0",
+                    }
+                )
+    stdout_log = tmp_path / f"{name}.log"
+    stdout_log.write_text(stdout_text, encoding="utf-8")
+    return run_dir, stdout_log
+
+
+def test_analyze_run_parses_stdout_events_and_success_steps(tmp_path):
+    run_dir, stdout_log = _write_run(
+        tmp_path,
+        "candidate",
+        "\n".join(
+            [
+                "Get destination! Episode 1 cost 10 steps in route .",
+                "Collision happened! Episode 2 cost 6 steps .",
+                "Time out! Episode 3 cost 20 steps .",
+            ]
+        ),
+        {1: 30.0, 2: -5.0, 3: 12.0},
+    )
+
+    result = metrics.analyze_run(run_dir, stdout_log, window=2)
+
+    assert result["terminal_episode_count"] == 3
+    assert result["counts"] == {"success": 1, "collision": 1, "timeout": 1}
+    assert result["windows"][0]["reward_mean"] == pytest.approx(12.5)
+    assert result["last"]["100"]["success_length_median"] == pytest.approx(10.0)
+    assert result["last"]["100"]["collision_rate"] == pytest.approx(1 / 3)
+
+
+def test_compare_reports_baseline_deltas(tmp_path):
+    current_dir, current_stdout = _write_run(
+        tmp_path,
+        "current",
+        "\n".join(
+            [
+                "Get destination! Episode 1 cost 8 steps in route .",
+                "Get destination! Episode 2 cost 9 steps in route .",
+            ]
+        ),
+        {1: 40.0, 2: 42.0},
+    )
+    baseline_dir, baseline_stdout = _write_run(
+        tmp_path,
+        "baseline",
+        "\n".join(
+            [
+                "Get destination! Episode 1 cost 12 steps in route .",
+                "Collision happened! Episode 2 cost 5 steps .",
+            ]
+        ),
+        {1: 30.0, 2: -10.0},
+    )
+    current = metrics.analyze_run(current_dir, current_stdout)
+    baseline = metrics.analyze_run(baseline_dir, baseline_stdout)
+
+    diff = metrics._compare(current, baseline)
+
+    assert diff["last100_success_rate_delta"] == pytest.approx(0.5)
+    assert diff["last100_collision_rate_delta"] == pytest.approx(-0.5)
+    assert diff["success_median_length_delta"] == pytest.approx(-3.5)
