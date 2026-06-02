@@ -10,11 +10,20 @@ from pathlib import Path
 ENV_DIR = Path("/home/li/桌面/safe_e2e_env")
 CARLA_ROOT = Path("/home/li/桌面/CARLA_0.9.16")
 EXPECTED_CARLA_VERSION = "0.9.16"
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 
 def run(cmd):
     try:
-        return subprocess.check_output(cmd, text=True, stderr=subprocess.STDOUT).strip()
+        return subprocess.check_output(
+            cmd,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            stderr=subprocess.STDOUT,
+        ).strip()
     except (OSError, subprocess.CalledProcessError) as exc:
         return f"unavailable: {exc}"
 
