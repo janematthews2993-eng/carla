@@ -1308,7 +1308,7 @@ def test_formal_critic_update_interval_skips_intermediate_sac_updates():
     assert algo.last_critic_update_applied is True
 
 
-def test_formal_reward_window_draws_only_total_reward(monkeypatch):
+def test_formal_reward_window_draws_reward_average_and_episode_length(monkeypatch):
     trainer = object.__new__(Trainer)
     trainer.show_formal_reward_window = True
     trainer._formal_total_reward_history = []
@@ -1323,6 +1323,8 @@ def test_formal_reward_window_draws_only_total_reward(monkeypatch):
                 "values": values.tolist(),
                 "label": kwargs["label"],
                 "last_value": kwargs["last_value"],
+                "y_axis_label": kwargs["y_axis_label"],
+                "moving_average_label": kwargs["moving_average_label"],
             }
         )
 
@@ -1331,15 +1333,24 @@ def test_formal_reward_window_draws_only_total_reward(monkeypatch):
     monkeypatch.setattr(trainer_module.cv2, "imshow", lambda *args, **kwargs: None)
     monkeypatch.setattr(trainer_module.cv2, "waitKey", lambda *args, **kwargs: None)
 
-    trainer._update_formal_reward_window(100, reward_return=12.5, cost_return=99.0)
+    trainer._update_formal_reward_window(100, reward_return=12.5, episode_length=88)
 
     assert trainer._formal_reward_window_ready is True
-    assert trainer._formal_total_reward_history == [(100, 12.5)]
+    assert trainer._formal_total_reward_history == [(100, 12.5, 88.0)]
     assert calls == [
         {
             "values": [12.5],
             "label": "Total reward return",
             "last_value": 12.5,
+            "y_axis_label": "Total reward return (reward)",
+            "moving_average_label": "Moving average reward (20 episodes)",
+        },
+        {
+            "values": [88.0],
+            "label": "Episode length",
+            "last_value": 88.0,
+            "y_axis_label": "Episode length (env steps)",
+            "moving_average_label": None,
         }
     ]
 

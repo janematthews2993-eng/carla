@@ -4284,7 +4284,11 @@ class Trainer:
                             f"Continue training; debug={debug_path}"
                         )
         if reward_return is not None:
-            self._update_formal_reward_window(step_env, reward_return, cost_return)
+            self._update_formal_reward_window(
+                step_env,
+                reward_return,
+                episode_summary.get("length"),
+            )
 
     def _formal_runtime_training_step_due(
         self,
@@ -4296,8 +4300,12 @@ class Trainer:
         interval = max(int(self.algo.record_interval), int(self.action_repeat), 1)
         return int(step_env) % interval == 0
 
-    def _update_formal_reward_window(self, step_env, reward_return, cost_return=None):
-        del cost_return
+    def _update_formal_reward_window(
+        self,
+        step_env,
+        reward_return,
+        episode_length=None,
+    ):
         if not self.show_formal_reward_window:
             return
         try:
@@ -4306,17 +4314,28 @@ class Trainer:
             return
         if not np.isfinite(total_reward_value):
             return
-        self._formal_total_reward_history.append((int(step_env), total_reward_value))
+        try:
+            episode_length_value = float(episode_length)
+        except (TypeError, ValueError):
+            episode_length_value = float("nan")
+        self._formal_total_reward_history.append(
+            (int(step_env), total_reward_value, episode_length_value)
+        )
         history = self._formal_total_reward_history[-500:]
-        total_rewards = np.array([reward for _, reward in history], dtype=np.float32)
+        x_values = np.array([step for step, _, _ in history], dtype=np.float32)
+        total_rewards = np.array([reward for _, reward, _ in history], dtype=np.float32)
+        episode_lengths = np.array(
+            [length for _, _, length in history],
+            dtype=np.float32,
+        )
 
-        width, height = 920, 360
+        width, height = 920, 520
         left, right = 78, width - 34
         canvas = np.full((height, width, 3), 255, dtype=np.uint8)
 
         cv2.putText(
             canvas,
-            "Formal RL Episode Total Reward",
+            "Formal RL Episode Total Reward and Episode Length",
             (left, 28),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.70,
@@ -4327,16 +4346,37 @@ class Trainer:
 
         self._draw_episode_curve(
             canvas,
-            x_values=np.array([step for step, _ in history], dtype=np.float32),
+            x_values=x_values,
             values=total_rewards,
             left=left,
             right=right,
             top=58,
-            bottom=318,
+            bottom=258,
             color=(30, 110, 220),
             label="Total reward return",
             last_value=total_reward_value,
+            y_axis_label="Total reward return (reward)",
+            x_axis_label="Formal env step",
+            moving_average_label="Moving average reward (20 episodes)",
         )
+        finite_lengths = np.isfinite(episode_lengths)
+        if np.any(finite_lengths):
+            latest_length = float(episode_lengths[np.where(finite_lengths)[0][-1]])
+            self._draw_episode_curve(
+                canvas,
+                x_values=x_values[finite_lengths],
+                values=episode_lengths[finite_lengths],
+                left=left,
+                right=right,
+                top=330,
+                bottom=478,
+                color=(20, 145, 75),
+                label="Episode length",
+                last_value=latest_length,
+                y_axis_label="Episode length (env steps)",
+                x_axis_label="Formal env step",
+                moving_average_label=None,
+            )
 
         try:
             if not self._formal_reward_window_ready:
@@ -4370,6 +4410,9 @@ class Trainer:
         color,
         label,
         last_value,
+        y_axis_label="Total reward",
+        x_axis_label="Formal env step",
+        moving_average_label="Moving average",
     ):
         x_values = np.asarray(x_values, dtype=np.float32)
         values = np.asarray(values, dtype=np.float32)
@@ -4425,17 +4468,17 @@ class Trainer:
 
         cv2.putText(
             canvas,
-            label,
+            label if not moving_average_label else f"{label} | {moving_average_label}",
             (left, top - 10),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.55,
+            0.48,
             color,
             2,
             cv2.LINE_AA,
         )
         cv2.putText(
             canvas,
-            "Formal env step",
+            x_axis_label,
             (int((left + right) / 2) - 72, bottom + 30),
             cv2.FONT_HERSHEY_SIMPLEX,
             0.50,
@@ -4445,10 +4488,10 @@ class Trainer:
         )
         cv2.putText(
             canvas,
-            "Total reward",
+            y_axis_label,
             (8, int((top + bottom) / 2)),
             cv2.FONT_HERSHEY_SIMPLEX,
-            0.50,
+            0.42,
             (60, 60, 60),
             1,
             cv2.LINE_AA,
