@@ -141,6 +141,24 @@ def test_reference_config_keeps_full_contract_action_range():
     assert info["throttle_limited"] is False
 
 
+def test_turn_prior_threshold_does_not_limit_action_when_cap_is_full():
+    algo = _formal_algo(
+        initial_steer_limit=1.0,
+        steer_limit=1.0,
+        throttle_threshold=0.55,
+        throttle_cap=1.0,
+    )
+
+    shaped, info = algo._apply_formal_action_safety_np(
+        np.array([1.0, 0.95], dtype=np.float32)
+    )
+
+    assert shaped[0] == pytest.approx(1.0)
+    assert shaped[1] == pytest.approx(0.95)
+    assert info["steer_limited"] is False
+    assert info["throttle_limited"] is False
+
+
 def test_formal_policy_action_safety_clips_actor_output_during_warmup():
     algo = _formal_algo(
         formal_env_step=0,
