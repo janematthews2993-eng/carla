@@ -1090,6 +1090,18 @@ def _validate_formal_runtime_envmodel_binding_for(
     target_speed = float(env_params.get("target_speed_mps", 0.0))
     if abs(target_speed - 5.555555555555555) > 1e-6:
         errors.append(f"target_speed_mps={target_speed}")
+    speed_limit_enabled = bool(
+        env_params.get("formal_speed_limit_control_enabled", False)
+    )
+    max_allowed_speed = float(env_params.get("max_allowed_speed_mps", 0.0))
+    if speed_limit_enabled:
+        if not target_speed <= max_allowed_speed <= target_speed + 1.5:
+            errors.append(f"max_allowed_speed_mps={max_allowed_speed}")
+    elif max_allowed_speed != 0.0:
+        errors.append(
+            "formal_speed_limit_control_enabled=False "
+            f"max_allowed_speed_mps={max_allowed_speed}"
+        )
     if list(env_params.get("continuous_accel_range", [])) != list(
         envcfg.USER_CONTINUOUS_ACCEL_RANGE
     ):
@@ -1251,6 +1263,11 @@ def _print_formal_rl_startup_banner(metadata):
         f"{USER_ENVIRONMENT_PARAMS['minimum_spawned_npc_vehicles']}"
     )
     print(f"EGO_SPEED={USER_ENVIRONMENT_PARAMS['target_speed_mps']:.6f}m/s")
+    print(
+        "EGO_SPEED_LIMIT="
+        f"enabled={USER_ENVIRONMENT_PARAMS['formal_speed_limit_control_enabled']} "
+        f"max_allowed={USER_ENVIRONMENT_PARAMS['max_allowed_speed_mps']:.6f}m/s"
+    )
     print(f"COST_TRAINING_ENABLED={USER_ALGORITHM_CONFIG['cost_training_enabled']}")
     print(f"BUDGET={USER_ALGORITHM_CONFIG['budget']}")
     print(

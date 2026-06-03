@@ -153,6 +153,12 @@ def _print_env_model_startup_banner():
         f"{USER_ENVIRONMENT_PARAMS['route_deviation_terminal_distance']}"
     )
     print(
+        "FORMAL_EGO_SPEED_CONTRACT="
+        f"target={USER_ENVIRONMENT_PARAMS['target_speed_mps']:.6f}m/s "
+        f"limit_enabled={USER_ENVIRONMENT_PARAMS['formal_speed_limit_control_enabled']} "
+        f"max_allowed={USER_ENVIRONMENT_PARAMS['max_allowed_speed_mps']:.6f}m/s"
+    )
+    print(
         "REWARD_COST_CONTRACT="
         f"reward_step={USER_ENVIRONMENT_PARAMS['reward_step']} "
         f"goal_success={USER_ENVIRONMENT_PARAMS['reward_goal_success']} "

@@ -272,8 +272,8 @@ USER_FORMAL_CRITIC_WARMUP_UPDATES = 0
 USER_FORMAL_ACTION_WARMUP_STEPS = 0
 USER_FORMAL_INITIAL_STEER_LIMIT = 1.00
 USER_FORMAL_STEER_LIMIT = 1.00
-USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.00
-USER_FORMAL_STEER_THROTTLE_CAP = 1.00
+USER_FORMAL_STEER_THROTTLE_THRESHOLD = 0.30
+USER_FORMAL_STEER_THROTTLE_CAP = 0.35
 USER_FORMAL_MIN_START_ACCEL = 0.85
 USER_FORMAL_MIN_START_ACCEL_STEPS = 20000
 USER_FORMAL_ACTION_PRIOR_WEIGHT = 1.00
@@ -286,7 +286,7 @@ USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
 USER_FORMAL_CRITIC_UPDATE_INTERVAL = 1
 USER_FORMAL_LATENT_UPDATE_INTERVAL = 64
 USER_FORMAL_POLICY_LOG_STD_RESET = -0.65
-USER_FORMAL_POLICY_MEAN_RESET = (0.70, 0.00)
+USER_FORMAL_POLICY_MEAN_RESET = (0.50, 0.00)
 USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = True
 USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 192
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 48
@@ -307,7 +307,7 @@ USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN = 0.80
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX = 0.95
 USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE = 0.99
 USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN = 0.20
-USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 1.00
+USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.68
 
 # CARLA 安装根目录：必须指向本机 CARLA 0.9.16。
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
@@ -440,8 +440,8 @@ USER_FORMAL_RL_EGO_TARGET_SPEED_MPS = (
     USER_DOWNLOAD_EGO_DESIRED_SPEED_KMH * USER_KMH_TO_MPS
 )
 
-# Ego 最大允许速度接管：下载目录没有该控制，0 表示禁用额外速度上限。
-USER_FORMAL_RL_EGO_MAX_ALLOWED_SPEED_MPS = 0.0
+# Ego 最大允许速度接管：目标速度 5.56m/s，执行层只在明显超速时截断油门/轻刹。
+USER_FORMAL_RL_EGO_MAX_ALLOWED_SPEED_MPS = 6.0
 
 # 下载目录超速 cost 余量：21 km/h - 20 km/h = 1 km/h -> 0.2777778 m/s。
 USER_COST_FAST_SPEED_MARGIN_MPS = (
@@ -455,18 +455,18 @@ USER_FORMAL_RL_COST_DESIRED_SPEED_MPS = (
 
 # 正式 RL actor-only 控制：禁止 PID、anti-stall 强制油门和转向安全接管。
 # actor 仍直接输出完整动作；这里只限制 CARLA 车辆执行层的物理 steer 幅度。
-# 最近日志 offroad 多发生在 |steer|≈0.32-0.49 且速度明显高于 5.56m/s；
-# envmodel replay |steer| p95≈0.46、p99≈0.76，正式执行取 0.38 可保留常用转向并抑制高速甩出路线。
-USER_FORMAL_MAX_STEER = 0.38
+# 新 envmodel replay |steer| p75≈0.27、p90≈0.38、p95≈0.46；
+# 正式执行取 0.34，保留大多数有效转向并减少高速甩出路线。
+USER_FORMAL_MAX_STEER = 0.34
 
 # 正式 RL 单步最大转向变化：对齐下载目录 PID 控制的 0.1 转向变化边界。
-USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.12
+USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.10
 
 # 是否禁用 anti-stall 强制油门：True 表示正式 RL 不替 actor 强行补油。
 USER_FORMAL_RL_DISABLE_ANTI_STALL = True
 
-# 是否启用正式 RL 额外速度接管：False 表示 actor 动作不被超速刹车逻辑覆盖。
-USER_FORMAL_SPEED_LIMIT_CONTROL_ENABLED = False
+# 是否启用正式 RL 超速物理限幅：actor 仍直接输出动作，只在执行层防止速度异常。
+USER_FORMAL_SPEED_LIMIT_CONTROL_ENABLED = True
 
 # 是否启用转向安全夹紧：False 表示不替 actor 做转向安全接管。
 USER_FORMAL_STEER_SAFETY_CLAMP = False
@@ -3040,7 +3040,7 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
     expected_actor_only = {
         "formal_pid_forbidden": True,
         "formal_rl_disable_anti_stall": True,
-        "formal_speed_limit_control_enabled": False,
+        "formal_speed_limit_control_enabled": USER_FORMAL_SPEED_LIMIT_CONTROL_ENABLED,
         "adaptive_control_enabled": False,
         "formal_curriculum_enabled": False,
         "formal_npc_curriculum_enabled": False,

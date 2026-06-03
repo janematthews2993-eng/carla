@@ -3871,6 +3871,27 @@ class CarlaEnv(gym.Env):
         steer_limit = float(np.clip(self._actor_max_steer(), 0.0, 1.0))
         target_control[2] = float(np.clip(target_control[2], -steer_limit, steer_limit))
         self.throttle_before_envelope = float(target_control[0])
+        self.formal_throttle_cap = 1.0
+
+        if (
+            bool(getattr(self, "formal_speed_limit_control_enabled", False))
+            and float(getattr(self, "max_allowed_speed_mps", 0.0)) > 0.0
+        ):
+            speed = float(get_speed(self.ego))
+            speed_limit = float(self.max_allowed_speed_mps)
+            if speed > speed_limit:
+                overspeed = speed - speed_limit
+                target_control[0] = 0.0
+                target_control[1] = max(
+                    float(target_control[1]),
+                    min(float(self.max_brake), 0.08 + 0.08 * overspeed),
+                )
+                self.formal_throttle_cap = 0.0
+                self.steer_safety_speed_limited = True
+            elif speed > speed_limit - 0.20:
+                target_control[0] = min(float(target_control[0]), 0.02)
+                self.formal_throttle_cap = min(self.formal_throttle_cap, 0.02)
+
         self.throttle_after_envelope = float(target_control[0])
 
         max_delta = np.array(

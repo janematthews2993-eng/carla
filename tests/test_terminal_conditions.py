@@ -1249,7 +1249,7 @@ def test_formal_actor_only_high_steer_does_not_limit_throttle():
     assert env.formal_actor_only_throttle_cap == pytest.approx(1.0)
 
 
-def test_formal_direct_action_caps_physical_steer_without_legacy_control_assists():
+def test_formal_direct_action_caps_physical_steer_and_speed_without_legacy_assists():
     env = _base_control_env(collection_mode=False, speed=8.0)
     env.adaptive_control_enabled = True
     env.steer_safety_clamp = True
@@ -1268,14 +1268,14 @@ def test_formal_direct_action_caps_physical_steer_without_legacy_control_assists
 
     control = env._action_to_control(np.array([3.0, 0.95], dtype=np.float32))
 
-    assert control.throttle == pytest.approx(1.0)
-    assert control.brake == 0.0
+    assert control.throttle == 0.0
+    assert control.brake == pytest.approx(env.max_brake)
     assert control.steer == pytest.approx(0.20)
     assert env.formal_action_assist_applied is False
     assert env.formal_action_assist_reason == ""
-    assert env.formal_throttle_cap == pytest.approx(1.0)
+    assert env.formal_throttle_cap == pytest.approx(0.0)
     assert env.steer_safety_clamped is False
-    assert env.steer_safety_speed_limited is False
+    assert env.steer_safety_speed_limited is True
 
 
 def test_formal_actor_only_route_error_does_not_apply_hard_envelope():
