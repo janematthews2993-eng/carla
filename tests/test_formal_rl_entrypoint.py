@@ -1064,6 +1064,52 @@ def test_formal_actor_health_guard_pauses_high_throttle_overspeed_bad_updates():
     assert info["formal_actor_health_high_throttle_overspeed_rate"] == pytest.approx(1.0)
 
 
+def test_formal_actor_health_guard_does_not_treat_mid_accel_as_high_throttle():
+    class DummyAlgo:
+        learning_steps_sac = 100
+        formal_steer_limit = 1.0
+        action_high_np = np.array([3.0, 0.5], dtype=np.float32)
+
+    trainer = object.__new__(Trainer)
+    trainer.algo = DummyAlgo()
+    trainer.formal_actor_health_guard_enabled = True
+    trainer.formal_actor_health_guard_window = 4
+    trainer.formal_actor_health_guard_min_samples = 4
+    trainer.formal_actor_health_guard_min_actor_updates = 2
+    trainer.formal_actor_health_guard_bad_terminal_rate = 0.10
+    trainer.formal_actor_health_guard_saturated_action_rate = 0.95
+    trainer.formal_actor_health_guard_directional_bad_terminal_rate = 0.95
+    trainer.formal_actor_health_guard_directional_turn_rate = 0.95
+    trainer.formal_actor_health_guard_high_throttle_turn_rate = 0.25
+    trainer.formal_actor_health_guard_cooldown_sac_steps = 12
+    trainer._formal_actor_health_window = deque(maxlen=4)
+    trainer._formal_actor_guard_cooldown_until_sac = 0
+    trainer._formal_actor_guard_last_reason = ""
+    trainer._formal_actor_guard_last_metrics = {}
+    trainer._formal_actor_updates_applied = 2
+    trainer._runtime_event = lambda *args, **kwargs: None
+
+    for _ in range(4):
+        trainer._update_formal_actor_health(
+            {
+                "terminal_reason": "off_drivable_road",
+                "control_throttle": 0.50,
+                "raw_executed_action_accel": 1.50,
+                "control_steer": 0.02,
+                "route_progress_delta": 0.20,
+                "speed_mps": 4.0,
+            }
+        )
+
+    allowed, active, reason = trainer._formal_actor_health_guard_state()
+
+    assert allowed is True
+    assert active is False
+    assert reason == ""
+    assert trainer._formal_actor_guard_last_metrics["bad_terminal_rate"] == pytest.approx(1.0)
+    assert trainer._formal_actor_guard_last_metrics["high_throttle_rate"] == pytest.approx(0.0)
+
+
 def test_formal_actor_health_guard_pauses_low_progress_stuck_actor_updates():
     class DummyAlgo:
         learning_steps_sac = 100

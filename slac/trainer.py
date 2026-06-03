@@ -926,7 +926,7 @@ class Trainer:
             or info.get("solid_or_offroad_wheel", False)
         )
         throttle = self._formal_info_float(info, "control_throttle")
-        raw_accel = abs(self._formal_info_float(info, "raw_executed_action_accel"))
+        raw_accel = self._formal_info_float(info, "raw_executed_action_accel")
         signed_steer = self._formal_info_float(info, "control_steer")
         steer = abs(signed_steer)
         progress_delta = self._formal_info_float(info, "route_progress_delta")
@@ -937,8 +937,16 @@ class Trainer:
                 float(getattr(self.algo, "formal_steer_limit", 1.0))
             )
         turn_threshold = max(0.08, min(0.35, 0.50 * policy_steer_limit))
+        max_forward_accel = 1.0
+        try:
+            action_high = np.asarray(getattr(self.algo, "action_high_np", []), dtype=float)
+            if action_high.size:
+                max_forward_accel = max(1.0, float(action_high.reshape(-1)[0]))
+        except (TypeError, ValueError):
+            max_forward_accel = 1.0
+        high_raw_accel = raw_accel >= 0.70 * max_forward_accel
         saturated_action = throttle >= 0.85 and steer >= 0.70
-        high_throttle = throttle >= 0.75 or raw_accel >= 1.0
+        high_throttle = throttle >= 0.75 or high_raw_accel
         left_turn = signed_steer <= -turn_threshold
         right_turn = signed_steer >= turn_threshold
         large_turn = left_turn or right_turn
