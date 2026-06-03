@@ -147,8 +147,15 @@ class CarlaWrapper(gym.Wrapper):
         contract_provider = getattr(self.env, "reward_cost_contract", None)
         if contract_provider is None:
             raise RuntimeError("Wrapped CARLA environment does not expose a reward/cost contract.")
+        env_contract = contract_provider()
+        schema_version = int(
+            env_contract.get(
+                "schema_version",
+                getattr(self.env, "env_model_contract_schema_version", 5),
+            )
+        )
         return {
-            "schema_version": 5,
+            "schema_version": schema_version,
             "wrapper": "CarlaWrapper",
             "action_repeat": int(self.action_repeat),
             "agent_action_space": {
@@ -160,7 +167,7 @@ class CarlaWrapper(gym.Wrapper):
             },
             "reward_aggregation": "sum_total_reward",
             "cost_aggregation": "sum_diagnostic_only",
-            "environment": contract_provider(),
+            "environment": env_contract,
         }
 
     def sample_route_guided_action(self):

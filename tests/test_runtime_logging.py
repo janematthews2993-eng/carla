@@ -188,6 +188,30 @@ def test_carla_wrapper_exposes_vehicle_snapshots_from_wrapped_env():
     assert wrapper._vehicle_snapshots() == [{"id": 1, "role": "ego"}]
 
 
+def test_carla_wrapper_contract_schema_follows_wrapped_env():
+    class InnerEnv:
+        env_model_contract_schema_version = 6
+
+        def reward_cost_contract(self):
+            return {"schema_version": 6, "environment": "CarlaEnv"}
+
+    wrapper = object.__new__(CarlaWrapper)
+    wrapper.env = InnerEnv()
+    wrapper.action_repeat = 4
+    wrapper.action_space = SimpleNamespace(
+        low=np.array([-1.0, -1.0], dtype=np.float32),
+        high=np.array([1.0, 1.0], dtype=np.float32),
+    )
+    wrapper.low = np.array([-3.0, -0.5], dtype=np.float32)
+    wrapper.high = np.array([3.0, 0.5], dtype=np.float32)
+    wrapper.replay_action_source = CarlaWrapper.REPLAY_ACTION_MEAN
+
+    contract = wrapper.reward_cost_contract()
+
+    assert contract["schema_version"] == 6
+    assert contract["environment"]["schema_version"] == 6
+
+
 def test_vehicle_snapshots_prefers_tracked_vehicle_list():
     actor = SimpleNamespace(
         id=11,
