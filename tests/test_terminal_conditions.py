@@ -1276,6 +1276,7 @@ def test_formal_direct_action_caps_physical_steer_and_speed_without_legacy_assis
     assert env.formal_throttle_cap == pytest.approx(0.0)
     assert env.steer_safety_clamped is False
     assert env.steer_safety_speed_limited is True
+    env._assert_formal_collection_guards_inactive(route_guided_used=False)
 
 
 def test_formal_actor_only_route_error_does_not_apply_hard_envelope():

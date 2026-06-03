@@ -4526,7 +4526,6 @@ class CarlaEnv(gym.Env):
             "formal_actor_only_envelope_active",
             "formal_action_assist_applied",
             "steer_safety_clamped",
-            "steer_safety_speed_limited",
         ):
             if bool(getattr(self, name, False)):
                 active.append(name)
@@ -6002,7 +6001,6 @@ class CarlaEnv(gym.Env):
             "min_moving_forced",
             "formal_actor_only_envelope_active",
             "steer_safety_clamped",
-            "steer_safety_speed_limited",
         ):
             if name == "route_guided_used":
                 active = route_guided_used
