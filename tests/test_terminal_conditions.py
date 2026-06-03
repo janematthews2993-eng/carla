@@ -1044,7 +1044,7 @@ def test_near_collision_cost_matches_envmodel_ttc_formula(monkeypatch):
 def test_reward_cost_contract_exposes_formal_safety_terms():
     env = object.__new__(CarlaEnv)
     env.reward_waypoint_update = 1.0
-    env.env_model_contract_schema_version = 7
+    env.env_model_contract_schema_version = 8
     env.reward_step = -0.01
     env.cost_training_enabled = False
     env.total_reward_cost_penalty_weight = 0.25
@@ -1112,7 +1112,7 @@ def test_reward_cost_contract_exposes_formal_safety_terms():
 
     contract = env.reward_cost_contract()
 
-    assert contract["schema_version"] == 7
+    assert contract["schema_version"] == 8
     assert contract["reward"]["objective"] == "single_total_reward"
     assert contract["reward"]["cost_training_enabled"] is False
     assert contract["reward"]["cost_penalty_weight"] == pytest.approx(0.25)

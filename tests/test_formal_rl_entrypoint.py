@@ -197,7 +197,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["batch_size_sac"] == train_ego_rl.USER_BATCH_SIZE_SAC
     assert config["lr_sac"] == pytest.approx(train_ego_rl.USER_LR_SAC)
     assert config["start_alpha"] == pytest.approx(train_ego_rl.USER_START_ALPHA)
-    assert config["start_lagrange"] == pytest.approx(2.0e-2)
+    assert config["start_lagrange"] == pytest.approx(train_ego_rl.USER_START_LAGRANGE)
     assert config["lr_lagrange"] == pytest.approx(1.0e-3)
     assert config["budget"] == pytest.approx(75.0)
     assert config["cost_training_enabled"] is True
