@@ -772,6 +772,8 @@ def _validate_envmodel_candidate_contract(candidate_dir):
     context = envcfg.load_environment_model_context(metadata)
     env_params = envcfg.clone_config_value(USER_ENVIRONMENT_PARAMS)
     algo_config = envcfg.clone_config_value(USER_ALGORITHM_CONFIG)
+    stats = _load_envmodel_replay_action_stats(metadata, candidate_dir=candidate_dir)
+    _bind_formal_start_action_warmup_config(algo_config, stats)
     envcfg.apply_environment_model_contract(env_params, contract)
     envcfg.apply_environment_model_training_context(env_params, context)
     runtime_summary = _formal_runtime_environment_overrides_for(env_params)
@@ -824,8 +826,15 @@ def _fixed_envmodel_replay_buffer_path():
     return os.path.join(USER_SELECTED_ENV_MODEL_SOURCE_DIR, "replay_buffer.pt")
 
 
-def _load_envmodel_replay_action_stats(metadata):
-    replay_path = _fixed_envmodel_replay_buffer_path()
+def _load_envmodel_replay_action_stats(metadata, candidate_dir=None):
+    replay_path = (
+        os.path.join(
+            _require_inside_envmodel_root(candidate_dir, "candidate_dir"),
+            "replay_buffer.pt",
+        )
+        if candidate_dir is not None
+        else _fixed_envmodel_replay_buffer_path()
+    )
     if not os.path.exists(replay_path):
         raise RuntimeError(f"FORMAL_RL_ENVMODEL=FAIL replay_buffer 缺失：{replay_path}")
     try:
@@ -898,6 +907,28 @@ def _load_envmodel_replay_action_stats(metadata):
     }
 
 
+def _bind_formal_start_action_warmup_config(algo_config, stats):
+    if (
+        int(algo_config.get("formal_action_warmup_steps", 0)) <= 0
+        and int(algo_config.get("formal_min_start_accel_steps", 0)) <= 0
+    ):
+        return stats
+    bound_steer_limit = float(stats["bound_initial_steer_limit"])
+    algo_config["formal_initial_steer_limit"] = bound_steer_limit
+    if int(algo_config.get("formal_min_start_accel_steps", 0)) > 0:
+        configured_floor = float(algo_config.get("formal_min_start_accel", 0.0))
+        stats_floor = float(stats["bound_min_start_accel"])
+        bound_floor = (
+            min(configured_floor, stats_floor)
+            if configured_floor > 0.0
+            else stats_floor
+        )
+        stats["configured_min_start_accel"] = configured_floor
+        stats["effective_min_start_accel"] = bound_floor
+        algo_config["formal_min_start_accel"] = bound_floor
+    return stats
+
+
 def _bind_formal_start_action_warmup_to_envmodel(metadata):
     global USER_FORMAL_INITIAL_STEER_LIMIT
     global USER_FORMAL_MIN_START_ACCEL
@@ -913,26 +944,15 @@ def _bind_formal_start_action_warmup_to_envmodel(metadata):
         if logger is not None:
             logger.write_event("formal_envmodel_replay_action_stats", stats)
         return
-    bound_steer_limit = float(stats["bound_initial_steer_limit"])
+    _bind_formal_start_action_warmup_config(USER_ALGORITHM_CONFIG, stats)
+    bound_steer_limit = float(USER_ALGORITHM_CONFIG["formal_initial_steer_limit"])
     USER_FORMAL_REPLAY_ACCEL_STATS = dict(stats)
     USER_FORMAL_INITIAL_STEER_LIMIT = bound_steer_limit
     USER_RUNTIME_CONFIG["formal_initial_steer_limit"] = bound_steer_limit
-    USER_ALGORITHM_CONFIG["formal_initial_steer_limit"] = bound_steer_limit
     if int(USER_ALGORITHM_CONFIG.get("formal_min_start_accel_steps", 0)) > 0:
-        configured_floor = float(
-            USER_ALGORITHM_CONFIG.get("formal_min_start_accel", 0.0)
-        )
-        stats_floor = float(stats["bound_min_start_accel"])
-        bound_floor = (
-            min(configured_floor, stats_floor)
-            if configured_floor > 0.0
-            else stats_floor
-        )
-        stats["configured_min_start_accel"] = configured_floor
-        stats["effective_min_start_accel"] = bound_floor
+        bound_floor = float(USER_ALGORITHM_CONFIG["formal_min_start_accel"])
         USER_FORMAL_MIN_START_ACCEL = bound_floor
         USER_RUNTIME_CONFIG["formal_min_start_accel"] = bound_floor
-        USER_ALGORITHM_CONFIG["formal_min_start_accel"] = bound_floor
     logger = current_run_logger()
     if logger is not None:
         logger.write_event("formal_envmodel_replay_action_bound", stats)
