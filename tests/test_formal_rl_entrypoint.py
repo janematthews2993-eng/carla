@@ -108,7 +108,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_action_warmup_steps"]
         == train_ego_rl.USER_FORMAL_ACTION_WARMUP_STEPS
     )
-    assert config["formal_action_warmup_steps"] == 8000
+    assert config["formal_action_warmup_steps"] == 0
     assert config["formal_initial_steer_limit"] == pytest.approx(
         train_ego_rl.USER_FORMAL_INITIAL_STEER_LIMIT
     )
