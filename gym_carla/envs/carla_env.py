@@ -127,6 +127,9 @@ class CarlaEnv(gym.Env):
         self.reward_clearance_alive_weight = float(params['reward_clearance_alive_weight'])
         self.reward_clearance_distance_m = float(params['reward_clearance_distance_m'])
         self.reward_no_progress_stall_weight = float(params['reward_no_progress_stall_weight'])
+        self.reward_no_progress_positive_scale = float(
+            params['reward_no_progress_positive_scale']
+        )
         self.reward_goal_success = float(params['reward_goal_success'])
         self.dense_reward_clip_low = float(params['dense_reward_clip_low'])
         self.dense_reward_clip_high = float(params['dense_reward_clip_high'])
@@ -5278,21 +5281,24 @@ class CarlaEnv(gym.Env):
             getattr(self, "progress_stall_consecutive_steps", 0)
         )
         stuck_consecutive_steps = int(getattr(self, "stuck_consecutive_steps", 0))
-        formal_stuck_without_progress = bool(
+        formal_low_progress_stuck = bool(
             formal_mode
             and not bool(getattr(self, "formal_emergency_blocked", False))
-            and zero_throttle_consecutive_steps >= idle_stuck_threshold
             and progress_stall_consecutive_steps >= idle_stuck_threshold
             and stuck_consecutive_steps >= idle_stuck_threshold
         )
-        if formal_stuck_without_progress:
+        if formal_low_progress_stuck:
             idle_no_action = (
                 empty_control_consecutive_steps >= idle_stuck_threshold
             )
             reason = (
                 "idle_no_action_stuck"
                 if idle_no_action
-                else "actor_brake_no_progress_stuck"
+                else (
+                    "actor_brake_no_progress_stuck"
+                    if zero_throttle_consecutive_steps >= idle_stuck_threshold
+                    else "low_progress_stuck"
+                )
             )
             print(
                 'Formal no-progress stuck! Episode %d cost %d steps '
@@ -5421,6 +5427,33 @@ class CarlaEnv(gym.Env):
         except Exception:
             traffic = {}
             front_distance = float("inf")
+        safety_distance = max(
+            float(getattr(self, "_last_adaptive_safety_distance", 0.0)),
+            float(traffic.get("safety_distance", 0.0))
+            if isinstance(traffic, dict)
+            else 0.0,
+        )
+        blocked_by_front = bool(
+            math.isfinite(front_distance)
+            and front_distance <= max(6.0, safety_distance)
+        )
+        no_progress_reward_gate = bool(
+            not bool(getattr(self, "collection_mode", False))
+            and progress_delta <= float(getattr(self, "stuck_progress_epsilon", 0.02))
+            and speed_mps <= float(getattr(self, "stuck_speed_threshold", 0.35))
+            and not bool(getattr(self, "formal_emergency_blocked", False))
+            and not blocked_by_front
+        )
+        positive_reward_scale = 1.0
+        if no_progress_reward_gate:
+            positive_reward_scale = float(
+                np.clip(
+                    float(getattr(self, "reward_no_progress_positive_scale", 0.0)),
+                    0.0,
+                    1.0,
+                )
+            )
+        components["reward_no_progress_gate"] = float(positive_reward_scale)
         lane_quality_width = max(
             1e-6,
             lane_width
@@ -5432,7 +5465,7 @@ class CarlaEnv(gym.Env):
             max(0.0, 1.0 - yaw_error / yaw_limit),
         )
         components["reward_route_quality"] = float(route_quality)
-        components["reward_waypoint_update"] = float(r_update)
+        components["reward_waypoint_update"] = float(r_update) * positive_reward_scale
         dense_reward = (
             float(self.reward_step)
             + components["reward_waypoint_update"]
@@ -5442,35 +5475,25 @@ class CarlaEnv(gym.Env):
         ) * min(1.0, progress_delta)
         components["reward_lane_center"] = float(
             getattr(self, "reward_lane_center_weight", 0.25)
-        ) * max(0.0, 1.0 - route_deviation / lane_quality_width)
+        ) * max(0.0, 1.0 - route_deviation / lane_quality_width) * positive_reward_scale
         components["reward_yaw_align"] = float(
             getattr(self, "reward_yaw_align_weight", 0.15)
-        ) * max(0.0, 1.0 - yaw_error / yaw_limit)
+        ) * max(0.0, 1.0 - yaw_error / yaw_limit) * positive_reward_scale
         target_speed = max(1.0, float(getattr(self, "target_speed_mps", 5.0)))
         components["reward_speed_tracking"] = float(
             getattr(self, "reward_speed_tracking_weight", 0.20)
-        ) * max(0.0, 1.0 - abs(speed_mps - target_speed) / target_speed)
+        ) * max(0.0, 1.0 - abs(speed_mps - target_speed) / target_speed) * positive_reward_scale
         clearance_distance = max(
             1e-6,
             float(getattr(self, "reward_clearance_distance_m", 10.0)),
         )
         components["reward_clearance_alive"] = float(
             getattr(self, "reward_clearance_alive_weight", 0.08)
-        ) * float(np.clip(front_distance / clearance_distance, 0.0, 1.0))
+        ) * float(np.clip(front_distance / clearance_distance, 0.0, 1.0)) * positive_reward_scale
         no_progress_weight = float(
             getattr(self, "reward_no_progress_stall_weight", 0.0)
         )
         if no_progress_weight > 0.0:
-            safety_distance = max(
-                float(getattr(self, "_last_adaptive_safety_distance", 0.0)),
-                float(traffic.get("safety_distance", 0.0))
-                if isinstance(traffic, dict)
-                else 0.0,
-            )
-            blocked_by_front = bool(
-                math.isfinite(front_distance)
-                and front_distance <= max(6.0, safety_distance)
-            )
             stall_grace = max(1, int(getattr(self, "stuck_terminal_grace_steps", 40)))
             reward_grace = max(1, min(10, stall_grace // 4))
             progress_stall_steps = int(
@@ -5478,12 +5501,9 @@ class CarlaEnv(gym.Env):
             )
             stuck_steps = int(getattr(self, "stuck_consecutive_steps", 0))
             no_progress_stall = bool(
-                progress_delta <= float(getattr(self, "stuck_progress_epsilon", 0.02))
-                and speed_mps <= float(getattr(self, "stuck_speed_threshold", 0.35))
+                no_progress_reward_gate
                 and progress_stall_steps >= reward_grace
                 and stuck_steps >= reward_grace
-                and not bool(getattr(self, "formal_emergency_blocked", False))
-                and not blocked_by_front
             )
             if no_progress_stall:
                 components["reward_no_progress_stall"] = -no_progress_weight
@@ -5493,6 +5513,7 @@ class CarlaEnv(gym.Env):
                 "reward_step",
                 "reward_goal_success",
                 "reward_route_quality",
+                "reward_no_progress_gate",
             )
         )
         reward = float(
@@ -5599,9 +5620,13 @@ class CarlaEnv(gym.Env):
                         "weight": float(
                             getattr(self, "reward_no_progress_stall_weight", 0.0)
                         ),
+                        "positive_reward_scale": float(
+                            getattr(self, "reward_no_progress_positive_scale", 0.0)
+                        ),
                         "formula": (
-                            "-weight when low_speed and route_progress_delta <= "
-                            "stuck_progress_epsilon and not front_blocked"
+                            "scale waypoint/lane/yaw/speed/clearance rewards and "
+                            "subtract weight when low_speed and route_progress_delta "
+                            "<= stuck_progress_epsilon and not front_blocked"
                         ),
                     },
                     "goal_success": float(getattr(self, "reward_goal_success", 20.0)),
@@ -5748,8 +5773,12 @@ class CarlaEnv(gym.Env):
                 ),
                 "formal_no_progress_stuck": {
                     "phase": "formal_rl_only",
-                    "terminal_reason": "actor_brake_no_progress_stuck",
-                    "requires_zero_throttle": True,
+                    "terminal_reasons": [
+                        "low_progress_stuck",
+                        "actor_brake_no_progress_stuck",
+                        "idle_no_action_stuck",
+                    ],
+                    "requires_zero_throttle": False,
                     "requires_progress_stall": True,
                     "requires_low_speed_stuck": True,
                     "grace_steps": int(self.stuck_terminal_grace_steps),
@@ -6422,6 +6451,7 @@ class CarlaEnv(gym.Env):
             if self.terminal_reason in (
                 "actor_brake_no_progress_stuck",
                 "idle_no_action_stuck",
+                "low_progress_stuck",
             ):
                 cost["cost_stuck"] = stuck_terminal_value
 

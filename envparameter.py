@@ -629,13 +629,13 @@ USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M = 6.0
 USER_ROUTE_DEVIATION_GRACE_STEPS = 0
 
 # 怠速卡住终止宽限步数：连续低速/无进展达到该步数后终止。
-USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 40
+USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 24
 
 # 卡住速度阈值：低于该速度并且路线进展不足时计入卡住，单位 m/s。
-USER_STUCK_SPEED_THRESHOLD_MPS = 0.35
+USER_STUCK_SPEED_THRESHOLD_MPS = 0.80
 
 # 卡住进展阈值：单步路线进展不超过该值时视为无明显进展，单位米。
-USER_STUCK_PROGRESS_EPSILON_M = 0.03
+USER_STUCK_PROGRESS_EPSILON_M = 0.06
 
 # 前方堵塞卡住终止宽限步数：紧急堵塞连续达到该步数后终止。
 USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS = 12
@@ -824,9 +824,10 @@ USER_REWARD_YAW_ALIGN_LIMIT = 0.55
 USER_REWARD_SPEED_TRACKING_WEIGHT = 1.35
 USER_REWARD_CLEARANCE_ALIVE_WEIGHT = 0.08
 USER_REWARD_CLEARANCE_DISTANCE_M = 12.0
-USER_REWARD_NO_PROGRESS_STALL_WEIGHT = 2.00
+USER_REWARD_NO_PROGRESS_STALL_WEIGHT = 10.00
+USER_REWARD_NO_PROGRESS_POSITIVE_SCALE = 0.00
 USER_REWARD_GOAL_SUCCESS = 320.0
-USER_DENSE_REWARD_CLIP_LOW = -5.0
+USER_DENSE_REWARD_CLIP_LOW = -8.0
 USER_DENSE_REWARD_CLIP_HIGH = 8.0
 USER_COST_TRAINING_ENABLED = True
 USER_TOTAL_REWARD_COST_PENALTY_WEIGHT = 0.30
@@ -1458,6 +1459,7 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "reward_clearance_alive_weight",
     "reward_clearance_distance_m",
     "reward_no_progress_stall_weight",
+    "reward_no_progress_positive_scale",
     "reward_goal_success",
     "dense_reward_clip_low",
     "dense_reward_clip_high",
@@ -2083,6 +2085,9 @@ def _base_environment_params(runtime_config=None):
             "reward_clearance_alive_weight": USER_REWARD_CLEARANCE_ALIVE_WEIGHT,
             "reward_clearance_distance_m": USER_REWARD_CLEARANCE_DISTANCE_M,
             "reward_no_progress_stall_weight": USER_REWARD_NO_PROGRESS_STALL_WEIGHT,
+            "reward_no_progress_positive_scale": (
+                USER_REWARD_NO_PROGRESS_POSITIVE_SCALE
+            ),
             "reward_goal_success": USER_REWARD_GOAL_SUCCESS,
             "dense_reward_clip_low": USER_DENSE_REWARD_CLIP_LOW,
             "dense_reward_clip_high": USER_DENSE_REWARD_CLIP_HIGH,
