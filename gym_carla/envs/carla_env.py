@@ -3865,6 +3865,8 @@ class CarlaEnv(gym.Env):
             ],
             dtype=np.float32,
         )
+        steer_limit = float(np.clip(self._actor_max_steer(), 0.0, 1.0))
+        target_control[2] = float(np.clip(target_control[2], -steer_limit, steer_limit))
         self.throttle_before_envelope = float(target_control[0])
         self.throttle_after_envelope = float(target_control[0])
 
@@ -3889,7 +3891,7 @@ class CarlaEnv(gym.Env):
         throttle, brake, steer = self.applied_control
         return carla.VehicleControl(
             throttle=float(np.clip(throttle, 0, 1)),
-            steer=float(np.clip(steer, -1.0, 1.0)),
+            steer=float(np.clip(steer, -steer_limit, steer_limit)),
             brake=float(np.clip(brake, 0, 1)),
             reverse=False,
             hand_brake=False,
