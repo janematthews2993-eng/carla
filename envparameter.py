@@ -43,12 +43,12 @@ USER_ENV_MODEL_SHOW_FORMAL_REWARD_WINDOW = False
 USER_FORMAL_RL_SHOW_CARLA_UE4_WINDOW = False
 
 # 正式 RL 阶段 pygame 传感器界面显示开关。
-USER_FORMAL_RL_SHOW_PYGAME_WINDOW = False
+USER_FORMAL_RL_SHOW_PYGAME_WINDOW = True
 
 # 正式 RL 阶段 OpenCV 训练图像回放窗口显示开关。
 USER_FORMAL_RL_SHOW_OPENCV_DISPLAY = False
 
-# 正式 RL 阶段关闭传感器窗口；reward/episode 曲线由独立 pygame 窗口显示。
+# 正式 RL 阶段打开传感器窗口；reward/episode 曲线叠加到同一 pygame 显示进程。
 USER_FORMAL_RL_PYGAME_RENDER_MODE = "process"
 
 # 正式 RL 阶段 process 渲染目标 FPS 和有界发布队列长度。
