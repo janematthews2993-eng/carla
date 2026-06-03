@@ -1090,11 +1090,15 @@ def _validate_formal_runtime_envmodel_binding_for(
     target_speed = float(env_params.get("target_speed_mps", 0.0))
     if abs(target_speed - 5.555555555555555) > 1e-6:
         errors.append(f"target_speed_mps={target_speed}")
-    if list(env_params.get("continuous_accel_range", [])) != [-3.0, 3.0]:
+    if list(env_params.get("continuous_accel_range", [])) != list(
+        envcfg.USER_CONTINUOUS_ACCEL_RANGE
+    ):
         errors.append(
             f"continuous_accel_range={env_params.get('continuous_accel_range')}"
         )
-    if list(env_params.get("continuous_steer_range", [])) != [-0.5, 0.5]:
+    if list(env_params.get("continuous_steer_range", [])) != list(
+        envcfg.USER_CONTINUOUS_STEER_RANGE
+    ):
         errors.append(
             f"continuous_steer_range={env_params.get('continuous_steer_range')}"
         )
