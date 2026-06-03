@@ -46,8 +46,8 @@ def test_split_entrypoints_share_total_reward_contract_config():
     )
     for key in keys:
         assert train_env_model.USER_ENVIRONMENT_PARAMS[key] == train_ego_rl.USER_ENVIRONMENT_PARAMS[key]
-    assert train_env_model.USER_ALGORITHM_CONFIG["cost_training_enabled"] is False
-    assert train_ego_rl.USER_ALGORITHM_CONFIG["cost_training_enabled"] is False
+    assert train_env_model.USER_ALGORITHM_CONFIG["cost_training_enabled"] is True
+    assert train_ego_rl.USER_ALGORITHM_CONFIG["cost_training_enabled"] is True
 
 
 def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
@@ -126,7 +126,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["formal_action_prior_weight"] == pytest.approx(
         train_ego_rl.USER_FORMAL_ACTION_PRIOR_WEIGHT
     )
-    assert config["formal_action_prior_weight"] == pytest.approx(1.00)
+    assert config["formal_action_prior_weight"] == pytest.approx(0.15)
     assert config["formal_online_replay_action_prior"] is False
     assert config["formal_adaptive_action_envelope"] is False
     assert (
@@ -193,10 +193,10 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["batch_size_sac"] == train_ego_rl.USER_BATCH_SIZE_SAC
     assert config["lr_sac"] == pytest.approx(train_ego_rl.USER_LR_SAC)
     assert config["start_alpha"] == pytest.approx(train_ego_rl.USER_START_ALPHA)
-    assert config["start_lagrange"] == pytest.approx(0.0)
-    assert config["lr_lagrange"] == pytest.approx(0.0)
-    assert config["budget"] == pytest.approx(0.0)
-    assert config["cost_training_enabled"] is False
+    assert config["start_lagrange"] == pytest.approx(2.0e-2)
+    assert config["lr_lagrange"] == pytest.approx(1.0e-3)
+    assert config["budget"] == pytest.approx(75.0)
+    assert config["cost_training_enabled"] is True
     assert config["total_reward_ema_window"] == 50
     assert config["train_steps_per_iter"] == train_ego_rl.USER_TRAIN_STEPS_PER_ITER
     assert (
