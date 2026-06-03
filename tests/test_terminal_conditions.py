@@ -831,7 +831,7 @@ def test_formal_reward_keeps_envmodel_components_when_static():
     assert env._last_reward_components["reward_clearance_alive"] == pytest.approx(0.0)
 
 
-def test_formal_reward_does_not_gate_progress_when_route_quality_is_bad():
+def test_formal_reward_gates_progress_when_route_quality_is_bad():
     env = object.__new__(CarlaEnv)
     env.update_target = True
     env.reward_waypoint_update = 1.0
@@ -850,11 +850,11 @@ def test_formal_reward_does_not_gate_progress_when_route_quality_is_bad():
 
     reward = env._get_reward()
 
-    assert reward == pytest.approx(2.12)
+    assert reward == pytest.approx(-0.01)
     assert env._last_reward_components["reward_route_quality"] == pytest.approx(0.0)
-    assert env._last_reward_components["reward_waypoint_update"] == pytest.approx(1.0)
-    assert env._last_reward_components["reward_route_progress"] == pytest.approx(0.85)
-    assert env._last_reward_components["reward_speed_tracking"] == pytest.approx(0.2)
+    assert env._last_reward_components["reward_waypoint_update"] == pytest.approx(0.0)
+    assert env._last_reward_components["reward_route_progress"] == pytest.approx(0.0)
+    assert env._last_reward_components["reward_speed_tracking"] == pytest.approx(0.0)
 
 
 def test_total_reward_penalizes_clipped_diagnostic_cost():
@@ -1044,6 +1044,7 @@ def test_near_collision_cost_matches_envmodel_ttc_formula(monkeypatch):
 def test_reward_cost_contract_exposes_formal_safety_terms():
     env = object.__new__(CarlaEnv)
     env.reward_waypoint_update = 1.0
+    env.env_model_contract_schema_version = 6
     env.reward_step = -0.01
     env.cost_training_enabled = False
     env.total_reward_cost_penalty_weight = 0.25
@@ -1111,7 +1112,7 @@ def test_reward_cost_contract_exposes_formal_safety_terms():
 
     contract = env.reward_cost_contract()
 
-    assert contract["schema_version"] == 5
+    assert contract["schema_version"] == 6
     assert contract["reward"]["objective"] == "single_total_reward"
     assert contract["reward"]["cost_training_enabled"] is False
     assert contract["reward"]["cost_penalty_weight"] == pytest.approx(0.25)

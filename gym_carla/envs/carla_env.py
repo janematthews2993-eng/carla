@@ -117,6 +117,9 @@ class CarlaEnv(gym.Env):
         self.pid_lateral_city_args = dict(params['pid_lateral_city_args'])
         self.pid_longitudinal_city_args = dict(params['pid_longitudinal_city_args'])
         self.reward_waypoint_update = float(params['reward_waypoint_update'])
+        self.env_model_contract_schema_version = int(
+            params.get("env_model_contract_schema_version", 5)
+        )
         self.reward_step = float(params['reward_step'])
         self.reward_route_progress_weight = float(params['reward_route_progress_weight'])
         self.reward_lane_center_weight = float(params['reward_lane_center_weight'])
@@ -5485,14 +5488,16 @@ class CarlaEnv(gym.Env):
             max(0.0, 1.0 - yaw_error / yaw_limit),
         )
         components["reward_route_quality"] = float(route_quality)
-        components["reward_waypoint_update"] = float(r_update) * positive_reward_scale
+        components["reward_waypoint_update"] = (
+            float(r_update) * route_quality * positive_reward_scale
+        )
         dense_reward = (
             float(self.reward_step)
             + components["reward_waypoint_update"]
         )
         components["reward_route_progress"] = float(
             getattr(self, "reward_route_progress_weight", 0.85)
-        ) * min(1.0, progress_delta)
+        ) * min(1.0, progress_delta) * route_quality * positive_reward_scale
         components["reward_lane_center"] = float(
             getattr(self, "reward_lane_center_weight", 0.25)
         ) * max(0.0, 1.0 - route_deviation / lane_quality_width) * positive_reward_scale
@@ -5502,14 +5507,14 @@ class CarlaEnv(gym.Env):
         target_speed = max(1.0, float(getattr(self, "target_speed_mps", 5.0)))
         components["reward_speed_tracking"] = float(
             getattr(self, "reward_speed_tracking_weight", 0.20)
-        ) * max(0.0, 1.0 - abs(speed_mps - target_speed) / target_speed) * positive_reward_scale
+        ) * max(0.0, 1.0 - abs(speed_mps - target_speed) / target_speed) * route_quality * positive_reward_scale
         clearance_distance = max(
             1e-6,
             float(getattr(self, "reward_clearance_distance_m", 10.0)),
         )
         components["reward_clearance_alive"] = float(
             getattr(self, "reward_clearance_alive_weight", 0.08)
-        ) * float(np.clip(front_distance / clearance_distance, 0.0, 1.0)) * positive_reward_scale
+        ) * float(np.clip(front_distance / clearance_distance, 0.0, 1.0)) * route_quality * positive_reward_scale
         no_progress_weight = float(
             getattr(self, "reward_no_progress_stall_weight", 0.0)
         )
@@ -5582,7 +5587,7 @@ class CarlaEnv(gym.Env):
 
     def reward_cost_contract(self):
         contract = {
-            "schema_version": 5,
+            "schema_version": int(getattr(self, "env_model_contract_schema_version", 5)),
             "environment": "CarlaEnv",
             "reward": {
                 "objective": "single_total_reward",
@@ -5607,7 +5612,7 @@ class CarlaEnv(gym.Env):
                     "step": self.reward_step,
                     "route_progress": {
                         "weight": float(getattr(self, "reward_route_progress_weight", 0.85)),
-                        "formula": "weight * clamp(route_progress_delta_m, 0, 1.0)",
+                        "formula": "weight * clamp(route_progress_delta_m, 0, 1.0) * route_quality * no_progress_gate",
                     },
                     "lane_center": {
                         "weight": float(getattr(self, "reward_lane_center_weight", 0.25)),
@@ -5625,7 +5630,7 @@ class CarlaEnv(gym.Env):
                         "weight": float(
                             getattr(self, "reward_speed_tracking_weight", 0.20)
                         ),
-                        "formula": "weight * clamp(1 - abs(speed-target_speed)/target_speed, 0, 1)",
+                        "formula": "weight * clamp(1 - abs(speed-target_speed)/target_speed, 0, 1) * route_quality * no_progress_gate",
                     },
                     "clearance_alive": {
                         "weight": float(
@@ -5634,7 +5639,7 @@ class CarlaEnv(gym.Env):
                         "distance_m": float(
                             getattr(self, "reward_clearance_distance_m", 10.0)
                         ),
-                        "formula": "weight * clamp(front_distance / distance_m, 0, 1)",
+                        "formula": "weight * clamp(front_distance / distance_m, 0, 1) * route_quality * no_progress_gate",
                     },
                     "no_progress_stall": {
                         "weight": float(

@@ -108,7 +108,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_action_warmup_steps"]
         == train_ego_rl.USER_FORMAL_ACTION_WARMUP_STEPS
     )
-    assert config["formal_action_warmup_steps"] == 0
+    assert config["formal_action_warmup_steps"] == 20000
     assert config["formal_initial_steer_limit"] == pytest.approx(
         train_ego_rl.USER_FORMAL_INITIAL_STEER_LIMIT
     )
@@ -1156,7 +1156,7 @@ def test_formal_actor_health_guard_pauses_low_progress_stuck_actor_updates():
     assert trainer._formal_actor_guard_last_metrics["low_progress_rate"] == pytest.approx(1.0)
 
 
-def test_formal_actor_health_guard_allows_short_bad_episodes_without_action_collapse():
+def test_formal_actor_health_guard_pauses_short_bad_episodes_without_action_collapse():
     class DummyAlgo:
         learning_steps_sac = 100
 
@@ -1199,9 +1199,9 @@ def test_formal_actor_health_guard_allows_short_bad_episodes_without_action_coll
 
     allowed, active, reason = trainer._formal_actor_health_guard_state()
 
-    assert allowed is True
-    assert active is False
-    assert reason == ""
+    assert allowed is False
+    assert active is True
+    assert "short_bad_episode_pattern" in reason
     assert trainer._formal_actor_guard_last_metrics["episode_bad_rate"] == pytest.approx(1.0)
     assert trainer._formal_actor_guard_last_metrics["saturated_action_rate"] == pytest.approx(0.0)
     assert trainer._formal_actor_guard_last_metrics["high_throttle_turn_rate"] == pytest.approx(0.0)

@@ -634,6 +634,8 @@ class Trainer:
             "formal_actor_health_high_throttle_turn_rate",
             "formal_actor_health_overspeed_rate",
             "formal_actor_health_high_throttle_overspeed_rate",
+            "formal_actor_health_episode_bad_rate",
+            "formal_actor_health_episode_length_median",
             "formal_actor_health_recent_short_bad_rate",
             "formal_actor_health_recent_short_median_length",
             "formal_actor_health_cooldown_remaining_sac",
@@ -1008,11 +1010,7 @@ class Trainer:
         )
         if cooldown_remaining > 0:
             return False, True, getattr(self, "_formal_actor_guard_last_reason", "")
-        if (
-            int(getattr(self, "_formal_actor_updates_applied", 0))
-            < int(getattr(self, "formal_actor_health_guard_min_actor_updates", 0))
-        ):
-            return True, False, ""
+        actor_updates_applied = int(getattr(self, "_formal_actor_updates_applied", 0))
         window = list(getattr(self, "_formal_actor_health_window", ()))
         min_samples = min(
             int(getattr(self, "formal_actor_health_guard_min_samples", 1)),
@@ -1105,6 +1103,10 @@ class Trainer:
             "recent_short_bad_rate": recent_short_bad_rate,
             "recent_short_median_length": recent_short_median_length,
         }
+        if actor_updates_applied < int(
+            getattr(self, "formal_actor_health_guard_min_actor_updates", 0)
+        ):
+            return True, False, ""
         saturated_collapse = (
             bad_terminal_rate
             >= float(getattr(self, "formal_actor_health_guard_bad_terminal_rate", 1.0))
@@ -1210,6 +1212,8 @@ class Trainer:
             or recent_short_directional_collapse
             or recent_short_large_turn_collapse
             or recent_short_high_throttle_collapse
+            or short_bad_episode_pattern
+            or recent_short_failure_pattern
         ):
             if directional_collapse:
                 reason_prefix = "bad_terminal_and_directional_turn_rates"
@@ -1227,6 +1231,12 @@ class Trainer:
                 reason_prefix = "recent_short_failure_directional_turn"
             elif recent_short_high_throttle_collapse:
                 reason_prefix = "recent_short_failure_high_throttle"
+            elif recent_short_large_turn_collapse:
+                reason_prefix = "recent_short_failure_large_turn"
+            elif short_bad_episode_pattern:
+                reason_prefix = "short_bad_episode_pattern"
+            elif recent_short_failure_pattern:
+                reason_prefix = "recent_short_failure_pattern"
             else:
                 reason_prefix = "recent_short_failure_large_turn"
             reason = (
@@ -1252,8 +1262,10 @@ class Trainer:
             cooldown_steps = int(
                 getattr(self, "formal_actor_health_guard_cooldown_sac_steps", 0)
             )
-            if reason_prefix == "low_progress_action_collapse" or reason_prefix.startswith(
-                "recent_short_failure"
+            if (
+                reason_prefix == "low_progress_action_collapse"
+                or reason_prefix == "short_bad_episode_pattern"
+                or reason_prefix.startswith("recent_short_failure")
             ):
                 cooldown_steps = min(cooldown_steps, 64)
             self._formal_actor_guard_last_reason = reason
@@ -1324,6 +1336,12 @@ class Trainer:
             ),
             "formal_actor_health_high_throttle_overspeed_rate": float(
                 metrics.get("high_throttle_overspeed_rate", 0.0)
+            ),
+            "formal_actor_health_episode_bad_rate": float(
+                metrics.get("episode_bad_rate", 0.0)
+            ),
+            "formal_actor_health_episode_length_median": float(
+                metrics.get("episode_length_median", 0.0)
             ),
             "formal_actor_health_recent_short_bad_rate": float(
                 metrics.get("recent_short_bad_rate", 0.0)
