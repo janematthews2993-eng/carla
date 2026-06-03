@@ -937,14 +937,15 @@ class Trainer:
                 float(getattr(self.algo, "formal_steer_limit", 1.0))
             )
         turn_threshold = max(0.08, min(0.35, 0.50 * policy_steer_limit))
-        max_forward_accel = 1.0
+        max_forward_accel = 3.0
         try:
-            action_high = np.asarray(getattr(self.algo, "action_high_np", []), dtype=float)
+            env = getattr(self, "env", None)
+            action_high = np.asarray(getattr(env, "high", []), dtype=float)
             if action_high.size:
                 max_forward_accel = max(1.0, float(action_high.reshape(-1)[0]))
         except (TypeError, ValueError):
-            max_forward_accel = 1.0
-        high_raw_accel = raw_accel >= 0.70 * max_forward_accel
+            max_forward_accel = 3.0
+        high_raw_accel = raw_accel >= 0.80 * max_forward_accel
         saturated_action = throttle >= 0.85 and steer >= 0.70
         high_throttle = throttle >= 0.75 or high_raw_accel
         left_turn = signed_steer <= -turn_threshold
