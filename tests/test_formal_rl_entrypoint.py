@@ -1010,7 +1010,7 @@ def test_formal_actor_health_guard_pauses_directional_bad_actor_updates():
     assert active is True
     assert "bad_terminal_and_directional_turn_rates" in reason
     assert info["formal_actor_health_bad_terminal_rate"] == pytest.approx(1.0)
-    assert info["formal_actor_health_saturated_action_rate"] == pytest.approx(0.0)
+    assert info["formal_actor_health_saturated_action_rate"] == pytest.approx(1.0)
     assert info["formal_actor_health_directional_turn_rate"] == pytest.approx(1.0)
     assert info["formal_actor_health_high_throttle_turn_rate"] == pytest.approx(1.0)
 
@@ -1151,7 +1151,7 @@ def test_formal_actor_health_guard_pauses_low_progress_stuck_actor_updates():
     assert allowed is False
     assert active is True
     assert "low_progress_action_collapse" in reason
-    assert info["formal_actor_health_cooldown_remaining_sac"] == 16
+    assert info["formal_actor_health_cooldown_remaining_sac"] == 64
     assert trainer._formal_actor_guard_last_metrics["bad_terminal_rate"] == pytest.approx(1.0)
     assert trainer._formal_actor_guard_last_metrics["low_progress_rate"] == pytest.approx(1.0)
 
@@ -1260,7 +1260,7 @@ def test_formal_actor_health_guard_pauses_short_directional_bad_actor_updates_wi
     assert allowed is False
     assert active is True
     assert "recent_short_failure_directional_turn" in reason
-    assert info["formal_actor_health_cooldown_remaining_sac"] == 16
+    assert info["formal_actor_health_cooldown_remaining_sac"] == 64
     assert info["formal_actor_health_directional_turn_rate"] == pytest.approx(1.0)
     assert info["formal_actor_health_high_throttle_turn_rate"] == pytest.approx(0.0)
 

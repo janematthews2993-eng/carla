@@ -946,8 +946,9 @@ class Trainer:
         except (TypeError, ValueError):
             max_forward_accel = 3.0
         high_raw_accel = raw_accel >= 0.80 * max_forward_accel
-        saturated_action = throttle >= 0.85 and steer >= 0.70
-        high_throttle = throttle >= 0.75 or high_raw_accel
+        saturation_steer_threshold = max(0.10, min(0.70, 0.90 * turn_threshold))
+        saturated_action = throttle >= 0.65 and steer >= saturation_steer_threshold
+        high_throttle = throttle >= 0.65 or high_raw_accel
         left_turn = signed_steer <= -turn_threshold
         right_turn = signed_steer >= turn_threshold
         large_turn = left_turn or right_turn
@@ -1121,23 +1122,25 @@ class Trainer:
             and high_throttle_rate >= high_throttle_threshold
             and high_throttle_overspeed_rate >= min(0.25, high_throttle_threshold)
         )
+        directional_bad_threshold = float(
+            getattr(
+                self,
+                "formal_actor_health_guard_directional_bad_terminal_rate",
+                1.0,
+            )
+        )
+        directional_turn_threshold = float(
+            getattr(
+                self,
+                "formal_actor_health_guard_directional_turn_rate",
+                1.0,
+            )
+        )
         directional_collapse = (
-            bad_terminal_rate
-            >= float(
-                getattr(
-                    self,
-                    "formal_actor_health_guard_directional_bad_terminal_rate",
-                    1.0,
-                )
-            )
-            and directional_turn_rate
-            >= float(
-                getattr(
-                    self,
-                    "formal_actor_health_guard_directional_turn_rate",
-                    1.0,
-                )
-            )
+            directional_bad_threshold < 1.0
+            and directional_turn_threshold < 1.0
+            and bad_terminal_rate >= directional_bad_threshold
+            and directional_turn_rate >= directional_turn_threshold
             and high_throttle_turn_rate
             >= high_throttle_threshold
         )
@@ -1208,12 +1211,12 @@ class Trainer:
             or recent_short_large_turn_collapse
             or recent_short_high_throttle_collapse
         ):
-            if saturated_collapse:
+            if directional_collapse:
+                reason_prefix = "bad_terminal_and_directional_turn_rates"
+            elif saturated_collapse:
                 reason_prefix = "bad_terminal_and_saturated_action_rates"
             elif high_throttle_overspeed_collapse:
                 reason_prefix = "bad_terminal_and_high_throttle_overspeed_rates"
-            elif directional_collapse:
-                reason_prefix = "bad_terminal_and_directional_turn_rates"
             elif episode_failure_collapse:
                 reason_prefix = "bad_episode_rate_and_action_collapse"
             elif low_progress_collapse:
@@ -1252,7 +1255,7 @@ class Trainer:
             if reason_prefix == "low_progress_action_collapse" or reason_prefix.startswith(
                 "recent_short_failure"
             ):
-                cooldown_steps = min(cooldown_steps, 16)
+                cooldown_steps = min(cooldown_steps, 64)
             self._formal_actor_guard_last_reason = reason
             self._formal_actor_guard_cooldown_until_sac = (
                 sac_step
@@ -1575,6 +1578,11 @@ class Trainer:
             applied = bool(reset_policy_log_std(log_std))
         else:
             return
+        actor_optimizer_state_cleared = False
+        optim_actor = getattr(self.algo, "optim_actor", None)
+        if applied and optim_actor is not None:
+            optim_actor.state.clear()
+            actor_optimizer_state_cleared = True
         self._runtime_event(
             "formal_policy_exploration_reset",
             {
@@ -1582,6 +1590,7 @@ class Trainer:
                 "log_std": log_std,
                 "std": float(np.exp(log_std)),
                 "mean_bias": None if mean_bias is None else list(mean_bias),
+                "actor_optimizer_state_cleared": actor_optimizer_state_cleared,
             },
         )
         if applied and mean_bias is not None:
