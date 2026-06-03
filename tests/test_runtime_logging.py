@@ -86,6 +86,30 @@ def test_runtime_logging_accepts_custom_log_root(tmp_path):
     assert (run_dirs[0] / "events.ndjson").is_file()
 
 
+def test_runtime_logging_flushes_async_carla_ticks(tmp_path):
+    log_root = tmp_path / "envmodel" / "runtime_logs"
+    with runtime_logging_context("async_carla_ticks", log_root=log_root) as logger:
+        for frame in range(5):
+            assert logger.write_carla_tick(
+                {
+                    "frame": frame,
+                    "episode_index": 2,
+                    "episode_step": frame + 10,
+                    "vehicles": [{"id": 1, "role": "ego"}],
+                }
+            )
+        logger.flush()
+        ticks = _read_ndjson(logger.run_dir / "carla_ticks" / "ticks.ndjson")
+        status = json.loads(
+            (logger.run_dir / "latest_status.json").read_text(encoding="utf-8")
+        )
+
+        assert [tick["frame"] for tick in ticks] == [0, 1, 2, 3, 4]
+        assert status["last_carla_frame"] == 4
+        assert status["last_episode_index"] == 2
+        assert status["last_episode_step"] == 14
+
+
 def test_rotating_ndjson_writer_recovers_unexpected_closed_file(tmp_path):
     path = tmp_path / "ticks.ndjson"
     writer = RotatingNdjsonWriter(path, max_bytes=1024)

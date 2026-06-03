@@ -2,6 +2,7 @@ import gzip
 import json
 import os
 import platform
+import queue
 import shutil
 import subprocess
 import sys
@@ -187,6 +188,82 @@ class TeeStream:
         return getattr(self.original, "encoding", "utf-8")
 
 
+class AsyncRuntimeLogWriter:
+    _SENTINEL = object()
+
+    def __init__(self, owner):
+        self.owner = owner
+        self._queue = queue.Queue()
+        self._closed = False
+        self._thread = threading.Thread(
+            target=self._run,
+            name=f"runtime-log-writer-{os.getpid()}",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def submit_write(self, writer, payload):
+        return self._submit(("write", writer, payload))
+
+    def submit_status(self, payload):
+        return self._submit(("status", payload))
+
+    def flush(self):
+        if self._closed:
+            return
+        completed = threading.Event()
+        self._queue.put(("flush", completed))
+        completed.wait()
+
+    def close(self):
+        if self._closed:
+            return
+        self.flush()
+        self._closed = True
+        self._queue.put(self._SENTINEL)
+        self._thread.join(timeout=5.0)
+
+    def _submit(self, item):
+        if self._closed:
+            return False
+        self._queue.put(item)
+        return True
+
+    def _run(self):
+        while True:
+            item = self._queue.get()
+            try:
+                if item is self._SENTINEL:
+                    return
+                op = item[0]
+                if op == "write":
+                    _, writer, payload = item
+                    writer.write(payload)
+                elif op == "status":
+                    _, payload = item
+                    self.owner._update_status_direct(payload)
+                elif op == "flush":
+                    _, completed = item
+                    self.owner._flush_writers_direct()
+                    completed.set()
+            except Exception as exc:
+                self._report_error(exc)
+            finally:
+                try:
+                    if item is not self._SENTINEL and item[0] == "flush":
+                        item[1].set()
+                except Exception:
+                    pass
+                self._queue.task_done()
+
+    def _report_error(self, exc):
+        stream = self.owner._old_stderr or sys.__stderr__
+        try:
+            print(f"Runtime async logging failed: {exc}", file=stream)
+        except Exception:
+            pass
+
+
 class RuntimeRunLogger(AbstractContextManager):
     def __init__(
         self,
@@ -221,6 +298,8 @@ class RuntimeRunLogger(AbstractContextManager):
         self.events = None
         self.training_steps = None
         self.carla_ticks = None
+        self._async_writer = None
+        self._status_lock = threading.RLock()
         self._closed = False
 
     def __enter__(self):
@@ -239,6 +318,7 @@ class RuntimeRunLogger(AbstractContextManager):
             self.run_dir / "carla_ticks" / "ticks.ndjson",
             max_bytes=self.max_ndjson_bytes,
         )
+        self._async_writer = AsyncRuntimeLogWriter(self)
         self._old_stdout = sys.stdout
         self._old_stderr = sys.stderr
         self._old_env_dir = os.environ.get(ENV_LOG_DIR)
@@ -294,6 +374,8 @@ class RuntimeRunLogger(AbstractContextManager):
         sys.stderr = self._old_stderr
         self.stdout_tee.close()
         self.stderr_tee.close()
+        if self._async_writer is not None:
+            self._async_writer.close()
         self.events.close()
         self.training_steps.close()
         self.carla_ticks.close()
@@ -341,6 +423,13 @@ class RuntimeRunLogger(AbstractContextManager):
         self.write_parameters_snapshot(current)
 
     def update_status(self, payload):
+        self._update_status_direct(payload)
+
+    def _update_status_direct(self, payload):
+        with self._status_lock:
+            self._update_status_direct_locked(payload)
+
+    def _update_status_direct_locked(self, payload):
         current = {}
         path = self.run_dir / "latest_status.json"
         if path.exists():
@@ -352,6 +441,17 @@ class RuntimeRunLogger(AbstractContextManager):
         current["updated_at"] = utc_now_iso()
         atomic_json_save(current, path)
 
+    def _enqueue_status_update(self, payload):
+        if self._async_writer is None:
+            self.update_status(payload)
+            return True
+        return self._async_writer.submit_status(payload)
+
+    def _enqueue_record_write(self, writer, record):
+        if self._async_writer is None:
+            return writer.write(record)
+        return self._async_writer.submit_write(writer, record)
+
     def write_event(self, event_type, payload=None):
         if self._closed:
             return False
@@ -362,10 +462,10 @@ class RuntimeRunLogger(AbstractContextManager):
             "run_dir": str(self.run_dir),
         }
         if payload:
-            record.update(json_safe(payload))
-        if self.events.write(record) is False:
+            record.update(payload)
+        if self._enqueue_record_write(self.events, record) is False:
             return False
-        self.update_status(
+        self._enqueue_status_update(
             {
                 "last_event": str(event_type),
                 "last_event_at": record["timestamp"],
@@ -388,10 +488,10 @@ class RuntimeRunLogger(AbstractContextManager):
             "timestamp": utc_now_iso(),
             "entrypoint": self.entrypoint,
         }
-        record.update(json_safe(payload or {}))
-        if self.training_steps.write(record) is False:
+        record.update(payload or {})
+        if self._enqueue_record_write(self.training_steps, record) is False:
             return False
-        self.update_status({"last_training_step": record})
+        self._enqueue_status_update({"last_training_step": record})
         return True
 
     def write_carla_tick(self, payload):
@@ -401,10 +501,10 @@ class RuntimeRunLogger(AbstractContextManager):
             "timestamp": utc_now_iso(),
             "entrypoint": self.entrypoint,
         }
-        record.update(json_safe(payload or {}))
-        if self.carla_ticks.write(record) is False:
+        record.update(payload or {})
+        if self._enqueue_record_write(self.carla_ticks, record) is False:
             return False
-        self.update_status(
+        self._enqueue_status_update(
             {
                 "last_carla_frame": record.get("frame"),
                 "last_episode_index": record.get("episode_index"),
@@ -417,6 +517,11 @@ class RuntimeRunLogger(AbstractContextManager):
         for stream in (self.stdout_tee, self.stderr_tee):
             if stream is not None:
                 stream.flush()
+        if self._async_writer is not None:
+            self._async_writer.flush()
+        self._flush_writers_direct()
+
+    def _flush_writers_direct(self):
         for writer in (self.events, self.training_steps, self.carla_ticks):
             if writer is not None:
                 writer.flush()

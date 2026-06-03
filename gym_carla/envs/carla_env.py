@@ -1040,7 +1040,7 @@ class CarlaEnv(gym.Env):
     def _vehicle_snapshots(self):
         ego_id = getattr(self.ego, "id", None)
         actors = []
-        tracked = list(getattr(self, "vehicle_list", []) or [])
+        tracked = getattr(self, "vehicle_list", None) or []
         if tracked:
             actors = tracked
         else:
