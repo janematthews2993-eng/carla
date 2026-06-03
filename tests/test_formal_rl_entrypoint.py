@@ -560,7 +560,12 @@ def test_train_ego_rl_rejects_collection_start_mode():
         _formal_args(["--training-start-mode", "restart_from_collection"])
 
 
-def test_train_ego_rl_accepts_resume_latest_start_mode():
+def test_train_ego_rl_accepts_resume_latest_start_mode(monkeypatch):
+    monkeypatch.setattr(
+        train_safe_common.envcfg,
+        "latest_unfinished_formal_run_name",
+        lambda _runtime: "active-formal-test",
+    )
     args = _formal_args(["--training-start-mode", "resume_latest"])
 
     train_safe_common._apply_training_start_mode(args)
