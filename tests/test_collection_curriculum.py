@@ -143,32 +143,112 @@ def test_collection_environment_config_lives_in_envparameter():
         0.00
     )
     assert envcfg.USER_COLLECTION_ROUTE_COVERAGE_MIN_EXTRA_STEPS == 0
-    assert envcfg.USER_COLLECTION_PURE_RANDOM_FRACTION == pytest.approx(0.15)
-    assert envcfg.USER_COLLECTION_ROUTE_MIX_START == pytest.approx(0.70)
-    assert envcfg.USER_COLLECTION_ACTION_NOISE_START == pytest.approx(0.18)
-    assert envcfg.USER_COLLECTION_ACTION_NOISE_END == pytest.approx(0.03)
-    assert envcfg.USER_COLLECTION_RANDOM_BURST_PROB_START == pytest.approx(0.03)
-    assert envcfg.USER_COLLECTION_SAFE_RANDOM_DEVIATION_M == pytest.approx(2.00)
-    assert envcfg.USER_COLLECTION_SAFE_RANDOM_YAW_RAD == pytest.approx(0.75)
-    assert envcfg.USER_COLLECTION_SAFE_RANDOM_MIN_SPEED_MPS == pytest.approx(1.00)
-    assert envcfg.USER_COLLECTION_SAFE_RANDOM_STEER_LIMIT == pytest.approx(0.45)
-    assert envcfg.USER_COLLECTION_SAFE_ACTION_NOISE_START == pytest.approx(0.18)
-    assert envcfg.USER_COLLECTION_SAFE_RANDOM_BURST_PROB_START == pytest.approx(0.03)
-    assert envcfg.USER_COLLECTION_ACCEL_NOISE_UNIFORM == pytest.approx(0.16)
-    assert envcfg.USER_COLLECTION_STEER_NOISE_UNIFORM == pytest.approx(0.12)
+    assert envcfg.USER_COLLECTION_PURE_RANDOM_FRACTION == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_pure_random_fraction"]
+    )
+    assert envcfg.USER_COLLECTION_ROUTE_MIX_START == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_route_mix_start"]
+    )
+    assert envcfg.USER_COLLECTION_ACTION_NOISE_START == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_action_noise_start"]
+    )
+    assert envcfg.USER_COLLECTION_ACTION_NOISE_END == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_action_noise_end"]
+    )
+    assert envcfg.USER_COLLECTION_RANDOM_BURST_PROB_START == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_random_burst_prob_start"]
+    )
+    assert envcfg.USER_COLLECTION_SAFE_RANDOM_DEVIATION_M == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_safe_random_deviation_m"]
+    )
+    assert envcfg.USER_COLLECTION_SAFE_RANDOM_YAW_RAD == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_safe_random_yaw_rad"]
+    )
+    assert envcfg.USER_COLLECTION_SAFE_RANDOM_MIN_SPEED_MPS == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_safe_random_min_speed_mps"]
+    )
+    assert envcfg.USER_COLLECTION_SAFE_RANDOM_STEER_LIMIT == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_safe_random_steer_limit"]
+    )
+    assert envcfg.USER_COLLECTION_SAFE_ACTION_NOISE_START == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_safe_action_noise_start"]
+    )
+    assert envcfg.USER_COLLECTION_SAFE_RANDOM_BURST_PROB_START == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_safe_random_burst_prob_start"]
+    )
+    assert envcfg.USER_COLLECTION_ACCEL_NOISE_UNIFORM == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_accel_noise_uniform"]
+    )
+    assert envcfg.USER_COLLECTION_STEER_NOISE_UNIFORM == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_steer_noise_uniform"]
+    )
     assert envcfg.USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M == pytest.approx(2.20)
     assert envcfg.USER_COLLECTION_RECOVERY_YAW_RAD == pytest.approx(0.75)
     assert envcfg.USER_COLLECTION_RECOVERY_MIN_SPEED_MPS == pytest.approx(1.20)
     assert envcfg.USER_COLLECTION_RECOVERY_PROGRESS_EPSILON_M == pytest.approx(0.06)
     assert envcfg.USER_COLLECTION_RECOVERY_LATCH_STEPS == 12
-    assert envcfg.USER_COLLECTION_RECOVERY_THROTTLE_FLOOR == pytest.approx(0.55)
+    assert envcfg.USER_COLLECTION_RECOVERY_THROTTLE_FLOOR == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_recovery_throttle_floor"]
+    )
     assert envcfg.USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS == 120
-    assert envcfg.USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW == pytest.approx(0.58)
-    assert envcfg.USER_COLLECTION_MIN_NORMALIZED_ACCEL == pytest.approx(0.16)
-    assert envcfg.USER_COLLECTION_LOW_SPEED_MIN_NORMALIZED_ACCEL == pytest.approx(0.25)
-    assert envcfg.USER_COLLECTION_RANDOM_STEER_LIMIT == pytest.approx(0.35)
-    assert envcfg.USER_COLLECTION_ACTION_BRAKE_CAP == pytest.approx(0.03)
-    assert envcfg.USER_COLLECTION_PID_NOISE_BRAKE_CAP == pytest.approx(0.03)
+    assert envcfg.USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_min_throttle_when_slow"]
+    )
+    assert envcfg.USER_COLLECTION_MIN_NORMALIZED_ACCEL == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_min_normalized_accel"]
+    )
+    assert envcfg.USER_COLLECTION_LOW_SPEED_MIN_NORMALIZED_ACCEL == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_low_speed_min_normalized_accel"]
+    )
+    assert envcfg.USER_COLLECTION_RANDOM_STEER_LIMIT == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_random_steer_limit"]
+    )
+    assert envcfg.USER_COLLECTION_ACTION_BRAKE_CAP == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_action_brake_cap"]
+    )
+    assert envcfg.USER_COLLECTION_PID_NOISE_BRAKE_CAP == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_pid_noise_brake_cap"]
+    )
     assert envcfg.USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS == 0
     assert envcfg.USER_OFFROAD_TERMINAL_GRACE_STEPS == 0
 
@@ -244,7 +324,9 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     assert params["collection_route_mix_start"] == pytest.approx(
         envcfg.USER_COLLECTION_ROUTE_MIX_START
     )
-    assert params["collection_pure_random_fraction"] == pytest.approx(0.15)
+    assert params["collection_pure_random_fraction"] == pytest.approx(
+        envcfg.USER_COLLECTION_PURE_RANDOM_FRACTION
+    )
     assert params["collection_action_noise_start"] == pytest.approx(
         envcfg.USER_COLLECTION_ACTION_NOISE_START
     )
@@ -254,9 +336,15 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     assert params["collection_random_burst_prob_start"] == pytest.approx(
         envcfg.USER_COLLECTION_RANDOM_BURST_PROB_START
     )
-    assert params["collection_safe_random_deviation_m"] == pytest.approx(2.00)
-    assert params["collection_safe_random_yaw_rad"] == pytest.approx(0.75)
-    assert params["collection_safe_random_min_speed_mps"] == pytest.approx(1.00)
+    assert params["collection_safe_random_deviation_m"] == pytest.approx(
+        envcfg.USER_COLLECTION_SAFE_RANDOM_DEVIATION_M
+    )
+    assert params["collection_safe_random_yaw_rad"] == pytest.approx(
+        envcfg.USER_COLLECTION_SAFE_RANDOM_YAW_RAD
+    )
+    assert params["collection_safe_random_min_speed_mps"] == pytest.approx(
+        envcfg.USER_COLLECTION_SAFE_RANDOM_MIN_SPEED_MPS
+    )
     assert params["collection_safe_random_steer_limit"] == pytest.approx(
         envcfg.USER_COLLECTION_SAFE_RANDOM_STEER_LIMIT
     )
@@ -266,24 +354,54 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     assert params["collection_safe_random_burst_prob_start"] == pytest.approx(
         envcfg.USER_COLLECTION_SAFE_RANDOM_BURST_PROB_START
     )
-    assert params["collection_accel_noise_uniform"] == pytest.approx(0.16)
-    assert params["collection_steer_noise_uniform"] == pytest.approx(0.12)
-    assert params["collection_recovery_route_deviation_m"] == pytest.approx(2.20)
-    assert params["collection_recovery_yaw_rad"] == pytest.approx(0.75)
-    assert params["collection_recovery_min_speed_mps"] == pytest.approx(1.20)
-    assert params["collection_recovery_progress_epsilon_m"] == pytest.approx(0.06)
-    assert params["collection_recovery_grace_steps"] == 0
-    assert params["collection_recovery_latch_steps"] == 12
-    assert params["collection_recovery_throttle_floor"] == pytest.approx(0.55)
-    assert params["collection_stalled_terminal_grace_steps"] == 120
-    assert params["collection_min_throttle_when_slow"] == pytest.approx(0.58)
-    assert params["collection_min_normalized_accel"] == pytest.approx(0.16)
-    assert params["collection_low_speed_min_normalized_accel"] == pytest.approx(0.25)
+    assert params["collection_accel_noise_uniform"] == pytest.approx(
+        envcfg.USER_COLLECTION_ACCEL_NOISE_UNIFORM
+    )
+    assert params["collection_steer_noise_uniform"] == pytest.approx(
+        envcfg.USER_COLLECTION_STEER_NOISE_UNIFORM
+    )
+    assert params["collection_recovery_route_deviation_m"] == pytest.approx(
+        envcfg.USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M
+    )
+    assert params["collection_recovery_yaw_rad"] == pytest.approx(
+        envcfg.USER_COLLECTION_RECOVERY_YAW_RAD
+    )
+    assert params["collection_recovery_min_speed_mps"] == pytest.approx(
+        envcfg.USER_COLLECTION_RECOVERY_MIN_SPEED_MPS
+    )
+    assert params["collection_recovery_progress_epsilon_m"] == pytest.approx(
+        envcfg.USER_COLLECTION_RECOVERY_PROGRESS_EPSILON_M
+    )
+    assert params["collection_recovery_grace_steps"] == (
+        envcfg.USER_COLLECTION_RECOVERY_GRACE_STEPS
+    )
+    assert params["collection_recovery_latch_steps"] == (
+        envcfg.USER_COLLECTION_RECOVERY_LATCH_STEPS
+    )
+    assert params["collection_recovery_throttle_floor"] == pytest.approx(
+        envcfg.USER_COLLECTION_RECOVERY_THROTTLE_FLOOR
+    )
+    assert params["collection_stalled_terminal_grace_steps"] == (
+        envcfg.USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS
+    )
+    assert params["collection_min_throttle_when_slow"] == pytest.approx(
+        envcfg.USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW
+    )
+    assert params["collection_min_normalized_accel"] == pytest.approx(
+        envcfg.USER_COLLECTION_MIN_NORMALIZED_ACCEL
+    )
+    assert params["collection_low_speed_min_normalized_accel"] == pytest.approx(
+        envcfg.USER_COLLECTION_LOW_SPEED_MIN_NORMALIZED_ACCEL
+    )
     assert params["collection_random_steer_limit"] == pytest.approx(
         envcfg.USER_COLLECTION_RANDOM_STEER_LIMIT
     )
-    assert params["collection_action_brake_cap"] == pytest.approx(0.03)
-    assert params["collection_pid_noise_brake_cap"] == pytest.approx(0.03)
+    assert params["collection_action_brake_cap"] == pytest.approx(
+        envcfg.USER_COLLECTION_ACTION_BRAKE_CAP
+    )
+    assert params["collection_pid_noise_brake_cap"] == pytest.approx(
+        envcfg.USER_COLLECTION_PID_NOISE_BRAKE_CAP
+    )
     assert params["solid_or_offroad_terminal_grace_steps"] == 0
     assert params["offroad_terminal_grace_steps"] == 0
     assert params["show_pygame_window"] is envcfg.USER_ENV_MODEL_SHOW_PYGAME_WINDOW

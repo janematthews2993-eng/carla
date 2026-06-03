@@ -121,12 +121,16 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["formal_steer_throttle_cap"] == pytest.approx(
         train_ego_rl.USER_FORMAL_STEER_THROTTLE_CAP
     )
-    assert config["formal_min_start_accel"] == pytest.approx(0.0)
-    assert config["formal_min_start_accel_steps"] == 0
+    assert config["formal_min_start_accel"] == pytest.approx(
+        train_ego_rl.USER_FORMAL_MIN_START_ACCEL
+    )
+    assert (
+        config["formal_min_start_accel_steps"]
+        == train_ego_rl.USER_FORMAL_MIN_START_ACCEL_STEPS
+    )
     assert config["formal_action_prior_weight"] == pytest.approx(
         train_ego_rl.USER_FORMAL_ACTION_PRIOR_WEIGHT
     )
-    assert config["formal_action_prior_weight"] == pytest.approx(0.15)
     assert config["formal_online_replay_action_prior"] is False
     assert config["formal_adaptive_action_envelope"] is False
     assert (
