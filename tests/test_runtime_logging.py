@@ -190,10 +190,10 @@ def test_carla_wrapper_exposes_vehicle_snapshots_from_wrapped_env():
 
 def test_carla_wrapper_contract_schema_follows_wrapped_env():
     class InnerEnv:
-        env_model_contract_schema_version = 6
+        env_model_contract_schema_version = 7
 
         def reward_cost_contract(self):
-            return {"schema_version": 6, "environment": "CarlaEnv"}
+            return {"schema_version": 7, "environment": "CarlaEnv"}
 
     wrapper = object.__new__(CarlaWrapper)
     wrapper.env = InnerEnv()
@@ -208,8 +208,8 @@ def test_carla_wrapper_contract_schema_follows_wrapped_env():
 
     contract = wrapper.reward_cost_contract()
 
-    assert contract["schema_version"] == 6
-    assert contract["environment"]["schema_version"] == 6
+    assert contract["schema_version"] == 7
+    assert contract["environment"]["schema_version"] == 7
 
 
 def test_vehicle_snapshots_prefers_tracked_vehicle_list():
