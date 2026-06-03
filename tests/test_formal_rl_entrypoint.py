@@ -1126,7 +1126,7 @@ def test_formal_actor_health_guard_pauses_low_progress_stuck_actor_updates():
     trainer.formal_actor_health_guard_directional_bad_terminal_rate = 0.95
     trainer.formal_actor_health_guard_directional_turn_rate = 0.95
     trainer.formal_actor_health_guard_high_throttle_turn_rate = 0.95
-    trainer.formal_actor_health_guard_cooldown_sac_steps = 12
+    trainer.formal_actor_health_guard_cooldown_sac_steps = 64
     trainer._formal_actor_health_window = deque(maxlen=4)
     trainer._formal_actor_guard_cooldown_until_sac = 0
     trainer._formal_actor_guard_last_reason = ""
@@ -1146,10 +1146,12 @@ def test_formal_actor_health_guard_pauses_low_progress_stuck_actor_updates():
         )
 
     allowed, active, reason = trainer._formal_actor_health_guard_state()
+    info = trainer._formal_actor_health_guard_info()
 
     assert allowed is False
     assert active is True
     assert "low_progress_action_collapse" in reason
+    assert info["formal_actor_health_cooldown_remaining_sac"] == 16
     assert trainer._formal_actor_guard_last_metrics["bad_terminal_rate"] == pytest.approx(1.0)
     assert trainer._formal_actor_guard_last_metrics["low_progress_rate"] == pytest.approx(1.0)
 
@@ -1220,7 +1222,7 @@ def test_formal_actor_health_guard_pauses_short_directional_bad_actor_updates_wi
     trainer.formal_actor_health_guard_directional_bad_terminal_rate = 0.95
     trainer.formal_actor_health_guard_directional_turn_rate = 0.65
     trainer.formal_actor_health_guard_high_throttle_turn_rate = 0.95
-    trainer.formal_actor_health_guard_cooldown_sac_steps = 12
+    trainer.formal_actor_health_guard_cooldown_sac_steps = 64
     trainer._formal_actor_health_window = deque(maxlen=8)
     trainer._formal_episode_window = deque(
         (
@@ -1258,6 +1260,7 @@ def test_formal_actor_health_guard_pauses_short_directional_bad_actor_updates_wi
     assert allowed is False
     assert active is True
     assert "recent_short_failure_directional_turn" in reason
+    assert info["formal_actor_health_cooldown_remaining_sac"] == 16
     assert info["formal_actor_health_directional_turn_rate"] == pytest.approx(1.0)
     assert info["formal_actor_health_high_throttle_turn_rate"] == pytest.approx(0.0)
 

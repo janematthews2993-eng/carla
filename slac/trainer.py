@@ -1246,10 +1246,17 @@ class Trainer:
                 f"recent_short_bad_rate={recent_short_bad_rate:.3f} "
                 f"recent_short_median_length={recent_short_median_length:.1f}"
             )
+            cooldown_steps = int(
+                getattr(self, "formal_actor_health_guard_cooldown_sac_steps", 0)
+            )
+            if reason_prefix == "low_progress_action_collapse" or reason_prefix.startswith(
+                "recent_short_failure"
+            ):
+                cooldown_steps = min(cooldown_steps, 16)
             self._formal_actor_guard_last_reason = reason
             self._formal_actor_guard_cooldown_until_sac = (
                 sac_step
-                + int(getattr(self, "formal_actor_health_guard_cooldown_sac_steps", 0))
+                + cooldown_steps
             )
             self._reset_formal_policy_exploration_for_restart()
             self._runtime_event(
@@ -1271,13 +1278,7 @@ class Trainer:
                     "latest_episode_length": latest_episode_length,
                     "recent_short_bad_rate": recent_short_bad_rate,
                     "recent_short_median_length": recent_short_median_length,
-                    "cooldown_sac_steps": int(
-                        getattr(
-                            self,
-                            "formal_actor_health_guard_cooldown_sac_steps",
-                            0,
-                        )
-                    ),
+                    "cooldown_sac_steps": cooldown_steps,
                 },
             )
             return False, True, reason
