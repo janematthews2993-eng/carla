@@ -914,6 +914,7 @@ class Trainer:
             "solid_line_touch",
             "solid_or_offroad_route_deviation",
             "solid_or_offroad_wheel",
+            "low_progress_stuck",
             "actor_brake_no_progress_stuck",
             "idle_no_action_stuck",
         }
@@ -957,7 +958,14 @@ class Trainer:
                 and speed_mps >= target_speed_mps + speed_margin_mps
             )
         )
-        low_progress = progress_delta <= 0.03 and speed_mps <= 0.80
+        no_progress_terminal = terminal_reason in {
+            "low_progress_stuck",
+            "actor_brake_no_progress_stuck",
+            "idle_no_action_stuck",
+        }
+        low_progress = no_progress_terminal or (
+            progress_delta <= 0.08 and speed_mps <= 1.20
+        )
         health_window = getattr(self, "_formal_actor_health_window", None)
         if health_window is None:
             return
@@ -1036,11 +1044,21 @@ class Trainer:
         recent_short_median_length = float("inf")
 
         def _episode_bad(item):
+            terminal_reason = str(item.get("terminal_reason") or "")
+            no_progress_terminal = terminal_reason in {
+                "low_progress_stuck",
+                "actor_brake_no_progress_stuck",
+                "idle_no_action_stuck",
+            }
             return max(
                 item.get("offroad", 0.0),
                 item.get("collision", 0.0),
                 item.get("solid", 0.0),
                 item.get("route_deviation", 0.0),
+                item.get("stuck", 0.0),
+                item.get("idle_no_action_stuck", 0.0),
+                item.get("low_progress", 0.0),
+                float(no_progress_terminal),
             )
 
         if recent_episodes:
@@ -4244,6 +4262,16 @@ class Trainer:
         if cost_return is not None:
             self.writer.add_scalar("episode/cost_return_train", cost_return, step_env)
             self.writer.add_scalar("episode/cost_return", cost_return, step_env)
+        terminal_reason = str(
+            episode_summary.get("terminal_reason")
+            or info.get("terminal_reason")
+            or "unknown"
+        )
+        low_progress_terminal = terminal_reason in {
+            "low_progress_stuck",
+            "actor_brake_no_progress_stuck",
+            "idle_no_action_stuck",
+        }
         self._formal_episode_window.append(
             {
                 "length": float(episode_summary["length"]),
@@ -4255,11 +4283,12 @@ class Trainer:
                 "route_deviation": float(
                     episode_summary.get("route_deviation", 0.0)
                 ),
-                "terminal_reason": str(
-                    episode_summary.get("terminal_reason")
-                    or info.get("terminal_reason")
-                    or "unknown"
+                "stuck": float(episode_summary.get("stuck", 0.0)),
+                "idle_no_action_stuck": float(
+                    episode_summary.get("idle_no_action_stuck", 0.0)
                 ),
+                "low_progress": float(low_progress_terminal),
+                "terminal_reason": terminal_reason,
             }
         )
         if self._formal_episode_window:
@@ -4312,6 +4341,17 @@ class Trainer:
                                 item["collision"],
                                 item["solid"],
                                 item.get("route_deviation", 0.0),
+                                item.get("stuck", 0.0),
+                                item.get("idle_no_action_stuck", 0.0),
+                                item.get("low_progress", 0.0),
+                                float(
+                                    str(item.get("terminal_reason") or "")
+                                    in {
+                                        "low_progress_stuck",
+                                        "actor_brake_no_progress_stuck",
+                                        "idle_no_action_stuck",
+                                    }
+                                ),
                             )
                             for item in recent_window
                         ]
