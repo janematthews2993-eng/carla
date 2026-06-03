@@ -434,6 +434,9 @@ class Trainer:
         self._formal_visual_pump_render_count = 0
         self._formal_reward_window_name = "Formal RL Total Reward"
         self._formal_reward_window_ready = False
+        self._formal_reward_pygame_module = None
+        self._formal_reward_pygame_display = None
+        self._formal_reward_pygame_closed = False
         self._vehicle_monitor_state = {}
         self._vehicle_static_anomaly_steps = 100
         self._vehicle_repeat_anomaly_steps = 120
@@ -934,7 +937,7 @@ class Trainer:
             )
         turn_threshold = max(0.08, min(0.35, 0.50 * policy_steer_limit))
         saturated_action = throttle >= 0.85 and steer >= 0.70
-        high_throttle = throttle >= 0.85 or raw_accel >= 1.0
+        high_throttle = throttle >= 0.75 or raw_accel >= 1.0
         left_turn = signed_steer <= -turn_threshold
         right_turn = signed_steer >= turn_threshold
         large_turn = left_turn or right_turn
@@ -1167,12 +1170,6 @@ class Trainer:
             recent_short_bad_rate >= 0.75
             and recent_short_median_length <= 35.0
         )
-        recent_short_bad_episode_collapse = (
-            recent_short_bad_rate >= 0.75
-            and recent_short_median_length <= 70.0
-            and bad_terminal_rate
-            >= float(getattr(self, "formal_actor_health_guard_bad_terminal_rate", 1.0))
-        )
         if (
             saturated_collapse
             or high_throttle_overspeed_collapse
@@ -1180,7 +1177,6 @@ class Trainer:
             or low_progress_collapse
             or episode_failure_collapse
             or recent_short_failure_collapse
-            or recent_short_bad_episode_collapse
             or recent_short_directional_collapse
             or recent_short_large_turn_collapse
             or recent_short_high_throttle_collapse
@@ -1197,8 +1193,6 @@ class Trainer:
                 reason_prefix = "low_progress_action_collapse"
             elif recent_short_failure_collapse:
                 reason_prefix = "recent_short_failure_action_collapse"
-            elif recent_short_bad_episode_collapse:
-                reason_prefix = "recent_short_bad_episode_collapse"
             elif recent_short_directional_collapse:
                 reason_prefix = "recent_short_failure_directional_turn"
             elif recent_short_high_throttle_collapse:
@@ -4479,13 +4473,16 @@ class Trainer:
                 getattr(display_manager, "render_enabled", lambda: False)()
                 or getattr(display_manager, "process_render_enabled", lambda: False)()
             )
-        if display_active and setter is not None:
+        if setter is not None:
             setter(cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB))
+        if display_active and setter is not None:
             if getattr(display_manager, "process_render_enabled", lambda: False)():
                 try:
                     display_manager.render()
                 except Exception:
                     pass
+            return
+        if self._publish_formal_reward_pygame_canvas(canvas):
             return
         try:
             cv2.imshow(self._formal_reward_window_name, canvas)
@@ -4493,10 +4490,50 @@ class Trainer:
         except Exception as exc:
             if not getattr(self, "_formal_reward_window_error_logged", False):
                 self._formal_reward_window_error_logged = True
-                self._runtime_event(
-                    "formal_reward_window_unavailable",
-                    {"error": str(exc)},
-                )
+                runtime_event = getattr(self, "_runtime_event", None)
+                if callable(runtime_event):
+                    runtime_event(
+                        "formal_reward_window_unavailable",
+                        {"error": str(exc)},
+                    )
+
+    def _publish_formal_reward_pygame_canvas(self, canvas):
+        if bool(getattr(self, "_formal_reward_pygame_closed", False)):
+            return False
+        try:
+            pygame = getattr(self, "_formal_reward_pygame_module", None)
+            if pygame is None:
+                import pygame as pygame_module
+
+                pygame_module.init()
+                pygame_module.font.init()
+                self._formal_reward_pygame_module = pygame_module
+                pygame = pygame_module
+            height, width = canvas.shape[:2]
+            display = getattr(self, "_formal_reward_pygame_display", None)
+            if display is None or display.get_size() != (width, height):
+                display = pygame.display.set_mode((width, height), pygame.SHOWN)
+                pygame.display.set_caption(self._formal_reward_window_name)
+                self._formal_reward_pygame_display = display
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    self._formal_reward_pygame_closed = True
+                    return False
+            rgb = cv2.cvtColor(canvas, cv2.COLOR_BGR2RGB)
+            surface = pygame.surfarray.make_surface(np.transpose(rgb, (1, 0, 2)))
+            display.blit(surface, (0, 0))
+            pygame.display.update()
+            return True
+        except Exception as exc:
+            if not getattr(self, "_formal_reward_pygame_error_logged", False):
+                self._formal_reward_pygame_error_logged = True
+                runtime_event = getattr(self, "_runtime_event", None)
+                if callable(runtime_event):
+                    runtime_event(
+                        "formal_reward_pygame_window_unavailable",
+                        {"error": str(exc)},
+                    )
+            return False
 
     @staticmethod
     def _moving_average(values, window=20):
@@ -4657,12 +4694,23 @@ class Trainer:
         )
 
     def close_visualization_windows(self):
-        if not self.show_opencv_display:
+        self._close_formal_reward_pygame_window()
+        if not (self.show_opencv_display or self.show_formal_reward_window):
             return
         try:
             cv2.destroyAllWindows()
         except cv2.error:
             pass
+
+    def _close_formal_reward_pygame_window(self):
+        pygame = getattr(self, "_formal_reward_pygame_module", None)
+        if pygame is None:
+            return
+        try:
+            pygame.display.quit()
+        except Exception:
+            pass
+        self._formal_reward_pygame_display = None
 
     def _run_formal_offline_warmup(self):
         updates = int(self.formal_offline_warmup_updates)
