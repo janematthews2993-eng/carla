@@ -155,3 +155,14 @@ def test_latest_matching_runs_filter_contract_hash(tmp_path):
     assert result["matched_run_count"] == 1
     assert result["runs"][0]["run_dir"].endswith("active-formal-20260605-010002")
     assert result["runs"][0]["counts"] == {"success": 1, "collision": 1}
+
+
+def test_analyze_run_missing_step_debug_is_incomplete(tmp_path):
+    run_dir = tmp_path / "active-formal-20260605-030000"
+    (run_dir / "results").mkdir(parents=True)
+
+    result = metrics.analyze_run(run_dir)
+
+    assert result["incomplete"] is True
+    assert result["terminal_episode_count"] == 0
+    assert "formal_step_debug.csv" in result["recommendations"][0]

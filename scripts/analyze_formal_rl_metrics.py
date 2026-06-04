@@ -358,7 +358,24 @@ def _recommend(summary: dict) -> list[str]:
 def analyze_run(run_dir: Path, stdout_log: Path | None = None, window: int = 50) -> dict:
     step_debug = run_dir / "results" / "formal_step_debug.csv"
     if not step_debug.exists():
-        raise FileNotFoundError(f"missing formal_step_debug.csv: {step_debug}")
+        return {
+            "run_dir": str(run_dir),
+            "stdout_log": str(stdout_log) if stdout_log else "",
+            "episode_count": 0,
+            "terminal_episode_count": 0,
+            "unfinished_episode_count": 0,
+            "counts": {},
+            "reward_slope_per_episode": 0.0,
+            "length_slope_per_episode": 0.0,
+            "windows": [],
+            "first": {},
+            "last": {},
+            "rolling": {},
+            "recommendations": [
+                f"run 尚未生成 formal_step_debug.csv，等待短跑产生 episode 数据：{step_debug}"
+            ],
+            "incomplete": True,
+        }
     episodes = _parse_step_debug(step_debug)
     for episode, event in _parse_stdout_events(stdout_log).items():
         if episode in episodes:
