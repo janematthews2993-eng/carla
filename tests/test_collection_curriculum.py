@@ -261,11 +261,11 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     expected_learning_steps = train_env_model.USER_INITIAL_LEARNING_STEPS
     expected_num_steps = expected_collection_steps + expected_learning_steps
 
-    assert expected_collection_steps == 50000
+    assert expected_collection_steps == 5000
     assert expected_learning_steps == 10000
     assert train_env_model.USER_NUM_EVAL_EPISODES == 3
-    assert train_env_model.USER_TRAIN_STEPS_PER_ITER == 100
-    assert train_env_model.USER_ENV_STEPS_PER_TRAIN_STEP == 100
+    assert train_env_model.USER_TRAIN_STEPS_PER_ITER == 3
+    assert train_env_model.USER_ENV_STEPS_PER_TRAIN_STEP == 4
     assert train_env_model.ENV_MODEL_INTERNAL_PROGRESS_STEPS == expected_num_steps
     assert train_env_model.USER_OUTPUT_ROOT == envcfg.USER_ENV_MODEL_DIR
     assert train_env_model.USER_RUNTIME_LOG_ROOT == os.path.join(
@@ -668,7 +668,7 @@ def test_envmodel_and_formal_rl_share_carla_signature_and_download_speed():
     envmodel_params = train_env_model.USER_ENVIRONMENT_PARAMS
     formal_params = train_ego_rl.USER_ENVIRONMENT_PARAMS
 
-    assert envmodel_params["download_supervision_reward_cost"] is True
+    assert envmodel_params["download_supervision_reward_cost"] is False
     assert envmodel_params["download_speed_match_mode"] == "physical_equivalent_mps"
     assert envmodel_params["target_speed_mps"] == pytest.approx(20.0 / 3.6)
     assert envmodel_params["desired_speed"] == pytest.approx(20.0 / 3.6)
