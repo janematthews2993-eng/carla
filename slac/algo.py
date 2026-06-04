@@ -1061,9 +1061,9 @@ class SafetyCriticSlacAlgorithm:
         prior_decay = min(1.0, max(0.0, (learning_step - 6000) / 44000.0))
         if online_schedule:
             retention = 1.0 - 0.55 * prior_decay
-            early_boost = 1.0 + 7.0 * (1.0 - prior_decay)
+            early_boost = 1.0 + 18.0 * (1.0 - prior_decay)
             if bool(getattr(self, "formal_actor_health_guard_active", False)):
-                early_boost = max(early_boost, 10.0)
+                early_boost = max(early_boost, 22.0)
             weight = self.formal_action_prior_weight * retention * early_boost
         else:
             weight = self.formal_action_prior_weight * 0.25
@@ -1086,7 +1086,7 @@ class SafetyCriticSlacAlgorithm:
             accel = policy_action[:, 0]
             loss = loss + 0.30 * torch.mean(torch.nn.functional.relu(-accel).pow(2))
             loss = loss + 0.60 * torch.mean(
-                torch.nn.functional.relu(accel - 0.65).pow(2)
+                torch.nn.functional.relu(accel - 0.55).pow(2)
             )
             if policy_action.size(-1) >= 2:
                 turn_threshold = min(
@@ -1097,7 +1097,7 @@ class SafetyCriticSlacAlgorithm:
                     torch.abs(policy_action[:, 1]) - turn_threshold
                 )
                 loss = loss + 1.25 * torch.mean(
-                    torch.nn.functional.relu(accel - 0.45).pow(2)
+                    torch.nn.functional.relu(accel - 0.35).pow(2)
                     * turn_excess.pow(2)
                 )
         if has_replay_prior:
@@ -1106,9 +1106,9 @@ class SafetyCriticSlacAlgorithm:
                 getattr(self, "formal_replay_action_prior_mse_weight", 0.25)
             )
             if online_schedule:
-                replay_mse_weight *= 1.0 + 3.0 * (1.0 - prior_decay)
+                replay_mse_weight *= 1.0 + 7.0 * (1.0 - prior_decay)
                 if bool(getattr(self, "formal_actor_health_guard_active", False)):
-                    replay_mse_weight *= 1.5
+                    replay_mse_weight *= 2.0
             loss = loss + replay_mse_weight * torch.mean(
                 (policy_action - replay_raw).pow(2)
             )
