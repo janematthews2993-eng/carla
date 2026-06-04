@@ -1324,7 +1324,7 @@ class SafetyCriticSlacAlgorithm:
             action = np.tanh(self.rng.normal(loc=0, scale=2, size=env.action_space.shape)) * env.action_space.high
             self.last_raw_policy_action = None
         elif guard_action_prior:
-            action = self.exploit(ob)
+            action = self.explore(ob)
         else:
             action = self.explore(ob)
        
@@ -2495,7 +2495,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         elif guard_action_prior:
             if hasattr(env, "set_collection_mode"):
                 env.set_collection_mode(False)
-            action = self.exploit(ob)
+            action = self.explore(ob)
         else:
             if hasattr(env, "set_collection_mode"):
                 env.set_collection_mode(False)
