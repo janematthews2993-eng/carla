@@ -340,6 +340,14 @@ def _recommend(summary: dict) -> list[str]:
         recommendations.append(
             "last10 reward/episode_len 下降且坏终止上升：降低 prior，并降低更新强度。"
         )
+    if (
+        float(rolling10["reward_slope"]) < 0.0
+        and float(rolling10["route_progress_slope"]) < 0.0
+        and _bad_terminal_rate(last10) >= 0.8
+    ):
+        recommendations.append(
+            "rolling10 reward/route_progress 同时下降且坏终止很高：弱初始化过低或 actor 更新过猛；小幅提高 BC/prior，并降低 actor 更新强度。"
+        )
     if progress_low and collision_low and offroad_low:
         recommendations.append(
             "route_progress 低且碰撞/出路少：提高策略熵/探索自由度，不恢复强 BC。"

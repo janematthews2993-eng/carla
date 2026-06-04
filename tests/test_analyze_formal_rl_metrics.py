@@ -166,3 +166,39 @@ def test_analyze_run_missing_step_debug_is_incomplete(tmp_path):
     assert result["incomplete"] is True
     assert result["terminal_episode_count"] == 0
     assert "formal_step_debug.csv" in result["recommendations"][0]
+
+
+def test_recommends_for_reward_progress_collapse(tmp_path):
+    run_dir = tmp_path / "collapse"
+    results = run_dir / "results"
+    results.mkdir(parents=True)
+    fields = (
+        "formal_env_step",
+        "episode_index",
+        "episode_step",
+        "terminal",
+        "terminal_reason",
+        "total_reward",
+        "route_progress",
+    )
+    with (results / "formal_step_debug.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        step = 0
+        for episode in range(1, 26):
+            step += 1
+            writer.writerow(
+                {
+                    "formal_env_step": step,
+                    "episode_index": episode,
+                    "episode_step": 1,
+                    "terminal": "True",
+                    "terminal_reason": "collision",
+                    "total_reward": -float(episode * 10),
+                    "route_progress": float(30 - episode),
+                }
+            )
+
+    result = metrics.analyze_run(run_dir)
+
+    assert any("弱初始化过低" in item for item in result["recommendations"])
