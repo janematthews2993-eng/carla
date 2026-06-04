@@ -317,6 +317,7 @@ def _recommend(summary: dict) -> list[str]:
     first10 = summary["first"]["10"]
     first5 = summary["first"]["5"]
     last10 = summary["last"]["10"]
+    last20 = summary["last"]["20"]
     rolling10 = summary["rolling"]["10"]
     recommendations: list[str] = []
     first_success_high = (
@@ -355,6 +356,15 @@ def _recommend(summary: dict) -> list[str]:
     ):
         recommendations.append(
             "collision 主导且 route_progress 极低：启用衰减 online replay action prior，并小幅提高 BC/prior，防止 actor 早期偏离采样动作。"
+        )
+    if (
+        _bad_terminal_rate(last20) >= 0.8
+        and float(last20.get("actor_update_row_rate", 0.0)) >= 0.8
+        and abs(float(last20.get("actor_base_loss_mean", 0.0)))
+        >= 5.0 * max(1.0, abs(float(last20.get("actor_prior_loss_mean", 0.0))))
+    ):
+        recommendations.append(
+            "actor_base 明显压过 action prior 且 last20 坏终止很高：把 actor_update_start 提到 4k-8k，formal_actor_lr_scale 降到 0.05-0.15，并提高 env_steps_per_train_step。"
         )
     if progress_low and collision_low and offroad_low:
         recommendations.append(

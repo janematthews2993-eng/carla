@@ -202,3 +202,43 @@ def test_recommends_for_reward_progress_collapse(tmp_path):
     result = metrics.analyze_run(run_dir)
 
     assert any("弱初始化过低" in item for item in result["recommendations"])
+
+
+def test_recommends_when_actor_base_overpowers_prior(tmp_path):
+    run_dir = tmp_path / "actor-collapse"
+    results = run_dir / "results"
+    results.mkdir(parents=True)
+    fields = (
+        "formal_env_step",
+        "episode_index",
+        "episode_step",
+        "terminal",
+        "terminal_reason",
+        "total_reward",
+        "route_progress",
+        "formal_actor_updated_this_step",
+        "loss_actor_base",
+        "loss_actor_prior",
+    )
+    with (results / "formal_step_debug.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        for episode in range(1, 26):
+            writer.writerow(
+                {
+                    "formal_env_step": episode,
+                    "episode_index": episode,
+                    "episode_step": 1,
+                    "terminal": "True",
+                    "terminal_reason": "collision",
+                    "total_reward": -100.0,
+                    "route_progress": 5.0,
+                    "formal_actor_updated_this_step": "True",
+                    "loss_actor_base": -120.0,
+                    "loss_actor_prior": 10.0,
+                }
+            )
+
+    result = metrics.analyze_run(run_dir)
+
+    assert any("actor_update_start" in item for item in result["recommendations"])
