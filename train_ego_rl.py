@@ -914,7 +914,10 @@ def _bind_formal_start_action_warmup_config(algo_config, stats):
     ):
         return stats
     bound_steer_limit = float(stats["bound_initial_steer_limit"])
-    algo_config["formal_initial_steer_limit"] = bound_steer_limit
+    configured_steer_limit = float(algo_config.get("formal_initial_steer_limit", 0.0))
+    stats["configured_initial_steer_limit"] = configured_steer_limit
+    stats["replay_bound_initial_steer_limit"] = bound_steer_limit
+    stats["effective_initial_steer_limit"] = configured_steer_limit
     if int(algo_config.get("formal_min_start_accel_steps", 0)) > 0:
         configured_floor = float(algo_config.get("formal_min_start_accel", 0.0))
         stats_floor = float(stats["bound_min_start_accel"])
