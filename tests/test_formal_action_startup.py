@@ -150,6 +150,29 @@ def test_formal_action_prior_is_stronger_during_early_formal_updates():
     assert early_loss.item() > late_loss.item() * 8.0
 
 
+def test_formal_action_prior_uses_weak_schedule_for_bc_warmup():
+    algo = _formal_algo(action_prior_weight=0.45)
+    algo.formal_replay_action_prior_mse_weight = 4.0
+    algo.learning_steps_sac = 1000
+    policy_action = torch.tensor([[0.95, 0.90]], dtype=torch.float32)
+    replay_action = torch.tensor([[0.35, 0.05]], dtype=torch.float32)
+
+    online_loss = algo._formal_action_prior_loss(
+        policy_action,
+        replay_action,
+        include_replay_mse=True,
+        online_schedule=True,
+    )
+    bc_loss = algo._formal_action_prior_loss(
+        policy_action,
+        replay_action,
+        include_replay_mse=True,
+        online_schedule=False,
+    )
+
+    assert online_loss.item() > bc_loss.item() * 20.0
+
+
 def test_formal_action_prior_soft_penalizes_high_throttle_turn_without_clamping():
     algo = _formal_algo(action_prior_weight=0.45, steer_limit=1.0)
     algo.formal_replay_action_prior_mse_weight = 0.0

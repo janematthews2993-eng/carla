@@ -1049,17 +1049,24 @@ class SafetyCriticSlacAlgorithm:
         }
 
     def _formal_action_prior_loss(
-        self, policy_action, replay_action=None, include_replay_mse=True
+        self,
+        policy_action,
+        replay_action=None,
+        include_replay_mse=True,
+        online_schedule=True,
     ):
         if self.formal_action_prior_weight <= 0.0:
             return policy_action.new_tensor(0.0)
         learning_step = max(0, int(getattr(self, "learning_steps_sac", 0)))
         prior_decay = min(1.0, max(0.0, (learning_step - 6000) / 44000.0))
-        retention = 1.0 - 0.55 * prior_decay
-        early_boost = 1.0 + 7.0 * (1.0 - prior_decay)
-        if bool(getattr(self, "formal_actor_health_guard_active", False)):
-            early_boost = max(early_boost, 10.0)
-        weight = self.formal_action_prior_weight * retention * early_boost
+        if online_schedule:
+            retention = 1.0 - 0.55 * prior_decay
+            early_boost = 1.0 + 7.0 * (1.0 - prior_decay)
+            if bool(getattr(self, "formal_actor_health_guard_active", False)):
+                early_boost = max(early_boost, 10.0)
+            weight = self.formal_action_prior_weight * retention * early_boost
+        else:
+            weight = self.formal_action_prior_weight * 0.25
         if weight <= 0.0:
             return policy_action.new_tensor(0.0)
         loss = policy_action.new_tensor(0.0)
@@ -1096,9 +1103,10 @@ class SafetyCriticSlacAlgorithm:
             replay_mse_weight = float(
                 getattr(self, "formal_replay_action_prior_mse_weight", 0.25)
             )
-            replay_mse_weight *= 1.0 + 3.0 * (1.0 - prior_decay)
-            if bool(getattr(self, "formal_actor_health_guard_active", False)):
-                replay_mse_weight *= 1.5
+            if online_schedule:
+                replay_mse_weight *= 1.0 + 3.0 * (1.0 - prior_decay)
+                if bool(getattr(self, "formal_actor_health_guard_active", False)):
+                    replay_mse_weight *= 1.5
             loss = loss + replay_mse_weight * torch.mean(
                 (policy_action - replay_raw).pow(2)
             )
@@ -2590,7 +2598,11 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         policy_action = torch.tanh(mean)
         loss_bc = torch.nn.functional.mse_loss(policy_action, target_raw)
         loss_std = torch.nn.functional.relu(log_std + 3.0).pow(2).mean()
-        loss_prior = self._formal_action_prior_loss(policy_action, replay_action)
+        loss_prior = self._formal_action_prior_loss(
+            policy_action,
+            replay_action,
+            online_schedule=False,
+        )
         loss = self.formal_bc_loss_weight * loss_bc + 0.01 * loss_std + loss_prior
 
         self.optim_actor.zero_grad()
