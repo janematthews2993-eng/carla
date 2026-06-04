@@ -348,6 +348,14 @@ def _recommend(summary: dict) -> list[str]:
         recommendations.append(
             "rolling10 reward/route_progress 同时下降且坏终止很高：弱初始化过低或 actor 更新过猛；小幅提高 BC/prior，并降低 actor 更新强度。"
         )
+    if (
+        float(last10["collision_rate"]) >= 0.8
+        and float(last10["route_progress_mean"]) < 15.0
+        and float(last10.get("actor_update_row_rate", 0.0)) >= 0.8
+    ):
+        recommendations.append(
+            "collision 主导且 route_progress 极低：启用衰减 online replay action prior，并小幅提高 BC/prior，防止 actor 早期偏离采样动作。"
+        )
     if progress_low and collision_low and offroad_low:
         recommendations.append(
             "route_progress 低且碰撞/出路少：提高策略熵/探索自由度，不恢复强 BC。"
