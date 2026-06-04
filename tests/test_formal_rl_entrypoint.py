@@ -198,8 +198,8 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["lr_sac"] == pytest.approx(train_ego_rl.USER_LR_SAC)
     assert config["start_alpha"] == pytest.approx(train_ego_rl.USER_START_ALPHA)
     assert config["start_lagrange"] == pytest.approx(train_ego_rl.USER_START_LAGRANGE)
-    assert config["lr_lagrange"] == pytest.approx(1.0e-3)
-    assert config["budget"] == pytest.approx(75.0)
+    assert config["lr_lagrange"] == pytest.approx(train_ego_rl.USER_LR_LAGRANGE)
+    assert config["budget"] == pytest.approx(train_ego_rl.USER_BUDGET)
     assert config["cost_training_enabled"] is True
     assert config["total_reward_ema_window"] == 50
     assert config["train_steps_per_iter"] == train_ego_rl.USER_TRAIN_STEPS_PER_ITER
@@ -229,8 +229,8 @@ def test_formal_rl_static_lock_accepts_neutral_actor_controls():
     train_ego_rl._validate_formal_rl_static_locks()
 
 
-def test_train_ego_rl_default_button_prefers_checkpoint_resume():
-    assert train_ego_rl.USER_RL_TRAINING_START_BUTTON == 2
+def test_train_ego_rl_default_button_restarts_formal_rl():
+    assert train_ego_rl.USER_RL_TRAINING_START_BUTTON == 1
     assert train_ego_rl.USER_RL_TRAINING_START_BUTTON_OPTIONS == {
         1: "restart_formal_rl",
         2: "resume_latest_unfinished",

@@ -1151,7 +1151,11 @@ class Trainer:
             or high_throttle_overspeed_collapse
             or directional_collapse
         )
-        low_progress_collapse = False
+        low_progress_collapse = (
+            bad_terminal_rate
+            >= float(getattr(self, "formal_actor_health_guard_bad_terminal_rate", 1.0))
+            and low_progress_rate >= 0.95
+        )
         episode_failure_collapse = (
             action_collapse_signal
             and episode_bad_rate >= 0.95
@@ -1211,6 +1215,7 @@ class Trainer:
             or recent_short_directional_collapse
             or recent_short_large_turn_collapse
             or recent_short_high_throttle_collapse
+            or short_bad_episode_pattern
         ):
             if directional_collapse:
                 reason_prefix = "bad_terminal_and_directional_turn_rates"
@@ -1230,6 +1235,8 @@ class Trainer:
                 reason_prefix = "recent_short_failure_high_throttle"
             elif recent_short_large_turn_collapse:
                 reason_prefix = "recent_short_failure_large_turn"
+            elif short_bad_episode_pattern:
+                reason_prefix = "short_bad_episode_pattern"
             else:
                 reason_prefix = "recent_short_failure_large_turn"
             reason = (

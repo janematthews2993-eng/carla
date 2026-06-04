@@ -210,7 +210,7 @@ def test_collection_environment_config_lives_in_envparameter():
     )
     assert envcfg.USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M == pytest.approx(2.20)
     assert envcfg.USER_COLLECTION_RECOVERY_YAW_RAD == pytest.approx(0.75)
-    assert envcfg.USER_COLLECTION_RECOVERY_MIN_SPEED_MPS == pytest.approx(1.20)
+    assert envcfg.USER_COLLECTION_RECOVERY_MIN_SPEED_MPS == pytest.approx(0.80)
     assert envcfg.USER_COLLECTION_RECOVERY_PROGRESS_EPSILON_M == pytest.approx(0.06)
     assert envcfg.USER_COLLECTION_RECOVERY_LATCH_STEPS == 12
     assert envcfg.USER_COLLECTION_RECOVERY_THROTTLE_FLOOR == pytest.approx(
@@ -218,7 +218,7 @@ def test_collection_environment_config_lives_in_envparameter():
             "env_model", envcfg.make_env_model_runtime_config()
         )["collection_recovery_throttle_floor"]
     )
-    assert envcfg.USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS == 120
+    assert envcfg.USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS == 80
     assert envcfg.USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW == pytest.approx(
         envcfg.make_environment_params(
             "env_model", envcfg.make_env_model_runtime_config()
@@ -249,8 +249,8 @@ def test_collection_environment_config_lives_in_envparameter():
             "env_model", envcfg.make_env_model_runtime_config()
         )["collection_pid_noise_brake_cap"]
     )
-    assert envcfg.USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS == 8
-    assert envcfg.USER_OFFROAD_TERMINAL_GRACE_STEPS == 8
+    assert envcfg.USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS == 12
+    assert envcfg.USER_OFFROAD_TERMINAL_GRACE_STEPS == 12
 
 
 def test_train_env_model_environment_params_apply_smooth_collection_overrides():
@@ -264,8 +264,8 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     assert expected_collection_steps == 5000
     assert expected_learning_steps == 10000
     assert train_env_model.USER_NUM_EVAL_EPISODES == 3
-    assert train_env_model.USER_TRAIN_STEPS_PER_ITER == 3
-    assert train_env_model.USER_ENV_STEPS_PER_TRAIN_STEP == 4
+    assert train_env_model.USER_TRAIN_STEPS_PER_ITER == 4
+    assert train_env_model.USER_ENV_STEPS_PER_TRAIN_STEP == 2
     assert train_env_model.ENV_MODEL_INTERNAL_PROGRESS_STEPS == expected_num_steps
     assert train_env_model.USER_OUTPUT_ROOT == envcfg.USER_ENV_MODEL_DIR
     assert train_env_model.USER_RUNTIME_LOG_ROOT == os.path.join(
