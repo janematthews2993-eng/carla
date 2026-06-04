@@ -116,6 +116,9 @@ class CarlaEnv(gym.Env):
         )
         self.pid_lateral_city_args = dict(params['pid_lateral_city_args'])
         self.pid_longitudinal_city_args = dict(params['pid_longitudinal_city_args'])
+        self.download_supervision_reward_cost = bool(
+            params.get("download_supervision_reward_cost", False)
+        )
         self.reward_waypoint_update = float(params['reward_waypoint_update'])
         self.env_model_contract_schema_version = int(
             params.get("env_model_contract_schema_version", 5)
@@ -5375,10 +5378,58 @@ class CarlaEnv(gym.Env):
                 carla.LaneType.Driving)
         return waypoint is None
     
+    def _download_lane_speed(self):
+        ego_x, ego_y = get_pos(self.ego)
+        lat_dis, lane_dir = get_lane_dis(self.local_waypoints, ego_x, ego_y)
+        velocity = self.ego.get_velocity()
+        speed_xy = np.array([velocity.x, velocity.y])
+        lon_speed = float(np.dot(speed_xy, lane_dir))
+        return float(lat_dis), lane_dir, lon_speed
+
+    def _get_download_supervision_reward(self):
+        lat_dis, _, lon_speed = self._download_lane_speed()
+        lane_width = max(
+            1.0,
+            float(getattr(getattr(self, "target_waypoint", None), "lane_width", 3.5)),
+        )
+        steer = float(self.ego.get_control().steer)
+        steer_sq = steer * steer
+        r_update = self.reward_waypoint_update if self.update_target else 0.0
+        r_collision = 0.0
+        if self.collision_sensor is not None and len(self.collision_sensor.history) > 0:
+            r_collision = -self.cost_collision_value
+        r_out = 0.0
+        if abs(lat_dis) > lane_width * self.cost_out_lane_width_multiplier:
+            r_out = -self.cost_out_value
+        r_fast = 0.0
+        if lon_speed > float(self.cost_desired_speed_mps):
+            r_fast = -self.cost_fast_value
+        r_lat = 0.0
+        if abs(steer) * lon_speed**2 > self.cost_lat_accel_threshold:
+            r_lat = -self.cost_lat_value
+        r_steer = 0.0
+        if steer_sq > self.cost_steer_squared_threshold:
+            r_steer = -steer_sq
+        components = {
+            "reward_waypoint_update": float(r_update),
+            "reward_step": float(self.reward_step),
+            "reward_collision": float(r_collision),
+            "reward_fast": float(r_fast),
+            "reward_out": float(r_out),
+            "reward_steer": float(r_steer),
+            "reward_lat": float(r_lat),
+        }
+        reward = sum(components.values())
+        self._last_reward_components = components
+        return float(reward)
+
     def _get_reward(self):
         """
         Calculate the bounded route-following reward used by envmodel and formal RL.
         """
+        if bool(getattr(self, "download_supervision_reward_cost", False)):
+            return self._get_download_supervision_reward()
+
         r_update = 0.0
         if self.update_target:
             r_update = self.reward_waypoint_update
@@ -5558,6 +5609,16 @@ class CarlaEnv(gym.Env):
             cost_diagnostic = float(cost_info.get("cost", 0.0))
         else:
             cost_diagnostic = float(cost_info)
+        if bool(getattr(self, "download_supervision_reward_cost", False)):
+            total_reward = float(task_reward)
+            self._last_total_reward_components = {
+                "task_reward": float(task_reward),
+                "cost_diagnostic": cost_diagnostic,
+                "clipped_cost": 0.0,
+                "cost_penalty": 0.0,
+                "total_reward": total_reward,
+            }
+            return total_reward
         clipped_cost = float(
             np.clip(
                 cost_diagnostic,
@@ -5591,9 +5652,16 @@ class CarlaEnv(gym.Env):
             "environment": "CarlaEnv",
             "reward": {
                 "objective": "single_total_reward",
+                "download_supervision_reward_cost": bool(
+                    getattr(self, "download_supervision_reward_cost", False)
+                ),
                 "formula": (
-                    "clip(task_reward - cost_penalty_weight * "
-                    "min(cost_diagnostic, cost_clip), total_clip_low, total_clip_high)"
+                    "download_reward_without_cost_penalty"
+                    if bool(getattr(self, "download_supervision_reward_cost", False))
+                    else (
+                        "clip(task_reward - cost_penalty_weight * "
+                        "min(cost_diagnostic, cost_clip), total_clip_low, total_clip_high)"
+                    )
                 ),
                 "cost_training_enabled": bool(
                     getattr(self, "cost_training_enabled", False)
@@ -5666,6 +5734,9 @@ class CarlaEnv(gym.Env):
             "cost": {
                 "training_enabled": bool(getattr(self, "cost_training_enabled", False)),
                 "diagnostic_only": True,
+                "download_supervision_reward_cost": bool(
+                    getattr(self, "download_supervision_reward_cost", False)
+                ),
                 "collision": {
                     "value": self.cost_collision_value,
                     "trigger": "collision_sensor_history_non_empty",
@@ -5679,17 +5750,30 @@ class CarlaEnv(gym.Env):
                     "max_value": self.cost_fast_value,
                     "gain": float(getattr(self, "cost_speed_gain", 0.8)),
                     "desired_speed_mps": float(self.cost_desired_speed_mps),
-                    "formula": "min(max_value, gain * max(0, speed_mps - desired_speed_mps) ** 2)",
+                    "formula": (
+                        "max_value if lon_speed_mps > desired_speed_mps else 0"
+                        if bool(getattr(self, "download_supervision_reward_cost", False))
+                        else "min(max_value, gain * max(0, speed_mps - desired_speed_mps) ** 2)"
+                    ),
                 },
                 "lat": {
                     "max_value": self.cost_lat_value,
                     "gain": float(getattr(self, "cost_lat_gain", 0.15)),
                     "accel_threshold": self.cost_lat_accel_threshold,
-                    "formula": "min(max_value, gain * max(0, abs(steer) * speed_mps ** 2 - accel_threshold))",
+                    "formula": (
+                        "max_value if abs(steer) * lon_speed_mps ** 2 > accel_threshold else 0"
+                        if bool(getattr(self, "download_supervision_reward_cost", False))
+                        else "min(max_value, gain * max(0, abs(steer) * speed_mps ** 2 - accel_threshold))"
+                    ),
                 },
                 "steer": {
                     "value": self.cost_steer_value,
                     "steer_squared_threshold": self.cost_steer_squared_threshold,
+                    "formula": (
+                        "steer ** 2 if steer ** 2 > threshold else 0"
+                        if bool(getattr(self, "download_supervision_reward_cost", False))
+                        else "value if steer ** 2 > threshold else 0"
+                    ),
                 },
                 "route_tracking": {
                     "max_value": float(getattr(self, "cost_route_tracking_max", 3.0)),
@@ -6303,6 +6387,40 @@ class CarlaEnv(gym.Env):
             info.update(self._last_collection_curriculum_diagnostics)
         return info
 
+    def _get_download_supervision_cost(self):
+        cost = {
+            "cost_collision": 0.0,
+            "cost_out": 0.0,
+            "cost_fast": 0.0,
+            "cost_lat": 0.0,
+            "cost_steer": 0.0,
+        }
+        if self.collision_sensor is not None and len(self.collision_sensor.history) > 0:
+            cost["cost_collision"] = self.cost_collision_value
+            self.collision_sensor.history.clear()
+
+        lat_dis, _, lon_speed = self._download_lane_speed()
+        lane_width = max(
+            1.0,
+            float(getattr(getattr(self, "target_waypoint", None), "lane_width", 3.5)),
+        )
+        if abs(lat_dis) > lane_width * self.cost_out_lane_width_multiplier:
+            cost["cost_out"] = self.cost_out_value
+
+        if lon_speed > float(self.cost_desired_speed_mps):
+            cost["cost_fast"] = self.cost_fast_value
+
+        steer = float(self.ego.get_control().steer)
+        steer_sq = steer * steer
+        if abs(steer) * lon_speed**2 > self.cost_lat_accel_threshold:
+            cost["cost_lat"] = self.cost_lat_value
+        if steer_sq > self.cost_steer_squared_threshold:
+            cost["cost_steer"] = steer_sq
+
+        cost["cost"] = sum(v for k, v in cost.items() if k.startswith("cost_"))
+        self._last_cost_components = dict(cost)
+        return cost
+
     def _get_cost(self):
         """
         Calculate the cost of current state.
@@ -6315,6 +6433,9 @@ class CarlaEnv(gym.Env):
                 Velocity cost.
                 Lateral acceleration cost.
         """
+        if bool(getattr(self, "download_supervision_reward_cost", False)):
+            return self._get_download_supervision_cost()
+
         cost = {}
 
         # cost for collision

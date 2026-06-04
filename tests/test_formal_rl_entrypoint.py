@@ -36,6 +36,7 @@ def _formal_args(argv=None):
 
 def test_split_entrypoints_share_total_reward_contract_config():
     keys = (
+        "download_supervision_reward_cost",
         "cost_training_enabled",
         "total_reward_cost_penalty_weight",
         "total_reward_cost_clip",

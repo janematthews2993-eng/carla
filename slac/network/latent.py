@@ -213,9 +213,9 @@ class LatentModel(nn.Module):
     def get_features(self,state):
         camera_feature = self.camera_encoder(state['camera'])
         lidar_feature = self.lidar_encoder(state['lidar'])
-        birdeye_feature = self.birdeye_encoder(state['birdeye'])
+        birdeye_feature = self.lidar_encoder(state['birdeye'])
 
-        return (camera_feature + lidar_feature + birdeye_feature) / 3.0
+        return (camera_feature + lidar_feature) * 0.5
 
     #@torch.jit.script_method
     def sample_prior(self, actions_, z2_post_):
@@ -304,7 +304,7 @@ class LatentModel(nn.Module):
         reward_std_ = reward_std_.view(B, S, 1)
         reward_noise_ = (reward_ - reward_mean_) / (reward_std_ + 1e-8)
         log_likelihood_reward_ = (-0.5 * reward_noise_.pow(2) - reward_std_.log()) - 0.5 * math.log(2 * math.pi)
-        loss_reward = -log_likelihood_reward_.mean(dim=0).sum()
+        loss_reward = -log_likelihood_reward_.mul_(1 - done_).mean(dim=0).sum()
         return loss_kld, loss_image, loss_reward
     
     #@torch.jit.script_method
@@ -493,9 +493,9 @@ class CostLatentModel(nn.Module):
     def get_features(self,state):
         camera_feature = self.camera_encoder(state['camera'])
         lidar_feature = self.lidar_encoder(state['lidar'])
-        birdeye_feature = self.birdeye_encoder(state['birdeye'])
+        birdeye_feature = self.lidar_encoder(state['birdeye'])
 
-        return (camera_feature + lidar_feature + birdeye_feature) / 3.0
+        return (camera_feature + lidar_feature) * 0.5
 
     #@torch.jit.script_method
     def sample_prior(self, actions_, z2_post_):
@@ -583,14 +583,14 @@ class CostLatentModel(nn.Module):
         reward_std_ = reward_std_.view(B, S, 1)
         reward_noise_ = (reward_ - reward_mean_) / (reward_std_ + 1e-8)
         log_likelihood_reward_ = (-0.5 * reward_noise_.pow(2) - reward_std_.log()) - 0.5 * math.log(2 * math.pi)
-        loss_reward = -log_likelihood_reward_.mean(dim=0).sum()
+        loss_reward = -log_likelihood_reward_.mul_(1 - done_).mean(dim=0).sum()
 
         cost_mean_, cost_std_ = self.cost(x.view(B * S, X))
         cost_mean_ = cost_mean_.view(B, S, 1)
         cost_std_ = cost_std_.view(B, S, 1)
         cost_noise_ = (cost_ - cost_mean_) / (cost_std_ + 1e-8)
         log_likelihood_cost_ = (-0.5 * cost_noise_.pow(2) - cost_std_.log()) - 0.5 * math.log(2 * math.pi)
-        loss_cost = -log_likelihood_cost_.mean(dim=0).sum()
+        loss_cost = -log_likelihood_cost_.mul_(1 - done_).mean(dim=0).sum()
         
         return loss_kld, loss_image, loss_reward, loss_cost
     

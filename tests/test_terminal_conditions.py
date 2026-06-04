@@ -873,6 +873,52 @@ def test_total_reward_penalizes_clipped_diagnostic_cost():
     assert env._last_total_reward_components["cost_penalty"] == pytest.approx(5.0)
 
 
+def test_download_supervision_reward_cost_matches_reference(monkeypatch):
+    env = object.__new__(CarlaEnv)
+    env.download_supervision_reward_cost = True
+    env.update_target = True
+    env.reward_waypoint_update = 1.0
+    env.reward_step = -0.1
+    env.cost_collision_value = 100.0
+    env.cost_out_value = 1.0
+    env.cost_out_lane_width_multiplier = 1.5
+    env.cost_fast_value = 10.0
+    env.cost_desired_speed_mps = 21.0 / 3.6
+    env.cost_lat_value = 1.0
+    env.cost_lat_accel_threshold = 4.0
+    env.cost_steer_squared_threshold = 0.1
+    env.local_waypoints = []
+    env.target_waypoint = SimpleNamespace(lane_width=4.0)
+    env.collision_sensor = SimpleNamespace(history=[object()])
+    env.ego = SimpleNamespace(
+        get_transform=lambda: SimpleNamespace(
+            location=SimpleNamespace(x=0.0, y=0.0)
+        ),
+        get_velocity=lambda: SimpleNamespace(x=22.0 / 3.6, y=0.0, z=0.0),
+        get_control=lambda: SimpleNamespace(steer=0.5),
+    )
+    monkeypatch.setattr(
+        carla_env_module,
+        "get_lane_dis",
+        lambda waypoints, x, y: (7.0, np.array([1.0, 0.0])),
+    )
+
+    reward = env._get_reward()
+    cost = env._get_cost()
+    total_reward = env._get_total_reward(reward, cost)
+
+    assert reward == pytest.approx(-111.35)
+    assert cost["cost_collision"] == pytest.approx(100.0)
+    assert cost["cost_out"] == pytest.approx(1.0)
+    assert cost["cost_fast"] == pytest.approx(10.0)
+    assert cost["cost_lat"] == pytest.approx(1.0)
+    assert cost["cost_steer"] == pytest.approx(0.25)
+    assert cost["cost"] == pytest.approx(112.25)
+    assert env.collision_sensor.history == []
+    assert total_reward == pytest.approx(reward)
+    assert env._last_total_reward_components["cost_penalty"] == pytest.approx(0.0)
+
+
 def test_formal_offroad_terminal_adds_safety_cost(monkeypatch):
     env = object.__new__(CarlaEnv)
     env.collection_mode = False
