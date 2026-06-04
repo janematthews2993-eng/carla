@@ -1376,6 +1376,7 @@ class Trainer:
                 cooldown_steps = min(cooldown_steps, 64)
             allow_actor_updates_during_guard = (
                 reason_prefix == "recent_short_failure_recovery_prior"
+                and recent_short_bad_rate < 0.95
             )
             self._formal_actor_guard_last_reason = reason
             self._formal_actor_guard_allow_actor_updates = (

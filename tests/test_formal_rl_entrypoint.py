@@ -1261,13 +1261,13 @@ def test_formal_actor_health_guard_allows_short_bad_episodes_without_action_coll
 
     allowed, active, reason = trainer._formal_actor_health_guard_state()
 
-    assert allowed is True
+    assert allowed is False
     assert active is True
     assert "recent_short_failure_recovery_prior" in reason
     assert trainer._formal_actor_guard_last_metrics["episode_bad_rate"] == pytest.approx(1.0)
     assert trainer._formal_actor_guard_last_metrics["saturated_action_rate"] == pytest.approx(0.0)
     assert trainer._formal_actor_guard_last_metrics["high_throttle_turn_rate"] == pytest.approx(0.0)
-    assert trainer._formal_actor_guard_allow_actor_updates is True
+    assert trainer._formal_actor_guard_allow_actor_updates is False
 
 
 def test_formal_actor_health_guard_pauses_short_directional_bad_actor_updates_without_high_throttle():
@@ -1509,7 +1509,7 @@ def test_formal_actor_health_guard_allows_early_short_bad_pattern_without_action
     allowed, active, reason = trainer._formal_actor_health_guard_state()
     info = trainer._formal_actor_health_guard_info()
 
-    assert allowed is True
+    assert allowed is False
     assert active is True
     assert "recent_short_failure_recovery_prior" in reason
     assert info["formal_actor_health_cooldown_remaining_sac"] == 64
@@ -1517,7 +1517,7 @@ def test_formal_actor_health_guard_allows_early_short_bad_pattern_without_action
     assert trainer._formal_actor_guard_last_metrics["saturated_action_rate"] == pytest.approx(0.0)
     assert trainer._formal_actor_guard_last_metrics["large_turn_rate"] == pytest.approx(0.0)
     assert trainer._formal_actor_guard_last_metrics["high_throttle_rate"] == pytest.approx(0.0)
-    assert trainer._formal_actor_guard_allow_actor_updates is True
+    assert trainer._formal_actor_guard_allow_actor_updates is False
 
 
 def test_formal_resume_enforces_configured_optimizer_lrs_from_legacy_checkpoint():
