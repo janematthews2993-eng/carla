@@ -1,4 +1,5 @@
 import csv
+import json
 from pathlib import Path
 
 import pytest
@@ -103,3 +104,54 @@ def test_compare_reports_baseline_deltas(tmp_path):
     assert diff["last100_success_rate_delta"] == pytest.approx(0.5)
     assert diff["last100_collision_rate_delta"] == pytest.approx(-0.5)
     assert diff["success_median_length_delta"] == pytest.approx(-3.5)
+
+
+def test_latest_matching_runs_filter_contract_hash(tmp_path):
+    envmodel = tmp_path / "envmodel"
+    envmodel.mkdir()
+    (envmodel / "metadata.json").write_text(
+        json.dumps({"training_contract_hash": "current"}),
+        encoding="utf-8",
+    )
+    current_dir, current_stdout = _write_run(
+        tmp_path,
+        "active-formal-20260605-010002",
+        "\n".join(
+            [
+                "Get destination! Episode 1 cost 20 steps in route .",
+                "Collision happened! Episode 2 cost 5 steps .",
+            ]
+        ),
+        {1: 20.0, 2: -10.0},
+    )
+    stale_dir, _ = _write_run(
+        tmp_path,
+        "active-formal-20260605-020002",
+        "Get destination! Episode 1 cost 10 steps in route .",
+        {1: 30.0},
+    )
+    runs_root = tmp_path / "training_runs" / "roundabout"
+    stdout_root = tmp_path / "training_runs"
+    stdout_root.mkdir(exist_ok=True)
+    target_current = runs_root / current_dir.name
+    target_stale = runs_root / stale_dir.name
+    target_current.parent.mkdir(parents=True)
+    current_dir.rename(target_current)
+    stale_dir.rename(target_stale)
+    (target_current / "training_context.json").write_text(
+        json.dumps({"algorithm_learning": {"train_steps_per_iter": 2}}),
+        encoding="utf-8",
+    )
+    (target_stale / "training_context.json").write_text("{}", encoding="utf-8")
+    for run_dir, contract_hash in ((target_current, "current"), (target_stale, "old")):
+        (run_dir / "results" / "progress.json").write_text(
+            json.dumps({"training_contract_hash": contract_hash}),
+            encoding="utf-8",
+        )
+    current_stdout.rename(stdout_root / "formal_rl_stdout_20260605-010000.log")
+
+    result = metrics.analyze_latest_matching_runs(tmp_path, max_runs=5)
+
+    assert result["matched_run_count"] == 1
+    assert result["runs"][0]["run_dir"].endswith("active-formal-20260605-010002")
+    assert result["runs"][0]["counts"] == {"success": 1, "collision": 1}
