@@ -1053,16 +1053,21 @@ class SafetyCriticSlacAlgorithm:
     ):
         if self.formal_action_prior_weight <= 0.0:
             return policy_action.new_tensor(0.0)
-        fraction = min(1.0, max(0.0, self._formal_warmup_fraction()))
-        weight = self.formal_action_prior_weight * (1.0 - 0.75 * fraction)
+        learning_step = max(0, int(getattr(self, "learning_steps_sac", 0)))
+        prior_decay = min(1.0, max(0.0, (learning_step - 6000) / 44000.0))
+        retention = 1.0 - 0.55 * prior_decay
+        early_boost = 1.0 + 7.0 * (1.0 - prior_decay)
+        if bool(getattr(self, "formal_actor_health_guard_active", False)):
+            early_boost = max(early_boost, 10.0)
+        weight = self.formal_action_prior_weight * retention * early_boost
         if weight <= 0.0:
             return policy_action.new_tensor(0.0)
         loss = policy_action.new_tensor(0.0)
         if policy_action.size(-1) >= 2:
             steer = policy_action[:, 1]
-            steer_prior = max(
-                0.12,
-                0.75 * self._current_formal_steer_limit(),
+            steer_prior = min(
+                0.55,
+                max(0.20, 0.55 * self._current_formal_steer_limit()),
             )
             loss = loss + 0.45 * torch.mean(steer.pow(2))
             loss = loss + torch.mean(
@@ -1071,18 +1076,29 @@ class SafetyCriticSlacAlgorithm:
         if policy_action.size(-1) >= 1:
             accel = policy_action[:, 0]
             loss = loss + 0.30 * torch.mean(torch.nn.functional.relu(-accel).pow(2))
+            loss = loss + 0.60 * torch.mean(
+                torch.nn.functional.relu(accel - 0.65).pow(2)
+            )
             if policy_action.size(-1) >= 2:
-                turn_excess = torch.nn.functional.relu(
-                    torch.abs(policy_action[:, 1]) - self.formal_steer_throttle_threshold
+                turn_threshold = min(
+                    float(getattr(self, "formal_steer_throttle_threshold", 1.0)),
+                    0.45,
                 )
-                loss = loss + 0.35 * torch.mean(
-                    torch.nn.functional.relu(accel).pow(2) * turn_excess.pow(2)
+                turn_excess = torch.nn.functional.relu(
+                    torch.abs(policy_action[:, 1]) - turn_threshold
+                )
+                loss = loss + 1.25 * torch.mean(
+                    torch.nn.functional.relu(accel - 0.45).pow(2)
+                    * turn_excess.pow(2)
                 )
         if include_replay_mse and replay_action is not None:
             replay_raw = self._unscale_action_tensor(replay_action.detach())
             replay_mse_weight = float(
                 getattr(self, "formal_replay_action_prior_mse_weight", 0.25)
             )
+            replay_mse_weight *= 1.0 + 3.0 * (1.0 - prior_decay)
+            if bool(getattr(self, "formal_actor_health_guard_active", False)):
+                replay_mse_weight *= 1.5
             loss = loss + replay_mse_weight * torch.mean(
                 (policy_action - replay_raw).pow(2)
             )

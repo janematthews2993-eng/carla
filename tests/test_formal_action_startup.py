@@ -128,6 +128,48 @@ def test_formal_action_prior_is_disabled_for_reference_flow():
     assert loss.item() == pytest.approx(0.0)
 
 
+def test_formal_action_prior_is_stronger_during_early_formal_updates():
+    algo = _formal_algo(action_prior_weight=0.45)
+    algo.formal_replay_action_prior_mse_weight = 4.0
+    policy_action = torch.tensor([[0.95, 0.90]], dtype=torch.float32)
+    replay_action = torch.tensor([[0.35, 0.05]], dtype=torch.float32)
+
+    algo.learning_steps_sac = 1000
+    early_loss = algo._formal_action_prior_loss(
+        policy_action,
+        replay_action,
+        include_replay_mse=True,
+    )
+    algo.learning_steps_sac = 80000
+    late_loss = algo._formal_action_prior_loss(
+        policy_action,
+        replay_action,
+        include_replay_mse=True,
+    )
+
+    assert early_loss.item() > late_loss.item() * 8.0
+
+
+def test_formal_action_prior_soft_penalizes_high_throttle_turn_without_clamping():
+    algo = _formal_algo(action_prior_weight=0.45, steer_limit=1.0)
+    algo.formal_replay_action_prior_mse_weight = 0.0
+    algo.learning_steps_sac = 1000
+    straight = torch.tensor([[0.35, 0.05]], dtype=torch.float32)
+    high_throttle_turn = torch.tensor([[0.95, 0.90]], dtype=torch.float32)
+
+    straight_loss = algo._formal_action_prior_loss(straight, None)
+    high_turn_loss = algo._formal_action_prior_loss(high_throttle_turn, None)
+
+    assert high_turn_loss.item() > straight_loss.item()
+    shaped, info = algo._apply_formal_action_safety_np(
+        np.array([0.95, 0.90], dtype=np.float32)
+    )
+    assert shaped[0] == pytest.approx(0.95)
+    assert shaped[1] == pytest.approx(0.90)
+    assert info["steer_limited"] is False
+    assert info["throttle_limited"] is False
+
+
 def test_reference_config_keeps_full_contract_action_range():
     algo = _formal_algo(initial_steer_limit=1.0, steer_limit=1.0)
 
