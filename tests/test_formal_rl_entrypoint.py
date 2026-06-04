@@ -1375,7 +1375,7 @@ def test_formal_actor_health_guard_triggers_before_full_window_on_short_bad_coll
     trainer._formal_actor_guard_cooldown_until_sac = 0
     trainer._formal_actor_guard_last_reason = ""
     trainer._formal_actor_guard_last_metrics = {}
-    trainer._formal_actor_updates_applied = 64
+    trainer._formal_actor_updates_applied = 16
     trainer._runtime_event = lambda *args, **kwargs: None
 
     for _ in range(64):

@@ -1155,28 +1155,14 @@ class Trainer:
             "recent_short_bad_rate": recent_short_bad_rate,
             "recent_short_median_length": recent_short_median_length,
         }
-        if actor_updates_applied < int(
+        min_actor_updates_required = int(
             getattr(self, "formal_actor_health_guard_min_actor_updates", 0)
-        ):
-            return True, False, ""
-        saturated_collapse = (
-            window_ready
-            and bad_terminal_rate
-            >= float(getattr(self, "formal_actor_health_guard_bad_terminal_rate", 1.0))
-            and saturated_action_rate
-            >= float(
-                getattr(self, "formal_actor_health_guard_saturated_action_rate", 1.0)
-            )
+        )
+        saturated_rate_threshold = float(
+            getattr(self, "formal_actor_health_guard_saturated_action_rate", 1.0)
         )
         high_throttle_threshold = float(
             getattr(self, "formal_actor_health_guard_high_throttle_turn_rate", 1.0)
-        )
-        high_throttle_overspeed_collapse = (
-            window_ready
-            and bad_terminal_rate
-            >= float(getattr(self, "formal_actor_health_guard_bad_terminal_rate", 1.0))
-            and high_throttle_rate >= high_throttle_threshold
-            and high_throttle_overspeed_rate >= min(0.25, high_throttle_threshold)
         )
         directional_bad_threshold = float(
             getattr(
@@ -1191,6 +1177,48 @@ class Trainer:
                 "formal_actor_health_guard_directional_turn_rate",
                 1.0,
             )
+        )
+        early_short_samples = max(16, min(64, min_samples))
+        early_short_failure_pattern_ready = (
+            len(recent_short_episodes) >= 6
+            and recent_short_bad_rate >= 0.75
+            and recent_short_median_length <= 35.0
+        )
+        early_short_action_ready = (
+            len(window) >= early_short_samples
+            and early_short_failure_pattern_ready
+            and (
+                saturated_action_rate >= saturated_rate_threshold
+                or high_throttle_rate >= high_throttle_threshold
+                or large_turn_rate >= directional_turn_threshold
+                or directional_turn_rate >= directional_turn_threshold
+                or low_progress_rate >= 0.95
+            )
+        )
+        early_short_bad_episode_ready = (
+            len(recent_short_episodes) >= 6
+            and recent_short_bad_rate >= 0.95
+            and recent_short_median_length <= 16.0
+        )
+        if (
+            actor_updates_applied < min_actor_updates_required
+            and not early_short_action_ready
+            and not early_short_bad_episode_ready
+        ):
+            return True, False, ""
+        saturated_collapse = (
+            window_ready
+            and bad_terminal_rate
+            >= float(getattr(self, "formal_actor_health_guard_bad_terminal_rate", 1.0))
+            and saturated_action_rate
+            >= saturated_rate_threshold
+        )
+        high_throttle_overspeed_collapse = (
+            window_ready
+            and bad_terminal_rate
+            >= float(getattr(self, "formal_actor_health_guard_bad_terminal_rate", 1.0))
+            and high_throttle_rate >= high_throttle_threshold
+            and high_throttle_overspeed_rate >= min(0.25, high_throttle_threshold)
         )
         directional_collapse = (
             window_ready
@@ -1223,24 +1251,8 @@ class Trainer:
             and recent_short_bad_rate >= 0.75
             and recent_short_median_length <= 35.0
         )
-        early_short_samples = max(16, min(64, min_samples))
         early_short_action_signal = (
-            len(window) >= early_short_samples
-            and recent_short_bad_rate >= 0.75
-            and recent_short_median_length <= 35.0
-            and (
-                saturated_action_rate
-                >= float(
-                    getattr(
-                        self,
-                        "formal_actor_health_guard_saturated_action_rate",
-                        1.0,
-                    )
-                )
-                or high_throttle_rate >= high_throttle_threshold
-                or large_turn_rate >= directional_turn_threshold
-                or directional_turn_rate >= directional_turn_threshold
-            )
+            early_short_action_ready
         )
         recent_short_directional_collapse = (
             recent_short_bad_rate >= 0.75
