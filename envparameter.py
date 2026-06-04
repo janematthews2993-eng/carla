@@ -209,7 +209,7 @@ USER_ENV_MODEL_DIR = os.path.join(USER_ENV_MODEL_PARENT_DIR, USER_ENV_MODEL_NAME
 # split 训练入口唯一运行/SLAC 契约参数
 # ------------------------------------------------------------------------------
 # train_env_model.py 与 train_ego_rl.py 禁止直接配置以下参数；只能从本文件读取。
-USER_TRAINING_CONTRACT_SCHEMA_VERSION = 7
+USER_TRAINING_CONTRACT_SCHEMA_VERSION = 8
 USER_TRAINING_RUN_NAME = "active"
 USER_ENV_MODEL_RUN_NAME = "envmodel"
 USER_TRAINING_OUTPUT_ROOT = os.path.join(PROJECT_ROOT, "training_runs")
@@ -247,12 +247,12 @@ USER_SLAC_HIDDEN_UNITS = (256, 256)
 USER_SLAC_BATCH_SIZE_LATENT = 32
 USER_SLAC_BATCH_SIZE_SAC = 128
 USER_SLAC_LR_SAC = 1.0e-4
-USER_SLAC_FORMAL_ACTOR_LR_SCALE = 1.00
+USER_SLAC_FORMAL_ACTOR_LR_SCALE = 0.35
 USER_SLAC_LR_LATENT = 1e-4
-USER_SLAC_START_ALPHA = 4.0e-3
-USER_SLAC_START_LAGRANGE = 2.0e-2
+USER_SLAC_START_ALPHA = 8.0e-3
+USER_SLAC_START_LAGRANGE = 4.0e-2
 USER_SLAC_LR_LAGRANGE = 1.0e-3
-USER_SLAC_BUDGET = 75.0
+USER_SLAC_BUDGET = 55.0
 USER_SLAC_GRAD_CLIP_NORM = 40.0
 USER_SLAC_TAU = 5.0e-3
 
@@ -268,34 +268,34 @@ USER_FORMAL_RANDOM_STEER_LIMIT = 1.00
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
 USER_FORMAL_BC_WARMUP_UPDATES = 0
 USER_FORMAL_CRITIC_WARMUP_UPDATES = 0
-USER_FORMAL_ACTION_WARMUP_STEPS = 0
-USER_FORMAL_INITIAL_STEER_LIMIT = 1.00
-USER_FORMAL_STEER_LIMIT = 1.00
-USER_FORMAL_STEER_THROTTLE_THRESHOLD = 0.55
-USER_FORMAL_STEER_THROTTLE_CAP = 0.55
+USER_FORMAL_ACTION_WARMUP_STEPS = 40000
+USER_FORMAL_INITIAL_STEER_LIMIT = 0.50
+USER_FORMAL_STEER_LIMIT = 0.72
+USER_FORMAL_STEER_THROTTLE_THRESHOLD = 0.52
+USER_FORMAL_STEER_THROTTLE_CAP = 0.45
 USER_FORMAL_MIN_START_ACCEL = 0.00
 USER_FORMAL_MIN_START_ACCEL_STEPS = 0
-USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.00
+USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.08
 USER_FORMAL_BC_LOSS_WEIGHT = 1.0
 USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = False
 USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE = False
 USER_FREEZE_LATENT_DURING_FORMAL_RL = False
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
-USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 512
+USER_FORMAL_ACTOR_UPDATE_INTERVAL = 2
 USER_FORMAL_CRITIC_UPDATE_INTERVAL = 1
-USER_FORMAL_LATENT_UPDATE_INTERVAL = 64
-USER_FORMAL_POLICY_LOG_STD_RESET = -1.75
-USER_FORMAL_POLICY_MEAN_RESET = (0.43, 0.00)
+USER_FORMAL_LATENT_UPDATE_INTERVAL = 128
+USER_FORMAL_POLICY_LOG_STD_RESET = -1.25
+USER_FORMAL_POLICY_MEAN_RESET = (0.35, 0.00)
 USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = True
-USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 2048
-USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 1024
-USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES = 20000
-USER_FORMAL_ACTOR_HEALTH_GUARD_BAD_TERMINAL_RATE = 0.95
-USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE = 0.85
-USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE = 0.95
-USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE = 0.80
-USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE = 0.80
-USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = 8
+USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 512
+USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 256
+USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES = 512
+USER_FORMAL_ACTOR_HEALTH_GUARD_BAD_TERMINAL_RATE = 0.70
+USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE = 0.35
+USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE = 0.70
+USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE = 0.55
+USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE = 0.45
+USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = 256
 USER_FORMAL_CSV_FLUSH_ROWS = 256
 USER_FORMAL_RESOURCE_MONITOR_INTERVAL_SECONDS = 5.0
 USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS = 1000
@@ -304,15 +304,15 @@ USER_ENV_MODEL_CONSOLE_PROGRESS_ONLY = False
 
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN = 0.80
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX = 0.95
-USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE = 0.99
-USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN = 0.20
-USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.68
+USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE = 0.95
+USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN = 0.48
+USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.58
 
 # CARLA 安装根目录：必须指向本机 CARLA 0.9.16。
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
 # envmodel 契约版本：正式 RL 只接受匹配该 schema 的环境模型契约。
-USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 11
+USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 12
 
 # 是否允许旧版 envmodel 契约：False 表示旧契约直接报错，避免静默不一致。
 USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
@@ -379,7 +379,7 @@ USER_TM_DISTANCE = USER_DOWNLOAD_NPC_TM_DISTANCE_M
 USER_TM_RESPAWN_DORMANT_VEHICLES = True
 
 # 是否启用 Traffic Manager 混合物理：True 可减少远处车辆物理开销。
-USER_TM_HYBRID_PHYSICS = False
+USER_TM_HYBRID_PHYSICS = True
 
 # 混合物理半径：启用混合物理时，ego 周围该半径内保留完整物理，单位米。
 USER_TM_HYBRID_RADIUS = 70.0
@@ -454,12 +454,12 @@ USER_FORMAL_RL_COST_DESIRED_SPEED_MPS = (
 
 # 正式 RL actor-only 控制：禁止 PID、anti-stall 强制油门和转向安全接管。
 # actor 仍直接输出完整动作；这里只限制 CARLA 车辆执行层的物理 steer 幅度。
-# 20260604 envmodel 采集实际控制 abs(steer) q95≈0.22、q99≈0.38；
-# 正式 RL 打满 0.50 会在 24 步左右反复冲出路面，0.32 保留转弯同时避免早期坍缩。
-USER_FORMAL_MAX_STEER = 0.32
+# 20260604 最新 replay：abs(normalized steer) q95≈0.47、q99≈0.76；
+# action raw steer 高值 0.5 下，0.72 normalized ≈ 0.36 raw，保留转弯且避免 0.5 满舵坍缩。
+USER_FORMAL_MAX_STEER = 0.36
 
 # 正式 RL 单步最大转向变化：保留直接控制，但过滤瞬时打满方向盘。
-USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.12
+USER_FORMAL_MAX_STEER_CONTROL_DELTA = 0.14
 
 # 是否禁用 anti-stall 强制油门：True 表示正式 RL 不替 actor 强行补油。
 USER_FORMAL_RL_DISABLE_ANTI_STALL = True
@@ -665,7 +665,7 @@ USER_ROUTE_GUIDED_MAX_STEER = 0.55
 USER_ROUTE_GUIDED_MIN_START_THROTTLE = 0.32
 
 # route-guided reset 预热 tick：reset 后等待控制稳定的物理 tick 数。
-USER_ROUTE_GUIDED_RESET_WARMUP_TICKS = 20
+USER_ROUTE_GUIDED_RESET_WARMUP_TICKS = 8
 
 # formal reset warmup 首帧速度上限：匹配 envmodel 首帧低速分布，正式 step 中再由 actor 加速。
 USER_FORMAL_ENVMODEL_RESET_SPEED_CAP_MPS = 2.20
@@ -815,25 +815,25 @@ USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = 0.15
 # ------------------------------------------------------------------------------
 USER_DOWNLOAD_SUPERVISION_REWARD_COST = False  # 使用单一 dense total reward。
 USER_REWARD_WAYPOINT_UPDATE = 1.00
-USER_REWARD_STEP = -0.030
-USER_REWARD_ROUTE_PROGRESS_WEIGHT = 10.50
-USER_REWARD_LANE_CENTER_WEIGHT = 2.00
+USER_REWARD_STEP = -0.020
+USER_REWARD_ROUTE_PROGRESS_WEIGHT = 14.00
+USER_REWARD_LANE_CENTER_WEIGHT = 3.00
 USER_REWARD_LANE_CENTER_WIDTH_FRACTION = 0.5
-USER_REWARD_YAW_ALIGN_WEIGHT = 1.20
+USER_REWARD_YAW_ALIGN_WEIGHT = 2.00
 USER_REWARD_YAW_ALIGN_LIMIT = 0.45
-USER_REWARD_SPEED_TRACKING_WEIGHT = 8.00
-USER_REWARD_CLEARANCE_ALIVE_WEIGHT = 0.60
+USER_REWARD_SPEED_TRACKING_WEIGHT = 6.00
+USER_REWARD_CLEARANCE_ALIVE_WEIGHT = 0.80
 USER_REWARD_CLEARANCE_DISTANCE_M = 12.0
-USER_REWARD_NO_PROGRESS_STALL_WEIGHT = 3.00
+USER_REWARD_NO_PROGRESS_STALL_WEIGHT = 2.50
 USER_REWARD_NO_PROGRESS_POSITIVE_SCALE = 0.05
-USER_REWARD_GOAL_SUCCESS = 420.0
+USER_REWARD_GOAL_SUCCESS = 650.0
 USER_DENSE_REWARD_CLIP_LOW = -120.0
-USER_DENSE_REWARD_CLIP_HIGH = 60.0
+USER_DENSE_REWARD_CLIP_HIGH = 80.0
 USER_COST_TRAINING_ENABLED = True
-USER_TOTAL_REWARD_COST_PENALTY_WEIGHT = 0.45
-USER_TOTAL_REWARD_COST_CLIP = 140.0
-USER_TOTAL_REWARD_CLIP_LOW = -220.0
-USER_TOTAL_REWARD_CLIP_HIGH = 420.0
+USER_TOTAL_REWARD_COST_PENALTY_WEIGHT = 0.35
+USER_TOTAL_REWARD_COST_CLIP = 120.0
+USER_TOTAL_REWARD_CLIP_LOW = -180.0
+USER_TOTAL_REWARD_CLIP_HIGH = 650.0
 USER_TOTAL_REWARD_EMA_WINDOW = 50
 USER_COST_COLLISION_VALUE = 180.0
 USER_COST_OUT_VALUE = 30.0
@@ -845,16 +845,16 @@ USER_COST_LAT_GAIN = 0.25
 USER_COST_LAT_ACCEL_THRESHOLD = 4.0  # 横向加速度阈值。
 USER_COST_STEER_VALUE = 1.0
 USER_COST_STEER_SQUARED_THRESHOLD = 0.10  # 下载目录转向平方阈值。
-USER_COST_TERMINAL_OUT_VALUE = 80.0
+USER_COST_TERMINAL_OUT_VALUE = 90.0
 USER_COST_TIMEOUT_VALUE = 35.0
 USER_COST_BOUNDARY_WARNING_VALUE = 8.0
-USER_COST_ROUTE_TRACKING_MAX = 36.0
-USER_COST_ROUTE_TRACKING_GAIN = 9.0
+USER_COST_ROUTE_TRACKING_MAX = 28.0
+USER_COST_ROUTE_TRACKING_GAIN = 6.0
 USER_COST_ROUTE_TRACKING_MARGIN_M = 0.15
 USER_COST_LANE_MARGIN_MAX = 16.0
 USER_COST_LANE_MARGIN_WIDTH_FRACTION = 0.5
-USER_COST_YAW_ERROR_MAX = 14.0
-USER_COST_YAW_ERROR_GAIN = 9.0
+USER_COST_YAW_ERROR_MAX = 10.0
+USER_COST_YAW_ERROR_GAIN = 6.0
 USER_COST_YAW_ERROR_THRESHOLD_RAD = 0.12
 USER_COST_NEAR_COLLISION_BASE = 2.0
 USER_COST_NEAR_COLLISION_GAIN = 5.0
@@ -954,6 +954,50 @@ def _shared_runtime_training_contract():
         "formal_actor_update_interval": USER_FORMAL_ACTOR_UPDATE_INTERVAL,
         "formal_critic_update_interval": USER_FORMAL_CRITIC_UPDATE_INTERVAL,
         "formal_latent_update_interval": USER_FORMAL_LATENT_UPDATE_INTERVAL,
+        "formal_action_warmup_steps": USER_FORMAL_ACTION_WARMUP_STEPS,
+        "formal_initial_steer_limit": USER_FORMAL_INITIAL_STEER_LIMIT,
+        "formal_steer_limit": USER_FORMAL_STEER_LIMIT,
+        "formal_steer_throttle_threshold": USER_FORMAL_STEER_THROTTLE_THRESHOLD,
+        "formal_steer_throttle_cap": USER_FORMAL_STEER_THROTTLE_CAP,
+        "formal_min_start_accel": USER_FORMAL_MIN_START_ACCEL,
+        "formal_min_start_accel_steps": USER_FORMAL_MIN_START_ACCEL_STEPS,
+        "formal_envmodel_accel_floor_min": USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN,
+        "formal_envmodel_accel_floor_max": USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX,
+        "formal_envmodel_steer_limit_quantile": (
+            USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE
+        ),
+        "formal_envmodel_steer_limit_min": USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN,
+        "formal_envmodel_steer_limit_max": USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX,
+        "formal_action_prior_weight": USER_FORMAL_ACTION_PRIOR_WEIGHT,
+        "formal_bc_loss_weight": USER_FORMAL_BC_LOSS_WEIGHT,
+        "formal_online_replay_action_prior": USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR,
+        "formal_adaptive_action_envelope": USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE,
+        "formal_actor_health_guard_enabled": USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED,
+        "formal_actor_health_guard_window": USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW,
+        "formal_actor_health_guard_min_samples": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES
+        ),
+        "formal_actor_health_guard_min_actor_updates": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES
+        ),
+        "formal_actor_health_guard_bad_terminal_rate": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_BAD_TERMINAL_RATE
+        ),
+        "formal_actor_health_guard_saturated_action_rate": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_SATURATED_ACTION_RATE
+        ),
+        "formal_actor_health_guard_directional_bad_terminal_rate": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE
+        ),
+        "formal_actor_health_guard_directional_turn_rate": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE
+        ),
+        "formal_actor_health_guard_high_throttle_turn_rate": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE
+        ),
+        "formal_actor_health_guard_cooldown_sac_steps": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS
+        ),
         "formal_policy_log_std_reset": USER_FORMAL_POLICY_LOG_STD_RESET,
         "formal_policy_mean_reset": tuple(USER_FORMAL_POLICY_MEAN_RESET),
     }
@@ -2231,6 +2275,102 @@ def make_algorithm_config(phase, runtime_config):
         "formal_update_burst_env_steps": _runtime_optional(
             runtime_config, "formal_update_burst_env_steps", USER_ACTION_REPEAT
         ),
+        "formal_action_warmup_steps": _runtime_optional(
+            runtime_config, "formal_action_warmup_steps", 0
+        ),
+        "formal_initial_steer_limit": _runtime_optional(
+            runtime_config, "formal_initial_steer_limit", 1.0
+        ),
+        "formal_steer_limit": _runtime_optional(
+            runtime_config, "formal_steer_limit", 1.0
+        ),
+        "formal_steer_throttle_threshold": _runtime_optional(
+            runtime_config, "formal_steer_throttle_threshold", 1.0
+        ),
+        "formal_steer_throttle_cap": _runtime_optional(
+            runtime_config, "formal_steer_throttle_cap", 1.0
+        ),
+        "formal_min_start_accel": _runtime_optional(
+            runtime_config, "formal_min_start_accel", 0.0
+        ),
+        "formal_min_start_accel_steps": _runtime_optional(
+            runtime_config, "formal_min_start_accel_steps", 0
+        ),
+        "formal_envmodel_accel_floor_min": _runtime_optional(
+            runtime_config, "formal_envmodel_accel_floor_min", 0.0
+        ),
+        "formal_envmodel_accel_floor_max": _runtime_optional(
+            runtime_config, "formal_envmodel_accel_floor_max", 1.0
+        ),
+        "formal_envmodel_steer_limit_quantile": _runtime_optional(
+            runtime_config, "formal_envmodel_steer_limit_quantile", 0.95
+        ),
+        "formal_envmodel_steer_limit_min": _runtime_optional(
+            runtime_config, "formal_envmodel_steer_limit_min", 0.0
+        ),
+        "formal_envmodel_steer_limit_max": _runtime_optional(
+            runtime_config, "formal_envmodel_steer_limit_max", 1.0
+        ),
+        "formal_action_prior_weight": _runtime_optional(
+            runtime_config, "formal_action_prior_weight", 0.0
+        ),
+        "formal_bc_loss_weight": _runtime_optional(
+            runtime_config, "formal_bc_loss_weight", 1.0
+        ),
+        "formal_online_replay_action_prior": _runtime_optional(
+            runtime_config, "formal_online_replay_action_prior", False
+        ),
+        "formal_adaptive_action_envelope": _runtime_optional(
+            runtime_config, "formal_adaptive_action_envelope", False
+        ),
+        "formal_actor_health_guard_enabled": _runtime_optional(
+            runtime_config, "formal_actor_health_guard_enabled", False
+        ),
+        "formal_actor_health_guard_window": _runtime_optional(
+            runtime_config, "formal_actor_health_guard_window", 256
+        ),
+        "formal_actor_health_guard_min_samples": _runtime_optional(
+            runtime_config, "formal_actor_health_guard_min_samples", 128
+        ),
+        "formal_actor_health_guard_min_actor_updates": _runtime_optional(
+            runtime_config,
+            "formal_actor_health_guard_min_actor_updates",
+            16,
+        ),
+        "formal_actor_health_guard_bad_terminal_rate": _runtime_optional(
+            runtime_config,
+            "formal_actor_health_guard_bad_terminal_rate",
+            0.08,
+        ),
+        "formal_actor_health_guard_saturated_action_rate": _runtime_optional(
+            runtime_config,
+            "formal_actor_health_guard_saturated_action_rate",
+            0.45,
+        ),
+        "formal_actor_health_guard_directional_bad_terminal_rate": (
+            _runtime_optional(
+                runtime_config,
+                "formal_actor_health_guard_directional_bad_terminal_rate",
+                0.20,
+            )
+        ),
+        "formal_actor_health_guard_directional_turn_rate": _runtime_optional(
+            runtime_config,
+            "formal_actor_health_guard_directional_turn_rate",
+            0.55,
+        ),
+        "formal_actor_health_guard_high_throttle_turn_rate": (
+            _runtime_optional(
+                runtime_config,
+                "formal_actor_health_guard_high_throttle_turn_rate",
+                0.35,
+            )
+        ),
+        "formal_actor_health_guard_cooldown_sac_steps": _runtime_optional(
+            runtime_config,
+            "formal_actor_health_guard_cooldown_sac_steps",
+            768,
+        ),
         "formal_policy_log_std_reset": _runtime_optional(
             runtime_config, "formal_policy_log_std_reset", None
         ),
@@ -2442,6 +2582,32 @@ RL_ALGORITHM_CONTRACT_KEYS = (
     "formal_actor_update_interval",
     "formal_critic_update_interval",
     "formal_latent_update_interval",
+    "formal_action_warmup_steps",
+    "formal_initial_steer_limit",
+    "formal_steer_limit",
+    "formal_steer_throttle_threshold",
+    "formal_steer_throttle_cap",
+    "formal_min_start_accel",
+    "formal_min_start_accel_steps",
+    "formal_envmodel_accel_floor_min",
+    "formal_envmodel_accel_floor_max",
+    "formal_envmodel_steer_limit_quantile",
+    "formal_envmodel_steer_limit_min",
+    "formal_envmodel_steer_limit_max",
+    "formal_action_prior_weight",
+    "formal_bc_loss_weight",
+    "formal_online_replay_action_prior",
+    "formal_adaptive_action_envelope",
+    "formal_actor_health_guard_enabled",
+    "formal_actor_health_guard_window",
+    "formal_actor_health_guard_min_samples",
+    "formal_actor_health_guard_min_actor_updates",
+    "formal_actor_health_guard_bad_terminal_rate",
+    "formal_actor_health_guard_saturated_action_rate",
+    "formal_actor_health_guard_directional_bad_terminal_rate",
+    "formal_actor_health_guard_directional_turn_rate",
+    "formal_actor_health_guard_high_throttle_turn_rate",
+    "formal_actor_health_guard_cooldown_sac_steps",
     "formal_policy_log_std_reset",
     "formal_policy_mean_reset",
 )

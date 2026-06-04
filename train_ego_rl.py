@@ -1134,6 +1134,32 @@ def _validate_formal_runtime_envmodel_binding_for(
         errors.append(
             f"continuous_steer_range={env_params.get('continuous_steer_range')}"
         )
+    try:
+        steer_range = list(env_params.get("continuous_steer_range", []))
+        raw_steer_limit = max(abs(float(steer_range[0])), abs(float(steer_range[1])))
+        policy_raw_steer_limit = raw_steer_limit * float(
+            algo_config.get("formal_steer_limit", 1.0)
+        )
+        expected_raw_steer_limit = float(envcfg.USER_FORMAL_MAX_STEER)
+    except (TypeError, ValueError, IndexError):
+        errors.append("formal_steer_policy_execution_envelope=invalid")
+    else:
+        if abs(policy_raw_steer_limit - expected_raw_steer_limit) > 1e-6:
+            errors.append(
+                "formal_steer_policy_execution_envelope="
+                f"{policy_raw_steer_limit} expected={expected_raw_steer_limit}"
+            )
+    try:
+        initial_steer_limit = float(algo_config.get("formal_initial_steer_limit", 1.0))
+        final_steer_limit = float(algo_config.get("formal_steer_limit", 1.0))
+    except (TypeError, ValueError):
+        errors.append("formal_steer_warmup_limits=invalid")
+    else:
+        if initial_steer_limit > final_steer_limit:
+            errors.append(
+                "formal_initial_steer_limit_gt_final="
+                f"{initial_steer_limit}>{final_steer_limit}"
+            )
     start = list(env_params.get("start", []))
     if (
         len(start) < 6
@@ -1444,6 +1470,9 @@ def _run_formal_rl_preflight(argv=None):
         f"formal_visual_pump_max_fps={USER_FORMAL_VISUAL_PUMP_MAX_FPS} "
         f"formal_action_warmup_steps={USER_FORMAL_ACTION_WARMUP_STEPS} "
         f"formal_initial_steer_limit={USER_FORMAL_INITIAL_STEER_LIMIT} "
+        f"formal_steer_limit={USER_FORMAL_STEER_LIMIT} "
+        f"formal_steer_throttle_threshold={USER_FORMAL_STEER_THROTTLE_THRESHOLD} "
+        f"formal_steer_throttle_cap={USER_FORMAL_STEER_THROTTLE_CAP} "
         f"formal_min_start_accel={USER_FORMAL_MIN_START_ACCEL} "
         f"formal_min_start_accel_steps={USER_FORMAL_MIN_START_ACCEL_STEPS} "
         f"formal_action_prior_weight={USER_FORMAL_ACTION_PRIOR_WEIGHT} "
