@@ -193,9 +193,7 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
     assert config["formal_policy_log_std_reset"] == pytest.approx(
         train_ego_rl.USER_FORMAL_POLICY_LOG_STD_RESET
     )
-    assert config["formal_policy_mean_reset"] == pytest.approx(
-        train_ego_rl.USER_FORMAL_POLICY_MEAN_RESET
-    )
+    assert config["formal_policy_mean_reset"] == train_ego_rl.USER_FORMAL_POLICY_MEAN_RESET
     assert config["freeze_latent_during_formal_rl"] is False
     assert config["batch_size_sac"] == train_ego_rl.USER_BATCH_SIZE_SAC
     assert config["lr_sac"] == pytest.approx(train_ego_rl.USER_LR_SAC)

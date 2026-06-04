@@ -1070,13 +1070,15 @@ class SafetyCriticSlacAlgorithm:
         if weight <= 0.0:
             return policy_action.new_tensor(0.0)
         loss = policy_action.new_tensor(0.0)
+        has_replay_prior = include_replay_mse and replay_action is not None
         if policy_action.size(-1) >= 2:
             steer = policy_action[:, 1]
             steer_prior = min(
                 0.55,
                 max(0.20, 0.55 * self._current_formal_steer_limit()),
             )
-            loss = loss + 0.45 * torch.mean(steer.pow(2))
+            steer_center_weight = 0.03 if has_replay_prior else 0.20
+            loss = loss + steer_center_weight * torch.mean(steer.pow(2))
             loss = loss + torch.mean(
                 torch.nn.functional.relu(torch.abs(steer) - steer_prior).pow(2)
             )
@@ -1098,7 +1100,7 @@ class SafetyCriticSlacAlgorithm:
                     torch.nn.functional.relu(accel - 0.45).pow(2)
                     * turn_excess.pow(2)
                 )
-        if include_replay_mse and replay_action is not None:
+        if has_replay_prior:
             replay_raw = self._unscale_action_tensor(replay_action.detach())
             replay_mse_weight = float(
                 getattr(self, "formal_replay_action_prior_mse_weight", 0.25)
