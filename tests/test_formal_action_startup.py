@@ -2,7 +2,11 @@ import numpy as np
 import pytest
 import torch
 
-from slac.algo import LatentPolicySafetyCriticSlac, _formal_actor_lr
+from slac.algo import (
+    LatentPolicySafetyCriticSlac,
+    _formal_actor_lr,
+    _formal_max_lagrange,
+)
 from slac.network.sac import (
     POLICY_LOG_STD_INIT,
     POLICY_LOG_STD_MAX,
@@ -22,6 +26,12 @@ class _Env:
 
 def test_formal_actor_lr_is_stable_fraction_of_critic_lr():
     assert _formal_actor_lr(5e-5) == pytest.approx(5e-5)
+
+
+def test_formal_lagrange_cap_is_lower_for_formal_actor_path():
+    assert _formal_max_lagrange(0.0, False) == pytest.approx(20.0)
+    assert _formal_max_lagrange(0.45, False) == pytest.approx(4.0)
+    assert _formal_max_lagrange(0.0, True) == pytest.approx(4.0)
 
 
 def test_formal_policy_initial_exploration_std_is_not_collapsed():

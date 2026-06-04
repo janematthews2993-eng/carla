@@ -73,6 +73,13 @@ def _formal_actor_lr(lr_sac, scale=1.0):
     return max(1e-8, float(lr_sac) * float(np.clip(scale, 1e-6, 1.0)))
 
 
+def _formal_max_lagrange(action_prior_weight=0.0, online_replay_action_prior=False):
+    formal_actor_path = (
+        bool(online_replay_action_prior) or float(action_prior_weight) > 0.0
+    )
+    return 4.0 if formal_actor_path else 20.0
+
+
 def _reset_policy_output_bias(policy, action_dim, log_std_bias, mean_biases=None):
     net = getattr(policy, "net", None)
     if net is None or "last_linear" not in net._modules:
@@ -744,7 +751,10 @@ class SafetyCriticSlacAlgorithm:
         with torch.no_grad():
             self.alpha = self.log_alpha.exp()
         
-        self.max_lagrange = 20.0
+        self.max_lagrange = _formal_max_lagrange(
+            formal_action_prior_weight,
+            formal_online_replay_action_prior,
+        )
         start_lagrange = min(max(float(start_lagrange), 1e-8), self.max_lagrange)
         self.raw_lag = torch.tensor([_softplus_inverse_scalar(start_lagrange)], requires_grad=True, device=device, dtype=torch.float32)
         with torch.no_grad():
@@ -1678,7 +1688,10 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         with torch.no_grad():
             self.alpha = self.log_alpha.exp()
         
-        self.max_lagrange = 20.0
+        self.max_lagrange = _formal_max_lagrange(
+            formal_action_prior_weight,
+            formal_online_replay_action_prior,
+        )
         start_lagrange = min(max(float(start_lagrange), 1e-8), self.max_lagrange)
         self.raw_lag = torch.tensor([_softplus_inverse_scalar(start_lagrange)], requires_grad=True, device=device, dtype=torch.float32)
         with torch.no_grad():
