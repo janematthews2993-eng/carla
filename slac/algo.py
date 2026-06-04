@@ -1217,6 +1217,38 @@ class SafetyCriticSlacAlgorithm:
                 self.max_lagrange,
             )
 
+    def _actor_cost_penalty(self, c1, c2):
+        if not self.cost_training_enabled:
+            return 0.0
+        cost_value = torch.min(c1, c2)
+        effective_lagrange = self.lagrange.detach()
+        formal_actor_path = bool(
+            getattr(self, "formal_online_replay_action_prior", False)
+        ) or float(getattr(self, "formal_action_prior_weight", 0.0)) > 0.0
+        if formal_actor_path:
+            learning_step = max(0, int(getattr(self, "learning_steps_sac", 0)))
+            ramp = min(1.0, max(0.0, (learning_step - 6000) / 44000.0))
+            early_cap = 0.35 + 1.15 * ramp
+            if bool(getattr(self, "formal_actor_health_guard_active", False)):
+                early_cap = min(early_cap, 0.25)
+            effective_lagrange = torch.clamp(
+                effective_lagrange,
+                max=float(min(self.max_lagrange, early_cap)),
+            )
+            cost_cap = max(
+                20.0,
+                min(160.0, 1.5 * float(getattr(self, "budget_undiscounted", 80.0))),
+            )
+            cost_value = torch.clamp(cost_value, min=0.0, max=cost_cap)
+        with torch.no_grad():
+            self.last_actor_effective_lagrange = float(
+                effective_lagrange.detach().max().cpu().item()
+            )
+            self.last_actor_cost_value = float(
+                cost_value.detach().mean().cpu().item()
+            )
+        return effective_lagrange * cost_value
+
     def _should_update_actor(self):
         return (
             int(self.learning_steps_sac)
@@ -1455,7 +1487,7 @@ class SafetyCriticSlacAlgorithm:
         q1, q2 = self.critic(z, action)
         if self.cost_training_enabled:
             c1, c2 = self.safety_critic(z, action)
-            cost_penalty = self.lagrange.detach() * torch.min(c1, c2)
+            cost_penalty = self._actor_cost_penalty(c1, c2)
         else:
             cost_penalty = 0.0
 
@@ -2543,7 +2575,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         q1, q2 = self.critic(z, action)
         if self.cost_training_enabled:
             c1, c2 = self.safety_critic(z, action)
-            cost_penalty = self.lagrange.detach() * torch.min(c1, c2)
+            cost_penalty = self._actor_cost_penalty(c1, c2)
         else:
             cost_penalty = 0.0
         

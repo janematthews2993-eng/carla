@@ -215,6 +215,40 @@ def test_formal_action_prior_soft_penalizes_high_throttle_turn_without_clamping(
     assert info["throttle_limited"] is False
 
 
+def test_formal_actor_cost_penalty_is_soft_capped_early():
+    algo = _formal_algo(action_prior_weight=0.45)
+    algo.cost_training_enabled = True
+    algo.max_lagrange = 20.0
+    algo.budget_undiscounted = 80.0
+    algo.lagrange = torch.tensor([6.0])
+    algo.learning_steps_sac = 1000
+    c1 = torch.tensor([[500.0]], requires_grad=True)
+    c2 = torch.tensor([[600.0]], requires_grad=True)
+
+    penalty = algo._actor_cost_penalty(c1, c2)
+
+    assert penalty.item() == pytest.approx(0.35 * 120.0)
+    assert algo.last_actor_effective_lagrange == pytest.approx(0.35)
+    assert algo.last_actor_cost_value == pytest.approx(120.0)
+
+
+def test_formal_actor_cost_penalty_tightens_during_guard():
+    algo = _formal_algo(action_prior_weight=0.45)
+    algo.cost_training_enabled = True
+    algo.max_lagrange = 20.0
+    algo.budget_undiscounted = 80.0
+    algo.lagrange = torch.tensor([6.0])
+    algo.learning_steps_sac = 1000
+    algo.formal_actor_health_guard_active = True
+    c1 = torch.tensor([[500.0]], requires_grad=True)
+    c2 = torch.tensor([[600.0]], requires_grad=True)
+
+    penalty = algo._actor_cost_penalty(c1, c2)
+
+    assert penalty.item() == pytest.approx(0.25 * 120.0)
+    assert algo.last_actor_effective_lagrange == pytest.approx(0.25)
+
+
 def test_reference_config_keeps_full_contract_action_range():
     algo = _formal_algo(initial_steer_limit=1.0, steer_limit=1.0)
 
