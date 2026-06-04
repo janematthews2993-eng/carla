@@ -1212,8 +1212,6 @@ class Trainer:
             or recent_short_directional_collapse
             or recent_short_large_turn_collapse
             or recent_short_high_throttle_collapse
-            or short_bad_episode_pattern
-            or recent_short_failure_pattern
         ):
             if directional_collapse:
                 reason_prefix = "bad_terminal_and_directional_turn_rates"
@@ -1233,10 +1231,6 @@ class Trainer:
                 reason_prefix = "recent_short_failure_high_throttle"
             elif recent_short_large_turn_collapse:
                 reason_prefix = "recent_short_failure_large_turn"
-            elif short_bad_episode_pattern:
-                reason_prefix = "short_bad_episode_pattern"
-            elif recent_short_failure_pattern:
-                reason_prefix = "recent_short_failure_pattern"
             else:
                 reason_prefix = "recent_short_failure_large_turn"
             reason = (
