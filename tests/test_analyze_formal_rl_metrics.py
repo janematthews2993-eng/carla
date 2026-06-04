@@ -280,3 +280,45 @@ def test_recommends_when_health_guard_is_too_weak(tmp_path):
     result = metrics.analyze_run(run_dir)
 
     assert any("health guard" in item for item in result["recommendations"])
+
+
+def test_recommends_when_health_guard_takes_over_after_actor_collapse(tmp_path):
+    run_dir = tmp_path / "guard-takeover"
+    results = run_dir / "results"
+    results.mkdir(parents=True)
+    fields = (
+        "formal_env_step",
+        "episode_index",
+        "episode_step",
+        "terminal",
+        "terminal_reason",
+        "total_reward",
+        "route_progress",
+        "formal_actor_updated_this_step",
+        "formal_actor_health_guard_active",
+        "loss_actor_base",
+        "loss_actor_prior",
+    )
+    with (results / "formal_step_debug.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=fields)
+        writer.writeheader()
+        for episode in range(1, 26):
+            writer.writerow(
+                {
+                    "formal_env_step": episode,
+                    "episode_index": episode,
+                    "episode_step": 1,
+                    "terminal": "True",
+                    "terminal_reason": "collision",
+                    "total_reward": -100.0,
+                    "route_progress": 8.0,
+                    "formal_actor_updated_this_step": "False",
+                    "formal_actor_health_guard_active": "True",
+                    "loss_actor_base": 180.0,
+                    "loss_actor_prior": 30.0,
+                }
+            )
+
+    result = metrics.analyze_run(run_dir)
+
+    assert any("health guard 长时间接管" in item for item in result["recommendations"])

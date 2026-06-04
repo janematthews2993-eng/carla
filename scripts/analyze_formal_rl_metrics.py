@@ -333,6 +333,13 @@ def _recommend(summary: dict) -> list[str]:
         float(last10["offroad_rate"]) + float(last10.get("route_deviation_rate", 0.0))
         < 0.2
     )
+    last20_non_success_rate = 1.0 - float(last20["success_rate"])
+    last20_bad_or_timeout_rate = _bad_terminal_rate(last20) + float(
+        last20.get("timeout_rate", 0.0)
+    )
+    actor_base_dominates_prior = abs(float(last20.get("actor_base_loss_mean", 0.0))) >= (
+        4.0 * max(1.0, abs(float(last20.get("actor_prior_loss_mean", 0.0))))
+    )
     if first_success_high and actor_updates_low:
         recommendations.append(
             "first5/first10 success 偏高但 actor 在线更新不足：继续降低 BC/prior。"
@@ -360,12 +367,24 @@ def _recommend(summary: dict) -> list[str]:
     if (
         _bad_terminal_rate(last20) >= 0.8
         and float(last20.get("actor_update_row_rate", 0.0)) >= 0.8
-        and abs(float(last20.get("actor_base_loss_mean", 0.0)))
-        >= 5.0 * max(1.0, abs(float(last20.get("actor_prior_loss_mean", 0.0))))
+        and actor_base_dominates_prior
     ):
         recommendations.append(
-            "actor_base 明显压过 action prior 且 last20 坏终止很高：把 actor_update_start 提到 4k-8k，formal_actor_lr_scale 降到 0.05-0.15，并提高 env_steps_per_train_step。"
+            "actor_base 明显压过 action prior 且 last20 坏终止很高：把 actor_update_start 设在 4k-8k，formal_actor_lr_scale 降到 0.01-0.03，并降低 actor 更新频率。"
         )
+    if (
+        last20_non_success_rate >= 0.9
+        and last20_bad_or_timeout_rate >= 0.8
+        and float(last20.get("health_guard_row_rate", 0.0)) >= 0.5
+    ):
+        if actor_base_dominates_prior:
+            recommendations.append(
+                "health guard 长时间接管且 success 仍低：actor 初始更新过猛；把 formal_actor_lr_scale 降到 0.01-0.03，actor_update_interval 提到 2-4，并把 guard_min_actor_updates 降到 16-32。"
+            )
+        else:
+            recommendations.append(
+                "health guard 长时间接管但 success 仍低：降低 actor/update density，并检查 action prior 恢复策略是否足够贴近成功轨迹。"
+            )
     if (
         _bad_terminal_rate(last20) >= 0.8
         and float(last20.get("health_guard_row_rate", 0.0)) >= 0.25
