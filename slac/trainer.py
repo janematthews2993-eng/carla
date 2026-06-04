@@ -720,10 +720,14 @@ class Trainer:
                 raise RuntimeError("formal_rl 初始随机探索步数不能超过总训练步数。")
             if self.formal_offline_warmup_updates != 0:
                 raise RuntimeError("formal_rl 入口禁止 offline warmup。")
-            if self.formal_bc_warmup_updates != 0:
-                raise RuntimeError("formal_rl 入口禁止 BC warmup。")
-            if self.formal_critic_warmup_updates != 0:
-                raise RuntimeError("formal_rl 入口禁止 critic warmup。")
+            if self.formal_bc_warmup_updates < 0:
+                raise RuntimeError("formal_rl BC warmup 不能为负。")
+            if self.formal_critic_warmup_updates < 0:
+                raise RuntimeError("formal_rl critic warmup 不能为负。")
+            if self.formal_bc_warmup_updates > num_steps:
+                raise RuntimeError("formal_rl BC warmup 不能超过总训练步数。")
+            if self.formal_critic_warmup_updates > num_steps:
+                raise RuntimeError("formal_rl critic warmup 不能超过总训练步数。")
 
     def _require_display_for_requested_windows(self):
         if os.name == "nt":

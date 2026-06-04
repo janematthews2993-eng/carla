@@ -643,15 +643,33 @@ def test_formal_rl_trainer_rejects_replay_warmup_boundary():
         Trainer._validate_training_phase_boundaries(trainer)
 
 
-def test_formal_rl_trainer_rejects_envmodel_bc_init_boundary():
+def test_formal_rl_trainer_accepts_bc_and_critic_warmup_boundary():
     trainer = object.__new__(Trainer)
     trainer.training_phase = "formal_rl"
     trainer.initial_collection_steps = 0
     trainer.initial_learning_steps = 0
     trainer.collect_with_policy = False
     trainer.formal_offline_warmup_updates = 0
-    trainer.formal_bc_warmup_updates = 5000
+    trainer.formal_bc_warmup_updates = 2000
+    trainer.formal_critic_warmup_updates = 1000
+    trainer.formal_initial_random_exploration_steps = 0
+    trainer.num_steps = 300000
+    trainer.freeze_latent_during_formal_rl = False
+
+    Trainer._validate_training_phase_boundaries(trainer)
+
+
+def test_formal_rl_trainer_rejects_bc_warmup_gt_num_steps():
+    trainer = object.__new__(Trainer)
+    trainer.training_phase = "formal_rl"
+    trainer.initial_collection_steps = 0
+    trainer.initial_learning_steps = 0
+    trainer.collect_with_policy = False
+    trainer.formal_offline_warmup_updates = 0
+    trainer.formal_bc_warmup_updates = 5001
     trainer.formal_critic_warmup_updates = 0
+    trainer.formal_initial_random_exploration_steps = 0
+    trainer.num_steps = 5000
     trainer.freeze_latent_during_formal_rl = False
 
     with pytest.raises(RuntimeError, match="BC warmup"):
