@@ -1199,16 +1199,29 @@ def _validate_formal_runtime_envmodel_binding_for(
     route_deviation_terminal_distance = float(
         env_params.get("route_deviation_terminal_distance", 0.0)
     )
-    if abs(route_deviation_terminal_distance - 6.0) > 1e-6:
+    expected_route_deviation_terminal_distance = float(
+        envcfg.USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M
+    )
+    if (
+        abs(
+            route_deviation_terminal_distance
+            - expected_route_deviation_terminal_distance
+        )
+        > 1e-6
+    ):
         errors.append(
             f"route_deviation_terminal_distance={route_deviation_terminal_distance}"
         )
-    if int(env_params.get("route_deviation_grace_steps", -1)) != 0:
+    if int(env_params.get("route_deviation_grace_steps", -1)) != int(
+        envcfg.USER_ROUTE_DEVIATION_GRACE_STEPS
+    ):
         errors.append(
             "route_deviation_grace_steps="
             f"{env_params.get('route_deviation_grace_steps')}"
         )
-    if int(env_params.get("solid_or_offroad_terminal_grace_steps", -1)) != 0:
+    if int(env_params.get("solid_or_offroad_terminal_grace_steps", -1)) != int(
+        envcfg.USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS
+    ):
         errors.append(
             "solid_or_offroad_terminal_grace_steps="
             f"{env_params.get('solid_or_offroad_terminal_grace_steps')}"

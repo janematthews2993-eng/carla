@@ -249,8 +249,8 @@ def test_collection_environment_config_lives_in_envparameter():
             "env_model", envcfg.make_env_model_runtime_config()
         )["collection_pid_noise_brake_cap"]
     )
-    assert envcfg.USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS == 0
-    assert envcfg.USER_OFFROAD_TERMINAL_GRACE_STEPS == 0
+    assert envcfg.USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS == 8
+    assert envcfg.USER_OFFROAD_TERMINAL_GRACE_STEPS == 8
 
 
 def test_train_env_model_environment_params_apply_smooth_collection_overrides():
@@ -402,8 +402,14 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     assert params["collection_pid_noise_brake_cap"] == pytest.approx(
         envcfg.USER_COLLECTION_PID_NOISE_BRAKE_CAP
     )
-    assert params["solid_or_offroad_terminal_grace_steps"] == 0
-    assert params["offroad_terminal_grace_steps"] == 0
+    assert (
+        params["solid_or_offroad_terminal_grace_steps"]
+        == envcfg.USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS
+    )
+    assert (
+        params["offroad_terminal_grace_steps"]
+        == envcfg.USER_OFFROAD_TERMINAL_GRACE_STEPS
+    )
     assert params["show_pygame_window"] is envcfg.USER_ENV_MODEL_SHOW_PYGAME_WINDOW
 
 
