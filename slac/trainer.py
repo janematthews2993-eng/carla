@@ -5126,6 +5126,7 @@ class Trainer:
             if update % max(1, self.algo.record_interval) == 0:
                 self.writer.add_scalar("formal/bc_warmup_update", update, update)
         self.writer.flush()
+        self._capture_formal_actor_recovery_state("formal_bc_warmup_complete")
         self._runtime_event(
             "formal_bc_warmup_complete",
             {"updates": updates},

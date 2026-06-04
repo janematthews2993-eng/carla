@@ -657,6 +657,49 @@ def test_formal_rl_trainer_accepts_bc_and_critic_warmup_boundary():
     Trainer._validate_training_phase_boundaries(trainer)
 
 
+def test_formal_bc_warmup_updates_actor_recovery_snapshot():
+    class DummyWriter:
+        def add_scalar(self, *args, **kwargs):
+            return None
+
+        def flush(self):
+            return None
+
+    class DummyAlgo:
+        batch_size_sac = 1
+        record_interval = 100
+
+        def __init__(self):
+            self.actor = torch.nn.Linear(1, 1, bias=False)
+            self.optim_actor = torch.optim.Adam(self.actor.parameters(), lr=1e-3)
+
+        def update_actor_bc(self, writer):
+            del writer
+            with torch.no_grad():
+                self.actor.weight.add_(1.0)
+            return 0.1
+
+    trainer = object.__new__(Trainer)
+    trainer.training_phase = "formal_rl"
+    trainer.formal_bc_warmup_updates = 2
+    trainer.console_progress_only = True
+    trainer.writer = DummyWriter()
+    trainer.algo = DummyAlgo()
+    trainer._formal_actor_recovery_state = None
+    trainer._current_replay_samples = lambda: 8
+    trainer._runtime_event = lambda *args, **kwargs: None
+    trainer._runtime_training_step = lambda *args, **kwargs: None
+
+    Trainer._run_formal_bc_warmup(trainer)
+
+    state = trainer._formal_actor_recovery_state
+    assert state["source"] == "formal_bc_warmup_complete"
+    assert torch.allclose(
+        state["actor"]["weight"],
+        trainer.algo.actor.state_dict()["weight"],
+    )
+
+
 def test_formal_rl_trainer_rejects_bc_warmup_gt_num_steps():
     trainer = object.__new__(Trainer)
     trainer.training_phase = "formal_rl"
