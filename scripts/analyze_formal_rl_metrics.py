@@ -366,6 +366,14 @@ def _recommend(summary: dict) -> list[str]:
         recommendations.append(
             "actor_base 明显压过 action prior 且 last20 坏终止很高：把 actor_update_start 提到 4k-8k，formal_actor_lr_scale 降到 0.05-0.15，并提高 env_steps_per_train_step。"
         )
+    if (
+        _bad_terminal_rate(last20) >= 0.8
+        and float(last20.get("health_guard_row_rate", 0.0)) >= 0.25
+        and float(last20.get("actor_update_row_rate", 0.0)) >= 0.25
+    ):
+        recommendations.append(
+            "health guard 已介入但 last20 仍崩：延长 guard cooldown，降低 actor_lr/update density，并继续推迟 actor_update_start。"
+        )
     if progress_low and collision_low and offroad_low:
         recommendations.append(
             "route_progress 低且碰撞/出路少：提高策略熵/探索自由度，不恢复强 BC。"
