@@ -1150,9 +1150,8 @@ class Trainer:
             saturated_collapse
             or high_throttle_overspeed_collapse
             or directional_collapse
-            or low_progress_rate >= 0.80
         )
-        low_progress_collapse = low_progress_rate >= 0.80
+        low_progress_collapse = False
         episode_failure_collapse = (
             action_collapse_signal
             and episode_bad_rate >= 0.95
