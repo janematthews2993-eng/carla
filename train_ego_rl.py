@@ -53,6 +53,9 @@ USER_FORMAL_MIN_START_ACCEL_STEPS = USER_RUNTIME_CONFIG[
 ]
 USER_FORMAL_ACTION_PRIOR_WEIGHT = USER_RUNTIME_CONFIG["formal_action_prior_weight"]
 USER_FORMAL_BC_LOSS_WEIGHT = USER_RUNTIME_CONFIG["formal_bc_loss_weight"]
+USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT = USER_RUNTIME_CONFIG[
+    "formal_replay_action_prior_mse_weight"
+]
 USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = USER_RUNTIME_CONFIG[
     "formal_online_replay_action_prior"
 ]
@@ -474,9 +477,10 @@ def _validate_formal_rl_static_locks():
             continue
         if formal_bc_updates < 0:
             errors.append(f"{label}.formal_bc_warmup_updates={formal_bc_updates}")
-        elif formal_bc_updates != 0:
+        elif formal_bc_updates > USER_NUM_STEPS:
             errors.append(
-                f"{label}.formal_bc_warmup_updates_must_be_0={formal_bc_updates}"
+                f"{label}.formal_bc_warmup_updates_gt_num_steps="
+                f"{formal_bc_updates}>{USER_NUM_STEPS}"
             )
         try:
             formal_critic_updates = int(config.get("formal_critic_warmup_updates", 0))
@@ -490,10 +494,10 @@ def _validate_formal_rl_static_locks():
             errors.append(
                 f"{label}.formal_critic_warmup_updates={formal_critic_updates}"
             )
-        elif formal_critic_updates != 0:
+        elif formal_critic_updates > USER_NUM_STEPS:
             errors.append(
-                f"{label}.formal_critic_warmup_updates_must_be_0="
-                f"{formal_critic_updates}"
+                f"{label}.formal_critic_warmup_updates_gt_num_steps="
+                f"{formal_critic_updates}>{USER_NUM_STEPS}"
             )
         try:
             action_warmup_steps = int(config.get("formal_action_warmup_steps", 0))
@@ -545,8 +549,26 @@ def _validate_formal_rl_static_locks():
             continue
         if not 0.0 <= action_prior_weight <= 1.0:
             errors.append(f"{label}.formal_action_prior_weight={action_prior_weight}")
-        if bool(config.get("formal_online_replay_action_prior", False)):
-            errors.append(f"{label}.formal_online_replay_action_prior=True")
+        try:
+            replay_prior_mse_weight = float(
+                config.get("formal_replay_action_prior_mse_weight", 0.25)
+            )
+        except (TypeError, ValueError):
+            errors.append(
+                f"{label}.formal_replay_action_prior_mse_weight="
+                f"{config.get('formal_replay_action_prior_mse_weight')!r}"
+            )
+            continue
+        if replay_prior_mse_weight < 0.0:
+            errors.append(
+                f"{label}.formal_replay_action_prior_mse_weight="
+                f"{replay_prior_mse_weight}"
+            )
+        if not isinstance(config.get("formal_online_replay_action_prior", False), bool):
+            errors.append(
+                f"{label}.formal_online_replay_action_prior="
+                f"{config.get('formal_online_replay_action_prior')!r}"
+            )
         if bool(config.get("formal_adaptive_action_envelope", False)):
             errors.append(f"{label}.formal_adaptive_action_envelope=True")
         if bool(config.get("freeze_latent_during_formal_rl", False)):
@@ -1398,6 +1420,10 @@ def _print_formal_rl_startup_banner(metadata):
         f"value={replay_stats.get('q_abs_steer')} "
     )
     print(f"FORMAL_ACTION_PRIOR_WEIGHT={USER_FORMAL_ACTION_PRIOR_WEIGHT}")
+    print(
+        "FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT="
+        f"{USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT}"
+    )
     print(f"FORMAL_ONLINE_REPLAY_ACTION_PRIOR={USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR}")
     print(f"FORMAL_ACTOR_UPDATE_START_STEPS={USER_FORMAL_ACTOR_UPDATE_START_STEPS}")
     print(f"FORMAL_ACTOR_UPDATE_INTERVAL={USER_FORMAL_ACTOR_UPDATE_INTERVAL}")
@@ -1479,6 +1505,8 @@ def _run_formal_rl_preflight(argv=None):
         f"formal_min_start_accel={USER_FORMAL_MIN_START_ACCEL} "
         f"formal_min_start_accel_steps={USER_FORMAL_MIN_START_ACCEL_STEPS} "
         f"formal_action_prior_weight={USER_FORMAL_ACTION_PRIOR_WEIGHT} "
+        "formal_replay_action_prior_mse_weight="
+        f"{USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT} "
         "formal_actor_update_start_steps="
         f"{USER_FORMAL_ACTOR_UPDATE_START_STEPS} "
         f"formal_policy_log_std_reset={USER_FORMAL_POLICY_LOG_STD_RESET} "

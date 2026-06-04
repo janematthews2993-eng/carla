@@ -535,6 +535,9 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "formal_online_replay_action_prior": bool(
                     config.get("formal_online_replay_action_prior", False)
                 ),
+                "formal_replay_action_prior_mse_weight": float(
+                    config.get("formal_replay_action_prior_mse_weight", 0.25)
+                ),
                 "freeze_latent_during_formal_rl": bool(
                     config.get("freeze_latent_during_formal_rl", False)
                 ),
@@ -971,8 +974,12 @@ def _validate_split_training_entrypoint_config(args, config):
     if phase == "env_model":
         if int(config.get("formal_offline_warmup_updates", 0)) != 0:
             raise ValueError("train_env_model.py forbids formal RL warmup config.")
-        if int(config.get("formal_critic_warmup_updates", 0)) != 0:
-            raise ValueError("train_env_model.py forbids formal RL critic warmup config.")
+        if int(config.get("formal_bc_warmup_updates", 0)) < 0:
+            raise ValueError("train_env_model.py formal_bc_warmup_updates must be >= 0.")
+        if int(config.get("formal_critic_warmup_updates", 0)) < 0:
+            raise ValueError(
+                "train_env_model.py formal_critic_warmup_updates must be >= 0."
+            )
         if bool(config.get("freeze_latent_during_formal_rl", False)):
             raise ValueError("train_env_model.py must not carry formal RL freeze config.")
         return
@@ -1025,17 +1032,21 @@ def _validate_split_training_entrypoint_config(args, config):
             )
         if int(config.get("formal_bc_warmup_updates", 0)) < 0:
             raise ValueError("train_ego_rl.py formal_bc_warmup_updates must be >= 0.")
-        if int(config.get("formal_bc_warmup_updates", 0)) != 0:
+        if int(config.get("formal_bc_warmup_updates", 0)) > int(
+            config.get("num_steps", 0)
+        ):
             raise ValueError(
-                "train_ego_rl.py formal_bc_warmup_updates must be 0."
+                "train_ego_rl.py formal_bc_warmup_updates must be <= num_steps."
             )
         if int(config.get("formal_critic_warmup_updates", 0)) < 0:
             raise ValueError(
                 "train_ego_rl.py formal_critic_warmup_updates must be >= 0."
             )
-        if int(config.get("formal_critic_warmup_updates", 0)) != 0:
+        if int(config.get("formal_critic_warmup_updates", 0)) > int(
+            config.get("num_steps", 0)
+        ):
             raise ValueError(
-                "train_ego_rl.py formal_critic_warmup_updates must be 0."
+                "train_ego_rl.py formal_critic_warmup_updates must be <= num_steps."
             )
         if int(config.get("formal_action_warmup_steps", 0)) < 0:
             raise ValueError("train_ego_rl.py formal_action_warmup_steps must be >= 0.")
@@ -1067,9 +1078,16 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_action_prior_weight must be in [0, 1]."
             )
-        if bool(config.get("formal_online_replay_action_prior", False)):
+        if not isinstance(config.get("formal_online_replay_action_prior", False), bool):
             raise ValueError(
-                "train_ego_rl.py formal_online_replay_action_prior must be False."
+                "train_ego_rl.py formal_online_replay_action_prior must be bool."
+            )
+        replay_prior_mse_weight = float(
+            config.get("formal_replay_action_prior_mse_weight", 0.25)
+        )
+        if replay_prior_mse_weight < 0.0:
+            raise ValueError(
+                "train_ego_rl.py formal_replay_action_prior_mse_weight must be >= 0."
             )
         if not isinstance(
             config.get("formal_adaptive_action_envelope", False), bool
@@ -1370,6 +1388,9 @@ def _run_scenario(args, scenario, device):
             config.get("formal_action_prior_weight", 0.0)
         ),
         formal_bc_loss_weight=float(config.get("formal_bc_loss_weight", 1.0)),
+        formal_replay_action_prior_mse_weight=float(
+            config.get("formal_replay_action_prior_mse_weight", 0.25)
+        ),
         formal_online_replay_action_prior=bool(
             config.get("formal_online_replay_action_prior", False)
         ),

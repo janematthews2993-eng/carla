@@ -689,6 +689,7 @@ class SafetyCriticSlacAlgorithm:
         formal_min_start_accel_steps=0,
         formal_action_prior_weight=0.0,
         formal_bc_loss_weight=1.0,
+        formal_replay_action_prior_mse_weight=0.25,
         formal_online_replay_action_prior=False,
         formal_adaptive_action_envelope=False,
         formal_actor_update_start_steps=0,
@@ -823,6 +824,10 @@ class SafetyCriticSlacAlgorithm:
         self.formal_min_start_accel_steps = max(0, int(formal_min_start_accel_steps))
         self.formal_action_prior_weight = max(0.0, float(formal_action_prior_weight))
         self.formal_bc_loss_weight = max(0.0, float(formal_bc_loss_weight))
+        self.formal_replay_action_prior_mse_weight = max(
+            0.0,
+            float(formal_replay_action_prior_mse_weight),
+        )
         self.formal_online_replay_action_prior = bool(
             formal_online_replay_action_prior
         )
@@ -1075,7 +1080,12 @@ class SafetyCriticSlacAlgorithm:
                 )
         if include_replay_mse and replay_action is not None:
             replay_raw = self._unscale_action_tensor(replay_action.detach())
-            loss = loss + 0.25 * torch.mean((policy_action - replay_raw).pow(2))
+            replay_mse_weight = float(
+                getattr(self, "formal_replay_action_prior_mse_weight", 0.25)
+            )
+            loss = loss + replay_mse_weight * torch.mean(
+                (policy_action - replay_raw).pow(2)
+            )
         return weight * loss
 
     def _executed_action_from_info(self, info, fallback):
@@ -1551,6 +1561,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         formal_min_start_accel_steps=0,
         formal_action_prior_weight=0.0,
         formal_bc_loss_weight=1.0,
+        formal_replay_action_prior_mse_weight=0.25,
         formal_online_replay_action_prior=False,
         formal_adaptive_action_envelope=False,
         formal_actor_update_start_steps=0,
@@ -1687,6 +1698,10 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.formal_min_start_accel_steps = max(0, int(formal_min_start_accel_steps))
         self.formal_action_prior_weight = max(0.0, float(formal_action_prior_weight))
         self.formal_bc_loss_weight = max(0.0, float(formal_bc_loss_weight))
+        self.formal_replay_action_prior_mse_weight = max(
+            0.0,
+            float(formal_replay_action_prior_mse_weight),
+        )
         self.formal_online_replay_action_prior = bool(
             formal_online_replay_action_prior
         )

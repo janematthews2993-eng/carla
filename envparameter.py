@@ -247,9 +247,9 @@ USER_SLAC_HIDDEN_UNITS = (256, 256)
 USER_SLAC_BATCH_SIZE_LATENT = 32
 USER_SLAC_BATCH_SIZE_SAC = 128
 USER_SLAC_LR_SAC = 2.0e-4
-USER_SLAC_FORMAL_ACTOR_LR_SCALE = 0.35
+USER_SLAC_FORMAL_ACTOR_LR_SCALE = 0.25
 USER_SLAC_LR_LATENT = 1e-4
-USER_SLAC_START_ALPHA = 6.0e-2
+USER_SLAC_START_ALPHA = 3.0e-2
 USER_SLAC_START_LAGRANGE = 1.0e-2
 USER_SLAC_LR_LAGRANGE = 5.0e-4
 USER_SLAC_BUDGET = 80.0
@@ -266,8 +266,8 @@ USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL = -1.00
 USER_FORMAL_RANDOM_MAX_NORMALIZED_ACCEL = 1.00
 USER_FORMAL_RANDOM_STEER_LIMIT = 1.00
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
-USER_FORMAL_BC_WARMUP_UPDATES = 0
-USER_FORMAL_CRITIC_WARMUP_UPDATES = 0
+USER_FORMAL_BC_WARMUP_UPDATES = 2000
+USER_FORMAL_CRITIC_WARMUP_UPDATES = 1000
 USER_FORMAL_ACTION_WARMUP_STEPS = 0
 USER_FORMAL_INITIAL_STEER_LIMIT = 1.00
 USER_FORMAL_STEER_LIMIT = 1.00
@@ -275,16 +275,17 @@ USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.00
 USER_FORMAL_STEER_THROTTLE_CAP = 1.00
 USER_FORMAL_MIN_START_ACCEL = 0.00
 USER_FORMAL_MIN_START_ACCEL_STEPS = 0
-USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.10
-USER_FORMAL_BC_LOSS_WEIGHT = 1.0
-USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = False
+USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.45
+USER_FORMAL_BC_LOSS_WEIGHT = 4.0
+USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT = 4.0
+USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = True
 USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE = False
 USER_FREEZE_LATENT_DURING_FORMAL_RL = False
 USER_FORMAL_ACTOR_UPDATE_START_STEPS = 0
 USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
 USER_FORMAL_CRITIC_UPDATE_INTERVAL = 1
 USER_FORMAL_LATENT_UPDATE_INTERVAL = 64
-USER_FORMAL_POLICY_LOG_STD_RESET = -0.60
+USER_FORMAL_POLICY_LOG_STD_RESET = -1.30
 USER_FORMAL_POLICY_MEAN_RESET = (0.35, 0.00)
 USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = True
 USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 512
@@ -967,6 +968,9 @@ def _shared_runtime_training_contract():
         "formal_envmodel_steer_limit_max": USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX,
         "formal_action_prior_weight": USER_FORMAL_ACTION_PRIOR_WEIGHT,
         "formal_bc_loss_weight": USER_FORMAL_BC_LOSS_WEIGHT,
+        "formal_replay_action_prior_mse_weight": (
+            USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT
+        ),
         "formal_online_replay_action_prior": USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR,
         "formal_adaptive_action_envelope": USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE,
         "formal_actor_health_guard_enabled": USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED,
@@ -1049,6 +1053,9 @@ def make_formal_rl_runtime_config():
         "formal_min_start_accel_steps": USER_FORMAL_MIN_START_ACCEL_STEPS,
         "formal_action_prior_weight": USER_FORMAL_ACTION_PRIOR_WEIGHT,
         "formal_bc_loss_weight": USER_FORMAL_BC_LOSS_WEIGHT,
+        "formal_replay_action_prior_mse_weight": (
+            USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT
+        ),
         "formal_online_replay_action_prior": USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR,
         "formal_adaptive_action_envelope": USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE,
         "freeze_latent_during_formal_rl": USER_FREEZE_LATENT_DURING_FORMAL_RL,
@@ -2314,6 +2321,9 @@ def make_algorithm_config(phase, runtime_config):
         "formal_bc_loss_weight": _runtime_optional(
             runtime_config, "formal_bc_loss_weight", 1.0
         ),
+        "formal_replay_action_prior_mse_weight": _runtime_optional(
+            runtime_config, "formal_replay_action_prior_mse_weight", 0.25
+        ),
         "formal_online_replay_action_prior": _runtime_optional(
             runtime_config, "formal_online_replay_action_prior", False
         ),
@@ -2396,7 +2406,12 @@ def make_algorithm_config(phase, runtime_config):
                 ),
                 "collect_with_policy": False,
                 "formal_offline_warmup_updates": 0,
-                "formal_critic_warmup_updates": 0,
+                "formal_bc_warmup_updates": _runtime_optional(
+                    runtime_config, "formal_bc_warmup_updates", 0
+                ),
+                "formal_critic_warmup_updates": _runtime_optional(
+                    runtime_config, "formal_critic_warmup_updates", 0
+                ),
                 "freeze_latent_during_formal_rl": False,
             }
         )
@@ -2455,6 +2470,9 @@ def make_algorithm_config(phase, runtime_config):
                 ),
                 "formal_bc_loss_weight": _runtime_optional(
                     runtime_config, "formal_bc_loss_weight", 1.0
+                ),
+                "formal_replay_action_prior_mse_weight": _runtime_optional(
+                    runtime_config, "formal_replay_action_prior_mse_weight", 0.25
                 ),
                 "formal_online_replay_action_prior": _runtime_optional(
                     runtime_config, "formal_online_replay_action_prior", False
@@ -2593,6 +2611,7 @@ RL_ALGORITHM_CONTRACT_KEYS = (
     "formal_envmodel_steer_limit_max",
     "formal_action_prior_weight",
     "formal_bc_loss_weight",
+    "formal_replay_action_prior_mse_weight",
     "formal_online_replay_action_prior",
     "formal_adaptive_action_envelope",
     "formal_actor_health_guard_enabled",
