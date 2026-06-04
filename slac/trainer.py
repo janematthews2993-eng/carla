@@ -1195,15 +1195,9 @@ class Trainer:
                 or low_progress_rate >= 0.95
             )
         )
-        early_short_bad_episode_ready = (
-            len(recent_short_episodes) >= 6
-            and recent_short_bad_rate >= 0.95
-            and recent_short_median_length <= 16.0
-        )
         if (
             actor_updates_applied < min_actor_updates_required
             and not early_short_action_ready
-            and not early_short_bad_episode_ready
         ):
             return True, False, ""
         saturated_collapse = (
@@ -1307,9 +1301,7 @@ class Trainer:
             or recent_short_directional_collapse
             or recent_short_large_turn_collapse
             or recent_short_high_throttle_collapse
-            or short_bad_episode_pattern
             or early_short_action_signal
-            or early_short_bad_episode_pattern
         ):
             if directional_collapse:
                 reason_prefix = "bad_terminal_and_directional_turn_rates"
@@ -1331,10 +1323,6 @@ class Trainer:
                 reason_prefix = "recent_short_failure_large_turn"
             elif early_short_action_signal:
                 reason_prefix = "early_short_failure_action_collapse"
-            elif short_bad_episode_pattern:
-                reason_prefix = "short_bad_episode_pattern"
-            elif early_short_bad_episode_pattern:
-                reason_prefix = "early_short_bad_episode_pattern"
             else:
                 reason_prefix = "recent_short_failure_large_turn"
             reason = (
@@ -1365,9 +1353,7 @@ class Trainer:
             )
             if (
                 reason_prefix == "low_progress_action_collapse"
-                or reason_prefix == "short_bad_episode_pattern"
                 or reason_prefix == "early_short_failure_action_collapse"
-                or reason_prefix == "early_short_bad_episode_pattern"
                 or reason_prefix.startswith("recent_short_failure")
             ):
                 cooldown_steps = min(cooldown_steps, 64)

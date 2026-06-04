@@ -1218,7 +1218,7 @@ def test_formal_actor_health_guard_pauses_low_progress_stuck_actor_updates():
     assert trainer._formal_actor_guard_last_metrics["low_progress_rate"] == pytest.approx(1.0)
 
 
-def test_formal_actor_health_guard_pauses_short_bad_episodes_without_action_collapse():
+def test_formal_actor_health_guard_allows_short_bad_episodes_without_action_collapse():
     class DummyAlgo:
         learning_steps_sac = 100
 
@@ -1261,9 +1261,9 @@ def test_formal_actor_health_guard_pauses_short_bad_episodes_without_action_coll
 
     allowed, active, reason = trainer._formal_actor_health_guard_state()
 
-    assert allowed is False
-    assert active is True
-    assert "short_bad_episode_pattern" in reason
+    assert allowed is True
+    assert active is False
+    assert reason == ""
     assert trainer._formal_actor_guard_last_metrics["episode_bad_rate"] == pytest.approx(1.0)
     assert trainer._formal_actor_guard_last_metrics["saturated_action_rate"] == pytest.approx(0.0)
     assert trainer._formal_actor_guard_last_metrics["high_throttle_turn_rate"] == pytest.approx(0.0)
@@ -1452,7 +1452,7 @@ def test_formal_actor_health_guard_triggers_before_full_window_on_short_bad_coll
     assert trainer._formal_actor_guard_last_metrics["large_turn_rate"] == pytest.approx(1.0)
 
 
-def test_formal_actor_health_guard_triggers_on_early_short_bad_pattern_without_action_collapse():
+def test_formal_actor_health_guard_allows_early_short_bad_pattern_without_action_collapse():
     class DummyAlgo:
         learning_steps_sac = 100
         formal_steer_limit = 1.0
@@ -1508,10 +1508,10 @@ def test_formal_actor_health_guard_triggers_on_early_short_bad_pattern_without_a
     allowed, active, reason = trainer._formal_actor_health_guard_state()
     info = trainer._formal_actor_health_guard_info()
 
-    assert allowed is False
-    assert active is True
-    assert "early_short_bad_episode_pattern" in reason
-    assert info["formal_actor_health_cooldown_remaining_sac"] == 64
+    assert allowed is True
+    assert active is False
+    assert reason == ""
+    assert info["formal_actor_health_cooldown_remaining_sac"] == 0
     assert trainer._formal_actor_guard_last_metrics["recent_short_bad_rate"] == pytest.approx(1.0)
     assert trainer._formal_actor_guard_last_metrics["saturated_action_rate"] == pytest.approx(0.0)
     assert trainer._formal_actor_guard_last_metrics["large_turn_rate"] == pytest.approx(0.0)
