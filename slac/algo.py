@@ -860,6 +860,7 @@ class SafetyCriticSlacAlgorithm:
         self.last_episode_summary = None
         self.last_collection_curriculum_info = {}
         self.formal_random_exploration_active = False
+        self.formal_actor_health_guard_active = False
         self.last_actor_update_applied = False
         self.last_loss_actor = None
         self.last_loss_actor_base = None
@@ -1230,18 +1231,29 @@ class SafetyCriticSlacAlgorithm:
         self.last_scaled_policy_action = scaled_action
         return scaled_action
 
+    def set_formal_actor_health_guard_active(self, enabled):
+        self.formal_actor_health_guard_active = bool(enabled)
+
     def step(self, env, ob, t, is_random, writer=None):
         del writer
         
         t += 1
 
+        guard_action_prior = bool(
+            getattr(self, "formal_actor_health_guard_active", False)
+        )
         if is_random:
             action = np.tanh(self.rng.normal(loc=0, scale=2, size=env.action_space.shape)) * env.action_space.high
             self.last_raw_policy_action = None
+        elif guard_action_prior:
+            action = self.exploit(ob)
         else:
             action = self.explore(ob)
        
         state, reward, done, _, info = env.step(action)
+        info["formal_actor_health_guard_action_prior_active"] = bool(
+            guard_action_prior
+        )
         replay_action = self._executed_action_from_info(info, action)
         self._attach_action_info(info, action, replay_action)
         self.last_info = dict(info)
@@ -1727,6 +1739,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_info = {}
         self.last_episode_summary = None
         self.last_collection_curriculum_info = {}
+        self.formal_actor_health_guard_active = False
         self.last_actor_update_applied = False
         self.last_loss_actor = None
         self.last_loss_actor_base = None
@@ -2200,6 +2213,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
     def set_formal_random_exploration_active(self, enabled):
         self.formal_random_exploration_active = bool(enabled)
 
+    def set_formal_actor_health_guard_active(self, enabled):
+        self.formal_actor_health_guard_active = bool(enabled)
+
     def _sample_formal_random_action(self, env):
         low = np.asarray(env.action_space.low, dtype=np.float32)
         high = np.asarray(env.action_space.high, dtype=np.float32)
@@ -2379,6 +2395,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         t += 1
 
         formal_random = bool(getattr(self, "formal_random_exploration_active", False))
+        guard_action_prior = bool(
+            getattr(self, "formal_actor_health_guard_active", False)
+        )
         if is_random:
             action = self._sample_collection_action(env)
             self.last_raw_policy_action = None
@@ -2386,6 +2405,10 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             if hasattr(env, "set_collection_mode"):
                 env.set_collection_mode(False)
             action = self._sample_formal_random_action(env)
+        elif guard_action_prior:
+            if hasattr(env, "set_collection_mode"):
+                env.set_collection_mode(False)
+            action = self.exploit(ob)
         else:
             if hasattr(env, "set_collection_mode"):
                 env.set_collection_mode(False)
@@ -2397,6 +2420,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         if not is_random:
             self._assert_formal_collection_guards_disabled(info)
         info["formal_initial_random_exploration_active"] = bool(formal_random)
+        info["formal_actor_health_guard_action_prior_active"] = bool(
+            guard_action_prior
+        )
         replay_action = self._executed_action_from_info(info, action)
         self._attach_action_info(info, action, replay_action)
         self.last_info = dict(info)

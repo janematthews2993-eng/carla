@@ -626,6 +626,7 @@ class Trainer:
             "formal_critic_updates_this_step",
             "formal_latent_updates_this_step",
             "formal_actor_health_guard_active",
+            "formal_actor_health_guard_action_prior_active",
             "formal_actor_health_guard_reason",
             "formal_actor_health_bad_terminal_rate",
             "formal_actor_health_saturated_action_rate",
@@ -4173,6 +4174,9 @@ class Trainer:
             "control/formal_actor_only_brake_request_train": info.get(
                 "formal_actor_only_brake_request"
             ),
+            "control/formal_actor_health_guard_action_prior_active_train": float(
+                info.get("formal_actor_health_guard_action_prior_active", False)
+            ),
             "action/steer_abs_mean": abs(float(info.get("control_steer", 0.0))),
             "action/throttle_mean": info.get("control_throttle"),
             "action/brake_mean": info.get("control_brake"),
@@ -5181,8 +5185,16 @@ class Trainer:
                 "set_formal_random_exploration_active",
                 None,
             )
+            set_actor_guard_action = getattr(
+                self.algo,
+                "set_formal_actor_health_guard_active",
+                None,
+            )
             if set_formal_random is not None:
                 set_formal_random(formal_random_active)
+            if set_actor_guard_action is not None:
+                _, actor_guard_active, _ = self._formal_actor_health_guard_state()
+                set_actor_guard_action(actor_guard_active)
             try:
                 t = self.algo.step(self.env, self.ob, t, False, self.writer)
             except Exception as exc:
@@ -5219,6 +5231,8 @@ class Trainer:
             finally:
                 if set_formal_random is not None:
                     set_formal_random(False)
+                if set_actor_guard_action is not None:
+                    set_actor_guard_action(False)
             self._update_formal_actor_health(getattr(self.algo, "last_info", {}) or {})
             actor_update_allowed, _, _ = self._formal_actor_health_guard_state()
             pending_formal_updates += int(scheduled_updates_this_step)
