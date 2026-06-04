@@ -1280,6 +1280,11 @@ class Trainer:
             recent_short_bad_rate >= 0.75
             and recent_short_median_length <= 35.0
         )
+        early_short_bad_episode_pattern = (
+            len(recent_short_episodes) >= 6
+            and recent_short_bad_rate >= 0.95
+            and recent_short_median_length <= 16.0
+        )
         if (
             saturated_collapse
             or high_throttle_overspeed_collapse
@@ -1292,6 +1297,7 @@ class Trainer:
             or recent_short_high_throttle_collapse
             or short_bad_episode_pattern
             or early_short_action_signal
+            or early_short_bad_episode_pattern
         ):
             if directional_collapse:
                 reason_prefix = "bad_terminal_and_directional_turn_rates"
@@ -1315,6 +1321,8 @@ class Trainer:
                 reason_prefix = "early_short_failure_action_collapse"
             elif short_bad_episode_pattern:
                 reason_prefix = "short_bad_episode_pattern"
+            elif early_short_bad_episode_pattern:
+                reason_prefix = "early_short_bad_episode_pattern"
             else:
                 reason_prefix = "recent_short_failure_large_turn"
             reason = (
@@ -1331,6 +1339,7 @@ class Trainer:
                 f"action_collapse_signal={float(action_collapse_signal):.1f} "
                 f"short_bad_episode_pattern={float(short_bad_episode_pattern):.1f} "
                 f"recent_short_failure_pattern={float(recent_short_failure_pattern):.1f} "
+                f"early_short_bad_episode_pattern={float(early_short_bad_episode_pattern):.1f} "
                 f"episode_bad_rate={episode_bad_rate:.3f} "
                 f"episode_length_median={episode_length_median:.1f} "
                 f"latest_episode_length={latest_episode_length:.1f} "
@@ -1346,6 +1355,7 @@ class Trainer:
                 reason_prefix == "low_progress_action_collapse"
                 or reason_prefix == "short_bad_episode_pattern"
                 or reason_prefix == "early_short_failure_action_collapse"
+                or reason_prefix == "early_short_bad_episode_pattern"
                 or reason_prefix.startswith("recent_short_failure")
             ):
                 cooldown_steps = min(cooldown_steps, 64)
