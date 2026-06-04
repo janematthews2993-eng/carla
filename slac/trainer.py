@@ -1027,7 +1027,15 @@ class Trainer:
             - sac_step,
         )
         if cooldown_remaining > 0:
-            return False, True, getattr(self, "_formal_actor_guard_last_reason", "")
+            allow_actor_updates = bool(
+                getattr(self, "_formal_actor_guard_allow_actor_updates", False)
+            )
+            return (
+                allow_actor_updates,
+                True,
+                getattr(self, "_formal_actor_guard_last_reason", ""),
+            )
+        self._formal_actor_guard_allow_actor_updates = False
         actor_updates_applied = int(getattr(self, "_formal_actor_updates_applied", 0))
         window = list(getattr(self, "_formal_actor_health_window", ()))
         min_samples = min(
@@ -1291,6 +1299,12 @@ class Trainer:
             and recent_short_bad_rate >= 0.95
             and recent_short_median_length <= 16.0
         )
+        recovery_prior_pattern = (
+            len(recent_short_episodes) >= 6
+            and recent_short_bad_rate >= 0.75
+            and recent_short_median_length <= 45.0
+            and latest_episode_length <= 80.0
+        ) or short_bad_episode_pattern
         if (
             saturated_collapse
             or high_throttle_overspeed_collapse
@@ -1302,6 +1316,7 @@ class Trainer:
             or recent_short_large_turn_collapse
             or recent_short_high_throttle_collapse
             or early_short_action_signal
+            or recovery_prior_pattern
         ):
             if directional_collapse:
                 reason_prefix = "bad_terminal_and_directional_turn_rates"
@@ -1323,6 +1338,8 @@ class Trainer:
                 reason_prefix = "recent_short_failure_large_turn"
             elif early_short_action_signal:
                 reason_prefix = "early_short_failure_action_collapse"
+            elif recovery_prior_pattern:
+                reason_prefix = "recent_short_failure_recovery_prior"
             else:
                 reason_prefix = "recent_short_failure_large_turn"
             reason = (
@@ -1357,7 +1374,13 @@ class Trainer:
                 or reason_prefix.startswith("recent_short_failure")
             ):
                 cooldown_steps = min(cooldown_steps, 64)
+            allow_actor_updates_during_guard = (
+                reason_prefix == "recent_short_failure_recovery_prior"
+            )
             self._formal_actor_guard_last_reason = reason
+            self._formal_actor_guard_allow_actor_updates = (
+                allow_actor_updates_during_guard
+            )
             self._formal_actor_guard_cooldown_until_sac = (
                 sac_step
                 + cooldown_steps
@@ -1383,9 +1406,12 @@ class Trainer:
                     "recent_short_bad_rate": recent_short_bad_rate,
                     "recent_short_median_length": recent_short_median_length,
                     "cooldown_sac_steps": cooldown_steps,
+                    "allow_actor_updates": float(
+                        allow_actor_updates_during_guard
+                    ),
                 },
             )
-            return False, True, reason
+            return allow_actor_updates_during_guard, True, reason
         return True, False, ""
 
     def _formal_actor_health_guard_info(self):
