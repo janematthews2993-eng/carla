@@ -1273,7 +1273,7 @@ class Trainer:
                 sac_step
                 + cooldown_steps
             )
-            self._reset_formal_policy_exploration_for_restart()
+            self._restore_formal_actor_recovery_state(reason)
             self._runtime_event(
                 "formal_actor_health_guard_cooldown",
                 {
@@ -1615,6 +1615,93 @@ class Trainer:
             optim_actor = getattr(self.algo, "optim_actor", None)
             if optim_actor is not None:
                 optim_actor.state.clear()
+
+    def _capture_formal_actor_recovery_state(self, source):
+        if getattr(self, "training_phase", "formal_rl") != "formal_rl" or not hasattr(
+            self.algo, "actor"
+        ):
+            return None
+        state = {
+            "source": str(source),
+            "actor": copy.deepcopy(self.algo.actor.state_dict()),
+            "actor_updates_applied": int(
+                getattr(self, "_formal_actor_updates_applied", 0)
+            ),
+        }
+        optim_actor = getattr(self.algo, "optim_actor", None)
+        if optim_actor is not None:
+            state["optim_actor"] = copy.deepcopy(optim_actor.state_dict())
+        self._formal_actor_recovery_state = state
+        self._runtime_event(
+            "formal_actor_recovery_state_captured",
+            {"source": state["source"]},
+        )
+        return state
+
+    def _prepare_formal_actor_recovery_state_from_envmodel(self):
+        if getattr(self, "training_phase", "formal_rl") != "formal_rl":
+            return getattr(self, "_formal_actor_recovery_state", None)
+        existing = getattr(self, "_formal_actor_recovery_state", None)
+        if existing:
+            return existing
+        component_paths = self._environment_model_component_paths(
+            self.env_model_source_dir
+        )
+        actor_path = component_paths.get("actor")
+        if not actor_path or not os.path.exists(actor_path):
+            return None
+        current_actor = copy.deepcopy(self.algo.actor.state_dict())
+        optim_actor = getattr(self.algo, "optim_actor", None)
+        current_optim_actor = (
+            copy.deepcopy(optim_actor.state_dict())
+            if optim_actor is not None
+            else None
+        )
+        try:
+            actor_state = self._torch_load_env_model_path(
+                actor_path,
+                self.env_model_source_dir,
+            )
+            self.algo.actor.load_state_dict(actor_state)
+            self._reset_formal_policy_exploration_for_restart()
+            return self._capture_formal_actor_recovery_state(actor_path)
+        finally:
+            self.algo.actor.load_state_dict(current_actor)
+            if optim_actor is not None and current_optim_actor is not None:
+                optim_actor.load_state_dict(current_optim_actor)
+                self._optimizer_to_device(optim_actor)
+
+    def _restore_formal_actor_recovery_state(self, reason):
+        if getattr(self, "training_phase", "formal_rl") != "formal_rl" or not hasattr(
+            self.algo, "actor"
+        ):
+            return False
+        state = self._prepare_formal_actor_recovery_state_from_envmodel()
+        if not state:
+            self._reset_formal_policy_exploration_for_restart()
+            return False
+        self.algo.actor.load_state_dict(state["actor"])
+        optim_actor = getattr(self.algo, "optim_actor", None)
+        if optim_actor is not None:
+            optim_state = state.get("optim_actor")
+            if optim_state:
+                optim_actor.load_state_dict(optim_state)
+                self._optimizer_to_device(optim_actor)
+            else:
+                optim_actor.state.clear()
+        self._formal_actor_updates_applied = int(
+            state.get("actor_updates_applied", 0)
+        )
+        self._reset_formal_entropy_temperature_for_restart()
+        self._runtime_event(
+            "formal_actor_health_guard_actor_restored",
+            {
+                "reason": str(reason),
+                "source": state.get("source", ""),
+                "actor_updates_applied": int(self._formal_actor_updates_applied),
+            },
+        )
+        return True
 
     def _snapshot_formal_control_state(self):
         if self.training_phase != "formal_rl":
@@ -2686,6 +2773,7 @@ class Trainer:
             print("No usable checkpoint with replay samples was found; restarting collection.")
             return None
         self._restore_algo_state(payload["algo"])
+        self._prepare_formal_actor_recovery_state_from_envmodel()
         self._restore_random_state(payload)
         self.log = payload.get("log", self.log)
         progress = payload.get("progress", {}) or {}
@@ -3173,6 +3261,7 @@ class Trainer:
         self._reset_formal_learning_state_after_handoff(fresh_learning_state)
         self._reset_formal_entropy_temperature_for_restart()
         self._reset_formal_policy_exploration_for_restart()
+        self._capture_formal_actor_recovery_state("envmodel_handoff")
         self._restore_random_state(handoff_payload)
         self.algo.buffer = replay_payload["buffer"]
         self._move_buffer_to_device()
