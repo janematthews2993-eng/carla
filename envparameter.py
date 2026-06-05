@@ -151,7 +151,7 @@ USER_ENV_DT = 0.1  # CARLA 同步仿真固定时间步长，单位秒，对齐�
 USER_PHYSICS_TICKS_PER_STEP = 1  # 每个环境 step 内推进的物理 tick 数。
 USER_ENABLE_PHYSICS_SUBSTEPPING = True  # 是否开启 CARLA 物理子步进。
 USER_MAX_SUBSTEP_DELTA_TIME = 0.01  # 物理子步进最大时间间隔，单位秒。
-USER_SENSOR_WAIT_TIMEOUT = 0.25  # 等待当前帧传感器数据的超时时间，单位秒。
+USER_SENSOR_WAIT_TIMEOUT = 0.18  # 等待当前帧传感器数据的超时时间，单位秒。
 USER_FORMAL_WAIT_FOR_DISPLAY_SIDE_CAMERAS = False  # 正式 RL 只等待训练观测用的 mid camera + lidar，左右相机仅用于显示。
 USER_RESOURCE_CPU_AFFINITY_ENABLED = True  # 自动给训练进程和 CARLA 分配不同 CPU 核心组。
 USER_TRAINING_CPU_AFFINITY = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
@@ -209,7 +209,7 @@ USER_ENV_MODEL_DIR = os.path.join(USER_ENV_MODEL_PARENT_DIR, USER_ENV_MODEL_NAME
 # split 训练入口唯一运行/SLAC 契约参数
 # ------------------------------------------------------------------------------
 # train_env_model.py 与 train_ego_rl.py 禁止直接配置以下参数；只能从本文件读取。
-USER_TRAINING_CONTRACT_SCHEMA_VERSION = 12
+USER_TRAINING_CONTRACT_SCHEMA_VERSION = 14
 USER_TRAINING_RUN_NAME = "active"
 USER_ENV_MODEL_RUN_NAME = "envmodel"
 USER_TRAINING_OUTPUT_ROOT = os.path.join(PROJECT_ROOT, "training_runs")
@@ -218,6 +218,7 @@ USER_ENV_MODEL_RUNTIME_LOG_ROOT = os.path.join(USER_ENV_MODEL_DIR, "runtime_logs
 USER_ENV_MODEL_INITIAL_COLLECTION_STEPS = 10000
 USER_ENV_MODEL_INITIAL_LEARNING_STEPS = 10000
 USER_FORMAL_RL_NUM_STEPS = 300000
+USER_ENV_MODEL_MIN_REPLAY_SAMPLE_RATIO = 0.70
 USER_FORMAL_RL_TRAINING_START_BUTTON = 1
 USER_FORMAL_RL_TRAINING_START_BUTTON_OPTIONS = {
     1: "restart_formal_rl",
@@ -246,18 +247,18 @@ USER_SLAC_Z2_DIM = 256
 USER_SLAC_HIDDEN_UNITS = (256, 256)
 USER_SLAC_BATCH_SIZE_LATENT = 32
 USER_SLAC_BATCH_SIZE_SAC = 160
-USER_SLAC_LR_SAC = 2.8e-4
-USER_SLAC_FORMAL_ACTOR_LR_SCALE = 0.14
+USER_SLAC_LR_SAC = 3.0e-4
+USER_SLAC_FORMAL_ACTOR_LR_SCALE = 0.025
 USER_SLAC_LR_LATENT = 1e-4
-USER_SLAC_START_ALPHA = 1.0e-1
+USER_SLAC_START_ALPHA = 2.4e-1
 USER_SLAC_START_LAGRANGE = 7.0e-2
 USER_SLAC_LR_LAGRANGE = 8.0e-4
 USER_SLAC_BUDGET = 100.0
 USER_SLAC_GRAD_CLIP_NORM = 40.0
-USER_SLAC_TAU = 5.0e-3
+USER_SLAC_TAU = 8.0e-3
 
 # 正式训练配置：低 warmup、无纯随机探索，每个高层 step 执行更密集的在线更新。
-USER_SLAC_TRAIN_STEPS_PER_ITER = 3
+USER_SLAC_TRAIN_STEPS_PER_ITER = 4
 USER_SLAC_ENV_STEPS_PER_TRAIN_STEP = 4
 
 USER_FORMAL_ENVMODEL_RESET_WARMUP = False
@@ -266,8 +267,8 @@ USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL = -1.00
 USER_FORMAL_RANDOM_MAX_NORMALIZED_ACCEL = 1.00
 USER_FORMAL_RANDOM_STEER_LIMIT = 1.00
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
-USER_FORMAL_BC_WARMUP_UPDATES = 96
-USER_FORMAL_CRITIC_WARMUP_UPDATES = 256
+USER_FORMAL_BC_WARMUP_UPDATES = 16
+USER_FORMAL_CRITIC_WARMUP_UPDATES = 32
 USER_FORMAL_ACTION_WARMUP_STEPS = 0
 USER_FORMAL_INITIAL_STEER_LIMIT = 1.00
 USER_FORMAL_STEER_LIMIT = 1.00
@@ -275,19 +276,19 @@ USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.00
 USER_FORMAL_STEER_THROTTLE_CAP = 1.00
 USER_FORMAL_MIN_START_ACCEL = 0.00
 USER_FORMAL_MIN_START_ACCEL_STEPS = 0
-USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.10
-USER_FORMAL_BC_LOSS_WEIGHT = 0.55
-USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT = 0.30
-USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = False
+USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.07
+USER_FORMAL_BC_LOSS_WEIGHT = 0.25
+USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT = 0.12
+USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = True
 USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE = False
 USER_FREEZE_LATENT_DURING_FORMAL_RL = False
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 384
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 128
 USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
 USER_FORMAL_CRITIC_UPDATE_INTERVAL = 1
-USER_FORMAL_LATENT_UPDATE_INTERVAL = 256
-USER_FORMAL_POLICY_LOG_STD_RESET = -1.05
-USER_FORMAL_POLICY_MEAN_RESET = (0.24, 0.0)
-USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = True
+USER_FORMAL_LATENT_UPDATE_INTERVAL = 128
+USER_FORMAL_POLICY_LOG_STD_RESET = -0.45
+USER_FORMAL_POLICY_MEAN_RESET = (0.58, 0.0)
+USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = False
 USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 384
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 128
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_ACTOR_UPDATES = 24
@@ -313,7 +314,7 @@ USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.58
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
 # envmodel 契约版本：正式 RL 只接受匹配该 schema 的环境模型契约。
-USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 15
+USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 17
 
 # 是否允许旧版 envmodel 契约：False 表示旧契约直接报错，避免静默不一致。
 USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
@@ -327,11 +328,11 @@ USER_DOWNLOAD_SPEED_MATCH_MODE = "physical_equivalent_mps"
 # 速度单位换算：下载目录 km/h -> 本项目 m/s。
 USER_KMH_TO_MPS = 1.0 / 3.6
 
-# 下载目录 ego 目标速度原始值：desired_speed=20 km/h。
-USER_DOWNLOAD_EGO_DESIRED_SPEED_KMH = 20.0
+# ego 目标速度原始值：提高到 24 km/h，修复正式 RL 长期低速。
+USER_DOWNLOAD_EGO_DESIRED_SPEED_KMH = 24.0
 
-# 下载目录超速 cost 阈值原始值：desired_speed + 1 = 21 km/h。
-USER_DOWNLOAD_EGO_COST_SPEED_LIMIT_KMH = 21.0
+# 超速 cost 阈值原始值：目标速度 + 4 = 28 km/h，避免速度奖励被过早压制。
+USER_DOWNLOAD_EGO_COST_SPEED_LIMIT_KMH = 28.0
 
 # 下载目录 NPC 速度策略：使用 Traffic Manager 默认速度，不调用单车 set_desired_speed。
 USER_DOWNLOAD_NPC_SPEED_POLICY = "traffic_manager_default_speed"
@@ -353,10 +354,10 @@ USER_DOWNLOAD_NPC_TM_DISTANCE_M = 2.0
 # ------------------------------------------------------------------------------
 # 交通流参数：按下载目录基线对齐。
 # NPC 目标车辆数：不包含 ego 车，影响环境交通密度。
-USER_NPC_VEHICLES = 16
+USER_NPC_VEHICLES = 12
 
 # NPC 最少成功生成数：保持交通交互，同时降低 reset 和同步仿真开销。
-USER_MINIMUM_SPAWNED_NPC_VEHICLES = min(12, USER_NPC_VEHICLES)
+USER_MINIMUM_SPAWNED_NPC_VEHICLES = min(8, USER_NPC_VEHICLES)
 
 # NPC 生成模式：使用 base1 规则保持与下载目录的随机生成行为一致。
 USER_NPC_SPAWN_MODE = "base1"
@@ -383,7 +384,7 @@ USER_TM_RESPAWN_DORMANT_VEHICLES = True
 USER_TM_HYBRID_PHYSICS = True
 
 # 混合物理半径：启用混合物理时，ego 周围该半径内保留完整物理，单位米。
-USER_TM_HYBRID_RADIUS = 55.0
+USER_TM_HYBRID_RADIUS = 45.0
 
 # NPC 速度差百分比：下载目录不做额外提速，保持 0 以贴合基线行为。
 USER_TM_SPEED_DIFFERENCE = USER_DOWNLOAD_NPC_TM_SPEED_DIFFERENCE
@@ -602,16 +603,16 @@ USER_SCENARIO_OVERRIDES = {
 # 终止条件参数
 # ------------------------------------------------------------------------------
 # 终止规则：envmodel 采集和正式 RL 共用同一份边界终止契约。
-# 车轮碰实线/边界只记 cost/日志，不终止；离开可驾驶道路和偏离全局规划路线超过 6m 均终止。
+# 车轮碰实线/边界、离开可驾驶道路、偏离全局规划路线均立即终止。
 USER_FORMAL_TERMINATE_ON_OFFROAD = True
-USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = False
+USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = True
 USER_FORMAL_TERMINATE_ON_ROUTE_DEVIATION = True
 
 # 压实线/离路终止宽限步数：0 表示无宽限。
-USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 12
+USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 0
 
-# 离路终止宽限步数：允许短时恢复，避免正常探索被单帧边界误差立刻截断。
-USER_OFFROAD_TERMINAL_GRACE_STEPS = 12
+# 离路终止宽限步数：0 表示同一 env step 立即 done。
+USER_OFFROAD_TERMINAL_GRACE_STEPS = 0
 
 # 是否启用离路终止：True 表示车辆离开道路即终止。
 USER_TERMINATE_ON_OFFROAD = True
@@ -623,16 +624,16 @@ USER_TERMINATE_ON_ROUTE_DEVIATION = True
 USER_ROUTE_DEVIATION_TERMINAL_DISTANCE_M = 6.0
 
 # 路线偏离终止宽限步数：0 表示超过阈值的同一个 env step 立即 done。
-USER_ROUTE_DEVIATION_GRACE_STEPS = 12
+USER_ROUTE_DEVIATION_GRACE_STEPS = 0
 
 # 怠速卡住终止宽限步数：连续低速/无进展达到该步数后终止。
-USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 80
+USER_FORMAL_IDLE_STUCK_GRACE_STEPS = 48
 
 # 卡住速度阈值：低于该速度并且路线进展不足时计入卡住，单位 m/s。
-USER_STUCK_SPEED_THRESHOLD_MPS = 0.35
+USER_STUCK_SPEED_THRESHOLD_MPS = 0.75
 
 # 卡住进展阈值：单步路线进展不超过该值时视为无明显进展，单位米。
-USER_STUCK_PROGRESS_EPSILON_M = 0.02
+USER_STUCK_PROGRESS_EPSILON_M = 0.04
 
 # 前方堵塞卡住终止宽限步数：紧急堵塞连续达到该步数后终止。
 USER_FORMAL_EMERGENCY_BLOCKED_GRACE_STEPS = 24
@@ -648,7 +649,7 @@ USER_ROUTE_GUIDED_COLLECTION = True
 USER_ROUTE_GUIDED_LOOKAHEAD = 8
 
 # route-guided 目标距离：选择前方目标点的距离，单位米。
-USER_ROUTE_GUIDED_TARGET_DISTANCE = 9.0
+USER_ROUTE_GUIDED_TARGET_DISTANCE = 10.0
 
 # route-guided 重规划间隔：每隔多少步重新规划局部路线。
 USER_ROUTE_GUIDED_REPLAN_INTERVAL = 5
@@ -657,10 +658,10 @@ USER_ROUTE_GUIDED_REPLAN_INTERVAL = 5
 USER_ROUTE_GUIDED_REPLAN_DISTANCE = 2.0
 
 # route-guided 最大转向：限制采集阶段 PID 转向幅度。
-USER_ROUTE_GUIDED_MAX_STEER = 0.65
+USER_ROUTE_GUIDED_MAX_STEER = 0.75
 
 # route-guided 起步最小油门：采集阶段低速时强制给油，防止路中间停住。
-USER_ROUTE_GUIDED_MIN_START_THROTTLE = 0.32
+USER_ROUTE_GUIDED_MIN_START_THROTTLE = 0.42
 
 # route-guided reset 预热 tick：reset 后等待控制稳定的物理 tick 数。
 USER_ROUTE_GUIDED_RESET_WARMUP_TICKS = 6
@@ -711,9 +712,9 @@ USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS = 40000
 
 # 采集三阶段比例：早期强随机、中期混合、末期 strict route PID。
 # 真实步数由 train_env_model.py 的 USER_INITIAL_COLLECTION_STEPS 自动计算。
-USER_COLLECTION_EXPLORE_FRACTION = 0.05
-USER_COLLECTION_MIXED_FRACTION = 0.30
-USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.65
+USER_COLLECTION_EXPLORE_FRACTION = 0.04
+USER_COLLECTION_MIXED_FRACTION = 0.21
+USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.75
 
 # 采集纯随机起步比例：只保留少量动作覆盖，避免长时间高速随机冲出路线。
 USER_COLLECTION_PURE_RANDOM_FRACTION = 0.00
@@ -758,7 +759,7 @@ USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M = 2.20
 USER_COLLECTION_RECOVERY_YAW_RAD = 0.75
 
 # 采集低速恢复阈值：低于该速度且路线进展不足时认为可能停滞，单位 m/s。
-USER_COLLECTION_RECOVERY_MIN_SPEED_MPS = 0.80
+USER_COLLECTION_RECOVERY_MIN_SPEED_MPS = 1.20
 
 # 采集停滞进展阈值：单步路线进展小于该值且低速时计入停滞，单位米。
 USER_COLLECTION_RECOVERY_PROGRESS_EPSILON_M = 0.06
@@ -770,16 +771,16 @@ USER_COLLECTION_RECOVERY_GRACE_STEPS = 0
 USER_COLLECTION_RECOVERY_LATCH_STEPS = 12
 
 # 采集恢复期最小油门：防止 PID 接管时车辆仍停在路中间。
-USER_COLLECTION_RECOVERY_THROTTLE_FLOOR = 0.42
+USER_COLLECTION_RECOVERY_THROTTLE_FLOOR = 0.50
 
 # 采集卡停终止宽限步数：连续低速无路线进展超过该值后终止本回合并写 collection_stalled；只在采集阶段生效。
-USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS = 80
+USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS = 40
 
 # 采集低速时是否抑制随机刹车：True 表示低速随机刹车不会让 ego 持续停在路中间。
 USER_COLLECTION_SUPPRESS_RANDOM_BRAKE_WHEN_SLOW = True
 
 # 采集低速防停最小油门：随机动作导致低速刹停时至少给到该油门。
-USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW = 0.42
+USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW = 0.50
 
 # 采集随机动作允许的最小归一化加速度：限制随机动作直接打成强刹车。
 USER_COLLECTION_MIN_NORMALIZED_ACCEL = 0.00
@@ -813,28 +814,28 @@ USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = 0.15
 # ------------------------------------------------------------------------------
 USER_DOWNLOAD_SUPERVISION_REWARD_COST = False  # 使用单一 dense total reward。
 USER_REWARD_WAYPOINT_UPDATE = 1.00
-USER_REWARD_STEP = -0.020
-USER_REWARD_ROUTE_PROGRESS_WEIGHT = 48.00
+USER_REWARD_STEP = -0.010
+USER_REWARD_ROUTE_PROGRESS_WEIGHT = 72.00
 USER_REWARD_LANE_CENTER_WEIGHT = 10.00
 USER_REWARD_LANE_CENTER_WIDTH_FRACTION = 0.5
 USER_REWARD_YAW_ALIGN_WEIGHT = 10.00
 USER_REWARD_YAW_ALIGN_LIMIT = 0.45
-USER_REWARD_SPEED_TRACKING_WEIGHT = 3.50
-USER_REWARD_CLEARANCE_ALIVE_WEIGHT = 1.60
+USER_REWARD_SPEED_TRACKING_WEIGHT = 18.00
+USER_REWARD_CLEARANCE_ALIVE_WEIGHT = 1.20
 USER_REWARD_CLEARANCE_DISTANCE_M = 12.0
-USER_REWARD_NO_PROGRESS_STALL_WEIGHT = 10.00
-USER_REWARD_NO_PROGRESS_POSITIVE_SCALE = 0.08
-USER_REWARD_GOAL_SUCCESS = 1500.0
-USER_DENSE_REWARD_CLIP_LOW = -180.0
-USER_DENSE_REWARD_CLIP_HIGH = 120.0
+USER_REWARD_NO_PROGRESS_STALL_WEIGHT = 25.00
+USER_REWARD_NO_PROGRESS_POSITIVE_SCALE = 0.04
+USER_REWARD_GOAL_SUCCESS = 1800.0
+USER_DENSE_REWARD_CLIP_LOW = -220.0
+USER_DENSE_REWARD_CLIP_HIGH = 160.0
 USER_COST_TRAINING_ENABLED = True
-USER_TOTAL_REWARD_COST_PENALTY_WEIGHT = 0.38
-USER_TOTAL_REWARD_COST_CLIP = 150.0
-USER_TOTAL_REWARD_CLIP_LOW = -280.0
-USER_TOTAL_REWARD_CLIP_HIGH = 1400.0
+USER_TOTAL_REWARD_COST_PENALTY_WEIGHT = 0.40
+USER_TOTAL_REWARD_COST_CLIP = 220.0
+USER_TOTAL_REWARD_CLIP_LOW = -420.0
+USER_TOTAL_REWARD_CLIP_HIGH = 1700.0
 USER_TOTAL_REWARD_EMA_WINDOW = 50
-USER_COST_COLLISION_VALUE = 280.0
-USER_COST_OUT_VALUE = 80.0
+USER_COST_COLLISION_VALUE = 360.0
+USER_COST_OUT_VALUE = 100.0
 USER_COST_OUT_LANE_WIDTH_MULTIPLIER = 1.5  # 车道宽度越界倍率。
 USER_COST_FAST_VALUE = 35.0
 USER_COST_SPEED_GAIN = 4.5
@@ -843,27 +844,27 @@ USER_COST_LAT_GAIN = 0.25
 USER_COST_LAT_ACCEL_THRESHOLD = 4.0  # 横向加速度阈值。
 USER_COST_STEER_VALUE = 2.5
 USER_COST_STEER_SQUARED_THRESHOLD = 0.10  # 下载目录转向平方阈值。
-USER_COST_TERMINAL_OUT_VALUE = 180.0
+USER_COST_TERMINAL_OUT_VALUE = 260.0
 USER_COST_TIMEOUT_VALUE = 30.0
-USER_COST_BOUNDARY_WARNING_VALUE = 8.0
-USER_COST_ROUTE_TRACKING_MAX = 70.0
-USER_COST_ROUTE_TRACKING_GAIN = 12.0
-USER_COST_ROUTE_TRACKING_MARGIN_M = 0.20
+USER_COST_BOUNDARY_WARNING_VALUE = 12.0
+USER_COST_ROUTE_TRACKING_MAX = 35.0
+USER_COST_ROUTE_TRACKING_GAIN = 6.0
+USER_COST_ROUTE_TRACKING_MARGIN_M = 0.35
 USER_COST_LANE_MARGIN_MAX = 8.0
 USER_COST_LANE_MARGIN_WIDTH_FRACTION = 0.5
-USER_COST_YAW_ERROR_MAX = 20.0
-USER_COST_YAW_ERROR_GAIN = 10.0
+USER_COST_YAW_ERROR_MAX = 14.0
+USER_COST_YAW_ERROR_GAIN = 7.0
 USER_COST_YAW_ERROR_THRESHOLD_RAD = 0.12
 USER_COST_NEAR_COLLISION_BASE = 1.0
 USER_COST_NEAR_COLLISION_GAIN = 9.0
-USER_COST_NEAR_COLLISION_MAX = 42.0
+USER_COST_NEAR_COLLISION_MAX = 60.0
 USER_COST_NEAR_COLLISION_DISTANCE_M = 10.0
 USER_COST_NEAR_COLLISION_TTC_S = 3.0
 USER_COST_ACTION_SMOOTH_MAX = 2.0
 USER_COST_ACTION_SMOOTH_DELTA_ACCEL_GAIN = 0.05
 USER_COST_ACTION_SMOOTH_DELTA_STEER_GAIN = 0.25
 USER_COST_ACTION_SMOOTH_STEER_GAIN = 0.25
-USER_COST_STUCK_TERMINAL_VALUE = 35.0
+USER_COST_STUCK_TERMINAL_VALUE = 75.0
 USER_DESTINATION_SUCCESS_DISTANCE_M = 5.0  # 到达终点判定距离，单位米。
 USER_SOLID_LANE_MARKING_TYPES = [
     "Solid",
@@ -2868,7 +2869,85 @@ def load_environment_model_metadata():
     if missing:
         raise RuntimeError(f"formal RL 缺少环境模型产物：{missing}")
     with open(required_paths[-1], encoding="utf-8") as f:
-        return json.load(f)
+        metadata = json.load(f)
+    if not isinstance(metadata, dict):
+        raise RuntimeError(f"环境模型 metadata 不是 JSON object：{required_paths[-1]}")
+    return metadata
+
+
+def validate_environment_model_handoff_quality(metadata, label="envmodel"):
+    """硬校验 envmodel 是否可交给正式 RL。"""
+    errors = []
+    if str(metadata.get("phase", "")) != "latent_pretraining_complete":
+        errors.append(f"phase={metadata.get('phase')!r}")
+
+    def _metadata_int(key):
+        try:
+            return int(metadata.get(key, 0))
+        except (TypeError, ValueError):
+            errors.append(f"{key}={metadata.get(key)!r}")
+            return 0
+
+    collection_step = _metadata_int("collection_step")
+    latent_pretrain_step = _metadata_int("latent_pretrain_step")
+    replay_samples = _metadata_int("replay_samples")
+    if collection_step != int(USER_ENV_MODEL_INITIAL_COLLECTION_STEPS):
+        errors.append(
+            "collection_step="
+            f"{collection_step}!={int(USER_ENV_MODEL_INITIAL_COLLECTION_STEPS)}"
+        )
+    if latent_pretrain_step != int(USER_ENV_MODEL_INITIAL_LEARNING_STEPS):
+        errors.append(
+            "latent_pretrain_step="
+            f"{latent_pretrain_step}!={int(USER_ENV_MODEL_INITIAL_LEARNING_STEPS)}"
+        )
+    min_replay_samples = int(
+        math.ceil(
+            int(USER_ENV_MODEL_INITIAL_COLLECTION_STEPS)
+            * float(USER_ENV_MODEL_MIN_REPLAY_SAMPLE_RATIO)
+        )
+    )
+    if replay_samples < min_replay_samples:
+        errors.append(f"replay_samples={replay_samples}<{min_replay_samples}")
+
+    source_log_dir = metadata.get("source_log_dir")
+    if not source_log_dir:
+        errors.append("source_log_dir_missing")
+    else:
+        progress_path = os.path.join(
+            os.path.abspath(os.path.expanduser(str(source_log_dir))),
+            "results",
+            "progress.json",
+        )
+        try:
+            with open(progress_path, encoding="utf-8") as f:
+                progress = json.load(f)
+        except (OSError, json.JSONDecodeError) as exc:
+            errors.append(f"progress_unreadable={progress_path}: {exc}")
+        else:
+            if not bool(progress.get("collection_route_coverage_success_seen")):
+                errors.append("collection_route_coverage_success_seen=False")
+            if bool(progress.get("collection_route_coverage_failed")):
+                errors.append("collection_route_coverage_failed=True")
+            if int(progress.get("collection_step", 0)) != collection_step:
+                errors.append(
+                    "progress.collection_step="
+                    f"{progress.get('collection_step')}!={collection_step}"
+                )
+            if int(progress.get("latent_pretrain_step", 0)) != latent_pretrain_step:
+                errors.append(
+                    "progress.latent_pretrain_step="
+                    f"{progress.get('latent_pretrain_step')}!={latent_pretrain_step}"
+                )
+
+    if errors:
+        raise RuntimeError(f"{label} 不可用于正式 RL：" + "; ".join(errors))
+    return {
+        "collection_step": collection_step,
+        "latent_pretrain_step": latent_pretrain_step,
+        "replay_samples": replay_samples,
+        "min_replay_samples": min_replay_samples,
+    }
 
 
 def environment_model_source_dir(metadata):

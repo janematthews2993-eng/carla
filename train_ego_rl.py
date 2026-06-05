@@ -790,6 +790,10 @@ def _candidate_score(candidate_dir, metadata):
 
 def _validate_envmodel_candidate_contract(candidate_dir):
     metadata = _read_envmodel_candidate_metadata(candidate_dir)
+    envcfg.validate_environment_model_handoff_quality(
+        metadata,
+        label=f"formal_rl.envmodel_candidate:{candidate_dir}",
+    )
     contract = envcfg.load_environment_model_contract(metadata)
     context = envcfg.load_environment_model_context(metadata)
     env_params = envcfg.clone_config_value(USER_ENVIRONMENT_PARAMS)

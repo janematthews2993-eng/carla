@@ -5187,9 +5187,7 @@ class CarlaEnv(gym.Env):
             self.isSolidOrOffroad = True
             self.terminal_reason = "solid_line_touch"
             return True
-        if solid_or_offroad_terminal_ready and (
-            not formal_mode or route_deviation_terminal_ready
-        ):
+        if solid_or_offroad_terminal_ready:
             violation = dict(self._last_boundary_violation or {})
             print(
                 'Solid/offroad wheel boundary! Episode %d cost %d steps '
@@ -5207,7 +5205,7 @@ class CarlaEnv(gym.Env):
             )
             self.isOutOfLane = True
             self.isSolidOrOffroad = True
-            if formal_mode:
+            if formal_mode and route_deviation_terminal_ready:
                 self.isOutOfRoute = True
                 self.terminal_reason = "solid_or_offroad_route_deviation"
             else:
