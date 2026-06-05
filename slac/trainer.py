@@ -189,6 +189,7 @@ class TrainerSettings:
     formal_failure_recovery_cooldown_env_steps: int = 0
     formal_failure_recovery_q_loss_multiplier: float = 1.0
     formal_failure_recovery_steer_limit_multiplier: float = 1.0
+    formal_failure_recovery_restore_actor: bool = False
     formal_update_burst_env_steps: int = 1
     formal_visual_pump_render: bool = True
     formal_visual_pump_max_fps: float = 12.0
@@ -472,8 +473,13 @@ class Trainer:
                 1.0,
             )
         )
+        self._formal_failure_recovery_restore_actor = bool(
+            settings.formal_failure_recovery_restore_actor
+        )
         self._formal_failure_recovery_until_env_step = -1
         self._formal_failure_recovery_reason = ""
+        self._last_formal_failure_recovery_actor_restore_step = -1
+        self._last_formal_failure_recovery_actor_restored = False
         self._last_formal_training_update_wall_time_s = 0.0
         self._formal_visual_pump_between_updates = True
         self._formal_visual_pump_render = bool(settings.formal_visual_pump_render)
@@ -682,6 +688,7 @@ class Trainer:
             "formal_failure_recovery_reason",
             "formal_failure_recovery_q_loss_multiplier",
             "formal_failure_recovery_steer_limit_multiplier",
+            "formal_failure_recovery_actor_restored_this_step",
             "formal_actor_updated_this_step",
             "formal_critic_updates_this_step",
             "formal_latent_updates_this_step",
@@ -2084,6 +2091,23 @@ class Trainer:
         info["formal_failure_recovery_steer_limit_multiplier"] = float(
             getattr(self.algo, "formal_recovery_steer_limit_multiplier", 1.0)
         )
+        info["formal_failure_recovery_actor_restored_this_step"] = bool(
+            int(info.get("formal_env_step", -1))
+            == int(
+                getattr(
+                    self,
+                    "_last_formal_failure_recovery_actor_restore_step",
+                    -2,
+                )
+            )
+            and bool(
+                getattr(
+                    self,
+                    "_last_formal_failure_recovery_actor_restored",
+                    False,
+                )
+            )
+        )
         policy_log_std_reset = getattr(self, "formal_policy_log_std_reset", None)
         if policy_log_std_reset is not None:
             info["formal_policy_log_std_reset"] = float(policy_log_std_reset)
@@ -2211,6 +2235,7 @@ class Trainer:
             return False
         if median_length > self._formal_failure_recovery_median_length_threshold:
             return False
+        was_active = self._formal_failure_recovery_active(step_env)
         until_step = int(step_env) + int(
             self._formal_failure_recovery_cooldown_env_steps
         )
@@ -2224,6 +2249,15 @@ class Trainer:
             f"terminal={terminal_reason_counts}"
         )
         self._apply_formal_failure_recovery_state(step_env)
+        actor_restored = False
+        if self._formal_failure_recovery_restore_actor and not was_active:
+            actor_restored = bool(
+                self._restore_formal_actor_recovery_state(
+                    self._formal_failure_recovery_reason
+                )
+            )
+            self._last_formal_failure_recovery_actor_restore_step = int(step_env)
+            self._last_formal_failure_recovery_actor_restored = bool(actor_restored)
         self._runtime_event(
             "formal_rl_failure_recovery_active",
             {
@@ -2238,6 +2272,7 @@ class Trainer:
                 "steer_limit_multiplier": float(
                     self._formal_failure_recovery_steer_limit_multiplier
                 ),
+                "actor_restored": bool(actor_restored),
             },
         )
         return True

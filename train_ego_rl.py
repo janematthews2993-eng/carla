@@ -211,6 +211,9 @@ USER_FORMAL_FAILURE_RECOVERY_Q_LOSS_MULTIPLIER = USER_RUNTIME_CONFIG[
 USER_FORMAL_FAILURE_RECOVERY_STEER_LIMIT_MULTIPLIER = USER_RUNTIME_CONFIG[
     "formal_failure_recovery_steer_limit_multiplier"
 ]
+USER_FORMAL_FAILURE_RECOVERY_RESTORE_ACTOR = USER_RUNTIME_CONFIG[
+    "formal_failure_recovery_restore_actor"
+]
 USER_CONSOLE_PROGRESS_ONLY = USER_RUNTIME_CONFIG["console_progress_only"]
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN = envcfg.USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX = envcfg.USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX
@@ -1761,6 +1764,8 @@ def _run_formal_rl_preflight(argv=None):
         f"{USER_FORMAL_FAILURE_RECOVERY_Q_LOSS_MULTIPLIER} "
         "formal_failure_recovery_steer_limit_multiplier="
         f"{USER_FORMAL_FAILURE_RECOVERY_STEER_LIMIT_MULTIPLIER} "
+        "formal_failure_recovery_restore_actor="
+        f"{USER_FORMAL_FAILURE_RECOVERY_RESTORE_ACTOR} "
         f"reward_step={USER_ENVIRONMENT_PARAMS['reward_step']} "
         f"goal_success={USER_ENVIRONMENT_PARAMS['reward_goal_success']} "
         f"cost_collision={USER_ENVIRONMENT_PARAMS['cost_collision_value']} "

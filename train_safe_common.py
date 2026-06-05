@@ -1882,6 +1882,9 @@ def _run_scenario(args, scenario, device):
             formal_failure_recovery_steer_limit_multiplier=float(
                 config.get("formal_failure_recovery_steer_limit_multiplier", 1.0)
             ),
+            formal_failure_recovery_restore_actor=bool(
+                config.get("formal_failure_recovery_restore_actor", False)
+            ),
             formal_update_burst_env_steps=int(
                 config.get("formal_update_burst_env_steps", config["action_repeat"])
             ),
