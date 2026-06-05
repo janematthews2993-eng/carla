@@ -1442,6 +1442,19 @@ def _validate_formal_runtime_envmodel_binding():
     )
 
 
+def _validate_split_slac_online_latent_contract():
+    env_model_runtime = envcfg.make_env_model_runtime_config()
+    env_model_algorithm = envcfg.make_algorithm_config(
+        "env_model", env_model_runtime
+    )
+    envcfg.validate_split_slac_online_latent_contract(
+        env_model_runtime,
+        USER_RUNTIME_CONFIG,
+        env_model_algorithm,
+        USER_ALGORITHM_CONFIG,
+    )
+
+
 def _prepare_locked_environment_model():
     global USER_SELECTED_ENV_MODEL_SOURCE_DIR
 
@@ -1523,6 +1536,12 @@ def _print_formal_rl_startup_banner(metadata):
         f"start_alpha={USER_START_ALPHA} "
         f"actor_q_loss_start_scale={USER_FORMAL_ACTOR_Q_LOSS_START_SCALE} "
         f"actor_q_loss_ramp_steps={USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS}"
+    )
+    print(
+        "SPLIT_SLAC_ONLINE_LATENT="
+        f"freeze_latent={USER_FREEZE_LATENT_DURING_FORMAL_RL} "
+        f"latent_interval={USER_FORMAL_LATENT_UPDATE_INTERVAL} "
+        f"online_replay_action_prior={USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR}"
     )
     print(
         "FORMAL_VISUAL_PUMP="
@@ -1633,6 +1652,7 @@ def _run_formal_rl_preflight(argv=None):
     envcfg.reject_carla_environment_cli_overrides(argv, FORMAL_RL_ENTRYPOINT_SCRIPT)
     _reject_formal_rl_dangerous_cli_overrides(argv)
     _validate_formal_rl_static_locks()
+    _validate_split_slac_online_latent_contract()
     metadata = _prepare_locked_environment_model()
     print(
         "FORMAL_RL_PREFLIGHT=PASS "
@@ -1707,6 +1727,7 @@ def _run_formal_rl_preflight(argv=None):
         "formal_actor_health_guard_recovery_update_bad_rate_limit="
         f"{USER_FORMAL_ACTOR_HEALTH_GUARD_RECOVERY_UPDATE_BAD_RATE_LIMIT} "
         f"reward_step={USER_ENVIRONMENT_PARAMS['reward_step']} "
+        f"reward_speed_tracking={USER_ENVIRONMENT_PARAMS['reward_speed_tracking_weight']} "
         f"goal_success={USER_ENVIRONMENT_PARAMS['reward_goal_success']} "
         f"cost_collision={USER_ENVIRONMENT_PARAMS['cost_collision_value']} "
         "cost_near_collision_max="
@@ -1772,6 +1793,7 @@ def _run(argv=None):
         _validate_gpu0_preflight()
         _reject_formal_rl_dangerous_cli_overrides(cli_args)
         _validate_formal_rl_static_locks()
+        _validate_split_slac_online_latent_contract()
         metadata = _prepare_locked_environment_model()
         _print_formal_rl_startup_banner(metadata)
     cli(

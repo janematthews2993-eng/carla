@@ -787,7 +787,7 @@ def test_formal_reward_uses_route_goal_and_alignment_components():
 
     assert reward > 0.5
     assert env._last_reward_components["reward_route_progress"] == pytest.approx(0.425)
-    assert env._last_reward_components["reward_speed_tracking"] == pytest.approx(0.1)
+    assert env._last_reward_components["reward_speed_tracking"] == pytest.approx(0.0)
 
     env.isSuccess = True
     env.terminal_reason = "success"

@@ -5555,7 +5555,7 @@ class CarlaEnv(gym.Env):
         ) * max(0.0, 1.0 - yaw_error / yaw_limit) * positive_reward_scale
         target_speed = max(1.0, float(getattr(self, "target_speed_mps", 5.0)))
         components["reward_speed_tracking"] = float(
-            getattr(self, "reward_speed_tracking_weight", 0.20)
+            getattr(self, "reward_speed_tracking_weight", 0.0)
         ) * max(0.0, 1.0 - abs(speed_mps - target_speed) / target_speed) * route_quality * positive_reward_scale
         clearance_distance = max(
             1e-6,
@@ -5694,7 +5694,7 @@ class CarlaEnv(gym.Env):
                     },
                     "speed_tracking": {
                         "weight": float(
-                            getattr(self, "reward_speed_tracking_weight", 0.20)
+                            getattr(self, "reward_speed_tracking_weight", 0.0)
                         ),
                         "formula": "weight * clamp(1 - abs(speed-target_speed)/target_speed, 0, 1) * route_quality * no_progress_gate",
                     },

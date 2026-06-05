@@ -209,7 +209,7 @@ USER_ENV_MODEL_DIR = os.path.join(USER_ENV_MODEL_PARENT_DIR, USER_ENV_MODEL_NAME
 # split 训练入口唯一运行/SLAC 契约参数
 # ------------------------------------------------------------------------------
 # train_env_model.py 与 train_ego_rl.py 禁止直接配置以下参数；只能从本文件读取。
-USER_TRAINING_CONTRACT_SCHEMA_VERSION = 21
+USER_TRAINING_CONTRACT_SCHEMA_VERSION = 22
 USER_TRAINING_RUN_NAME = "active"
 USER_ENV_MODEL_RUN_NAME = "envmodel"
 USER_TRAINING_OUTPUT_ROOT = os.path.join(PROJECT_ROOT, "training_runs")
@@ -257,7 +257,9 @@ USER_SLAC_BUDGET = 100.0
 USER_SLAC_GRAD_CLIP_NORM = 40.0
 USER_SLAC_TAU = 8.0e-3
 
-# 正式训练配置：低 warmup、无纯随机探索，每个高层 step 执行更密集的在线更新。
+# 正式训练配置：拆分入口仍保持下载版 SLAC 闭环。
+# envmodel 阶段先采集+预训练 latent；formal 阶段必须继续用 actor replay
+# 高频更新 latent，禁止退化成冻结 world model 的两阶段离线流程。
 USER_SLAC_TRAIN_STEPS_PER_ITER = 1
 USER_SLAC_ENV_STEPS_PER_TRAIN_STEP = 2
 
@@ -267,8 +269,8 @@ USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL = -1.00
 USER_FORMAL_RANDOM_MAX_NORMALIZED_ACCEL = 1.00
 USER_FORMAL_RANDOM_STEER_LIMIT = 1.00
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
-USER_FORMAL_BC_WARMUP_UPDATES = 32
-USER_FORMAL_CRITIC_WARMUP_UPDATES = 64
+USER_FORMAL_BC_WARMUP_UPDATES = 256
+USER_FORMAL_CRITIC_WARMUP_UPDATES = 256
 USER_FORMAL_ACTION_WARMUP_STEPS = 0
 USER_FORMAL_INITIAL_STEER_LIMIT = 1.00
 USER_FORMAL_STEER_LIMIT = 1.00
@@ -276,26 +278,26 @@ USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.00
 USER_FORMAL_STEER_THROTTLE_CAP = 1.00
 USER_FORMAL_MIN_START_ACCEL = 0.00
 USER_FORMAL_MIN_START_ACCEL_STEPS = 0
-USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.08
-USER_FORMAL_BC_LOSS_WEIGHT = 0.24
-USER_FORMAL_BC_ACCEL_LOSS_WEIGHT = 0.40
-USER_FORMAL_BC_STEER_LOSS_WEIGHT = 1.20
+USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.22
+USER_FORMAL_BC_LOSS_WEIGHT = 0.50
+USER_FORMAL_BC_ACCEL_LOSS_WEIGHT = 0.70
+USER_FORMAL_BC_STEER_LOSS_WEIGHT = 2.00
 USER_FORMAL_BC_QUALITY_WEIGHT_ENABLED = True
 USER_FORMAL_BC_QUALITY_REWARD_SCALE = 420.0
 USER_FORMAL_BC_QUALITY_REWARD_BONUS = 0.45
 USER_FORMAL_BC_QUALITY_COST_SCALE = 70.0
 USER_FORMAL_BC_QUALITY_MIN_WEIGHT = 0.15
 USER_FORMAL_BC_QUALITY_MAX_WEIGHT = 2.00
-USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT = 0.24
-USER_FORMAL_REPLAY_ACTION_PRIOR_STEER_WEIGHT = 1.40
+USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT = 0.55
+USER_FORMAL_REPLAY_ACTION_PRIOR_STEER_WEIGHT = 2.20
 USER_FORMAL_REPLAY_ACTION_PRIOR_STEER_CENTER_WEIGHT = 0.01
 USER_FORMAL_ACTION_PRIOR_DECAY_START_STEPS = 0
 USER_FORMAL_ACTION_PRIOR_DECAY_STEPS = 30000
-USER_FORMAL_ACTION_PRIOR_RETENTION_FLOOR = 0.45
-USER_FORMAL_ACTION_PRIOR_EARLY_BOOST = 2.00
+USER_FORMAL_ACTION_PRIOR_RETENTION_FLOOR = 0.65
+USER_FORMAL_ACTION_PRIOR_EARLY_BOOST = 2.50
 USER_FORMAL_ACTION_PRIOR_GUARD_BOOST = 4.00
 USER_FORMAL_ACTION_PRIOR_BC_SCALE = 0.20
-USER_FORMAL_REPLAY_ACTION_PRIOR_EARLY_BOOST = 1.50
+USER_FORMAL_REPLAY_ACTION_PRIOR_EARLY_BOOST = 2.00
 USER_FORMAL_ACTOR_COST_RAMP_START_STEPS = 0
 USER_FORMAL_ACTOR_COST_RAMP_STEPS = 20000
 USER_FORMAL_ACTOR_EARLY_LAGRANGE_CAP = 0.50
@@ -304,14 +306,14 @@ USER_FORMAL_ACTOR_GUARD_LAGRANGE_CAP = 0.25
 USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = True
 USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE = False
 USER_FREEZE_LATENT_DURING_FORMAL_RL = False
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 1280
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 2048
 USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
 USER_FORMAL_CRITIC_UPDATE_INTERVAL = 1
-USER_FORMAL_LATENT_UPDATE_INTERVAL = 128
+USER_FORMAL_LATENT_UPDATE_INTERVAL = 1
 USER_FORMAL_POLICY_LOG_STD_RESET = -1.35
 USER_FORMAL_POLICY_MEAN_RESET = (0.58, 0.0)
-USER_FORMAL_ACTOR_Q_LOSS_START_SCALE = 0.38
-USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS = 40000
+USER_FORMAL_ACTOR_Q_LOSS_START_SCALE = 0.25
+USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS = 60000
 USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = True
 USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 256
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 96
@@ -339,7 +341,7 @@ USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.58
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
 # envmodel 契约版本：正式 RL 只接受匹配该 schema 的环境模型契约。
-USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 24
+USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 25
 
 # 是否允许旧版 envmodel 契约：False 表示旧契约直接报错，避免静默不一致。
 USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
@@ -730,26 +732,26 @@ USER_COLLECTION_ROUTE_GUARD_DISTANCE_M = 2.5
 # 采集阶段航向误差安全护栏，单位弧度，超过后暂时减小探索噪声。
 USER_COLLECTION_ROUTE_GUARD_YAW_RAD = 0.65
 
-# 采集课程：早期强随机，随后路线权重逐步升高，末期 strict route PID。
-USER_COLLECTION_ROUTE_MIX_START = 0.70
-USER_COLLECTION_ROUTE_MIX_END = 1.00
+# 采集课程：保留 route-guided 主分布，同时加入 actor-like 随机覆盖。
+USER_COLLECTION_ROUTE_MIX_START = 0.35
+USER_COLLECTION_ROUTE_MIX_END = 0.95
 USER_COLLECTION_ROUTE_MIX_WARMUP_STEPS = 40000
 
-# 采集三阶段比例：早期强随机、中期混合、末期 strict route PID。
+# 采集三阶段比例：早期/中期覆盖 actor 动作空间，末期 strict route 保证路线覆盖。
 # 真实步数由 train_env_model.py 的 USER_INITIAL_COLLECTION_STEPS 自动计算。
-USER_COLLECTION_EXPLORE_FRACTION = 0.04
-USER_COLLECTION_MIXED_FRACTION = 0.21
-USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.75
+USER_COLLECTION_EXPLORE_FRACTION = 0.20
+USER_COLLECTION_MIXED_FRACTION = 0.50
+USER_COLLECTION_STRICT_ROUTE_FRACTION = 0.30
 
-# 采集纯随机起步比例：只保留少量动作覆盖，避免长时间高速随机冲出路线。
-USER_COLLECTION_PURE_RANDOM_FRACTION = 0.00
+# 采集纯随机起步比例：少量覆盖原始动作空间，随后转入 route/random 混合。
+USER_COLLECTION_PURE_RANDOM_FRACTION = 0.03
 
 # 采集动作噪声：前期大探索，后期收敛到小扰动。
-USER_COLLECTION_ACTION_NOISE_START = 0.08
-USER_COLLECTION_ACTION_NOISE_END = 0.03
+USER_COLLECTION_ACTION_NOISE_START = 0.18
+USER_COLLECTION_ACTION_NOISE_END = 0.05
 
 # 采集随机 burst：前期提高动作随机性，后期衰减为 0。
-USER_COLLECTION_RANDOM_BURST_PROB_START = 0.00
+USER_COLLECTION_RANDOM_BURST_PROB_START = 0.08
 USER_COLLECTION_RANDOM_BURST_PROB_END = 0.00
 
 # 路线安全窗：只在偏离、偏航、低速都安全时放大局部随机探索。
@@ -757,8 +759,8 @@ USER_COLLECTION_SAFE_RANDOM_DEVIATION_M = 2.00
 USER_COLLECTION_SAFE_RANDOM_YAW_RAD = 0.75
 USER_COLLECTION_SAFE_RANDOM_MIN_SPEED_MPS = 1.00
 USER_COLLECTION_SAFE_RANDOM_STEER_LIMIT = 0.35
-USER_COLLECTION_SAFE_ACTION_NOISE_START = 0.08
-USER_COLLECTION_SAFE_RANDOM_BURST_PROB_START = 0.00
+USER_COLLECTION_SAFE_ACTION_NOISE_START = 0.20
+USER_COLLECTION_SAFE_RANDOM_BURST_PROB_START = 0.10
 
 # 采集末期是否强制执行 route-guided PID：True 表示末期忽略随机动作，保证完整路线采集。
 USER_COLLECTION_STRICT_ROUTE_ENABLED = True
@@ -814,7 +816,7 @@ USER_COLLECTION_MIN_NORMALIZED_ACCEL = 0.00
 USER_COLLECTION_LOW_SPEED_MIN_NORMALIZED_ACCEL = 0.10
 
 # 采集随机动作转向上限：只限制随机分量，不限制 strict route PID。
-USER_COLLECTION_RANDOM_STEER_LIMIT = 0.18
+USER_COLLECTION_RANDOM_STEER_LIMIT = 0.35
 
 # 采集 actor 动作刹车上限：非障碍场景只允许轻刹。
 USER_COLLECTION_ACTION_BRAKE_CAP = 0.18
@@ -845,7 +847,7 @@ USER_REWARD_LANE_CENTER_WEIGHT = 30.00
 USER_REWARD_LANE_CENTER_WIDTH_FRACTION = 0.5
 USER_REWARD_YAW_ALIGN_WEIGHT = 34.00
 USER_REWARD_YAW_ALIGN_LIMIT = 0.45
-USER_REWARD_SPEED_TRACKING_WEIGHT = 72.00
+USER_REWARD_SPEED_TRACKING_WEIGHT = 0.00
 USER_REWARD_CLEARANCE_ALIVE_WEIGHT = 1.20
 USER_REWARD_CLEARANCE_DISTANCE_M = 12.0
 USER_REWARD_NO_PROGRESS_STALL_WEIGHT = 130.00
@@ -1269,6 +1271,80 @@ def validate_split_training_runtime_contract(env_model_runtime, formal_runtime):
         raise RuntimeError(
             "train_env_model 与 train_ego_rl 训练契约不一致：" + "; ".join(mismatches)
         )
+
+
+def validate_split_slac_online_latent_contract(
+    env_model_runtime,
+    formal_runtime,
+    env_model_algo_config,
+    formal_algo_config,
+):
+    """保证拆分入口仍保持下载版 SLAC 的 replay/latent 在线闭环。"""
+    errors = []
+    env_model_plan = make_collection_curriculum_plan(
+        _runtime_value(env_model_runtime, "initial_collection_steps")
+    )
+
+    if bool(env_model_algo_config.get("collect_with_policy", True)):
+        errors.append("env_model.collect_with_policy=True")
+    if int(env_model_algo_config.get("initial_collection_steps", 0)) <= 0:
+        errors.append(
+            "env_model.initial_collection_steps="
+            f"{env_model_algo_config.get('initial_collection_steps')}"
+        )
+    if int(env_model_algo_config.get("initial_learning_steps", 0)) <= 0:
+        errors.append(
+            "env_model.initial_learning_steps="
+            f"{env_model_algo_config.get('initial_learning_steps')}"
+        )
+    if int(_runtime_value(formal_runtime, "num_steps")) <= 0:
+        errors.append(f"formal_rl.num_steps={_runtime_value(formal_runtime, 'num_steps')}")
+    if bool(formal_algo_config.get("collect_with_policy", True)):
+        errors.append("formal_rl.collect_with_policy=True")
+    if int(formal_algo_config.get("initial_collection_steps", -1)) != 0:
+        errors.append(
+            "formal_rl.initial_collection_steps="
+            f"{formal_algo_config.get('initial_collection_steps')}"
+        )
+    if int(formal_algo_config.get("initial_learning_steps", -1)) != 0:
+        errors.append(
+            "formal_rl.initial_learning_steps="
+            f"{formal_algo_config.get('initial_learning_steps')}"
+        )
+    if bool(formal_algo_config.get("freeze_latent_during_formal_rl", True)):
+        errors.append("formal_rl.freeze_latent_during_formal_rl=True")
+    if int(formal_algo_config.get("formal_latent_update_interval", 0)) != 1:
+        errors.append(
+            "formal_rl.formal_latent_update_interval="
+            f"{formal_algo_config.get('formal_latent_update_interval')}; expected=1"
+        )
+    if not bool(formal_algo_config.get("formal_online_replay_action_prior", False)):
+        errors.append("formal_rl.formal_online_replay_action_prior=False")
+    if float(formal_algo_config.get("formal_action_prior_weight", 0.0)) <= 0.0:
+        errors.append("formal_rl.formal_action_prior_weight<=0")
+    if float(formal_algo_config.get("formal_bc_loss_weight", 0.0)) <= 0.0:
+        errors.append("formal_rl.formal_bc_loss_weight<=0")
+    if float(USER_COLLECTION_EXPLORE_FRACTION + USER_COLLECTION_MIXED_FRACTION) < 0.60:
+        errors.append("collection_actor_like_fraction<0.60")
+    if float(USER_COLLECTION_STRICT_ROUTE_FRACTION) > 0.40:
+        errors.append("collection_strict_route_fraction>0.40")
+    if float(USER_COLLECTION_PURE_RANDOM_FRACTION) <= 0.0:
+        errors.append("collection_pure_random_fraction<=0")
+    if float(USER_COLLECTION_ACTION_NOISE_START) <= float(USER_COLLECTION_ACTION_NOISE_END):
+        errors.append("collection_action_noise_not_decaying")
+    if not bool(USER_COLLECTION_STRICT_ROUTE_ENABLED):
+        errors.append("collection_strict_route_enabled=False")
+    if not bool(USER_COLLECTION_ROUTE_COVERAGE_REQUIRED):
+        errors.append("collection_route_coverage_required=False")
+    if int(env_model_plan.get("strict_route_steps", 0)) <= 0:
+        errors.append("collection_plan.strict_route_steps<=0")
+    if int(env_model_plan.get("explore_steps", 0)) <= 0:
+        errors.append("collection_plan.explore_steps<=0")
+    if int(env_model_plan.get("mixed_steps", 0)) <= 0:
+        errors.append("collection_plan.mixed_steps<=0")
+
+    if errors:
+        raise RuntimeError("拆分 SLAC 在线 latent 闭环契约失败：" + "; ".join(errors))
 
 
 def _clamped_fraction(value, default=0.0):

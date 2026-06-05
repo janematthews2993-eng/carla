@@ -194,6 +194,7 @@ def _print_env_model_startup_banner():
     print(
         "REWARD_COST_CONTRACT="
         f"reward_step={USER_ENVIRONMENT_PARAMS['reward_step']} "
+        f"reward_speed_tracking={USER_ENVIRONMENT_PARAMS['reward_speed_tracking_weight']} "
         f"goal_success={USER_ENVIRONMENT_PARAMS['reward_goal_success']} "
         f"cost_collision={USER_ENVIRONMENT_PARAMS['cost_collision_value']} "
         f"cost_near_collision_max={USER_ENVIRONMENT_PARAMS['cost_near_collision_max']} "
@@ -215,6 +216,14 @@ def _run(argv=None):
     )
     envcfg.validate_split_training_runtime_contract(
         USER_RUNTIME_CONFIG, envcfg.make_formal_rl_runtime_config()
+    )
+    envcfg.validate_split_slac_online_latent_contract(
+        USER_RUNTIME_CONFIG,
+        envcfg.make_formal_rl_runtime_config(),
+        USER_ALGORITHM_CONFIG,
+        envcfg.make_algorithm_config(
+            "formal_rl", envcfg.make_formal_rl_runtime_config()
+        ),
     )
     reject_envmodel_step_cli_overrides(cli_args)
     envcfg.validate_shared_boundary_terminal_contract(
