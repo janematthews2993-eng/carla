@@ -209,7 +209,7 @@ USER_ENV_MODEL_DIR = os.path.join(USER_ENV_MODEL_PARENT_DIR, USER_ENV_MODEL_NAME
 # split 训练入口唯一运行/SLAC 契约参数
 # ------------------------------------------------------------------------------
 # train_env_model.py 与 train_ego_rl.py 禁止直接配置以下参数；只能从本文件读取。
-USER_TRAINING_CONTRACT_SCHEMA_VERSION = 14
+USER_TRAINING_CONTRACT_SCHEMA_VERSION = 15
 USER_TRAINING_RUN_NAME = "active"
 USER_ENV_MODEL_RUN_NAME = "envmodel"
 USER_TRAINING_OUTPUT_ROOT = os.path.join(PROJECT_ROOT, "training_runs")
@@ -314,7 +314,7 @@ USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.58
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
 # envmodel 契约版本：正式 RL 只接受匹配该 schema 的环境模型契约。
-USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 17
+USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 18
 
 # 是否允许旧版 envmodel 契约：False 表示旧契约直接报错，避免静默不一致。
 USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
@@ -603,12 +603,12 @@ USER_SCENARIO_OVERRIDES = {
 # 终止条件参数
 # ------------------------------------------------------------------------------
 # 终止规则：envmodel 采集和正式 RL 共用同一份边界终止契约。
-# 车轮碰实线/边界、离开可驾驶道路、偏离全局规划路线均立即终止。
+# 离开可驾驶道路、偏离全局规划路线立即终止；实线触碰只记 cost/日志。
 USER_FORMAL_TERMINATE_ON_OFFROAD = True
-USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = True
+USER_FORMAL_TERMINATE_ON_SOLID_OR_OFFROAD = False
 USER_FORMAL_TERMINATE_ON_ROUTE_DEVIATION = True
 
-# 压实线/离路终止宽限步数：0 表示无宽限。
+# 车轮实线/边界终止宽限步数：当前关闭实线终止，仅保留该字段参与契约校验。
 USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS = 0
 
 # 离路终止宽限步数：0 表示同一 env step 立即 done。
