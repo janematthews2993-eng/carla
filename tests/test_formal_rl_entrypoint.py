@@ -190,6 +190,11 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         config["formal_actor_health_guard_cooldown_sac_steps"]
         == train_ego_rl.USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS
     )
+    assert config[
+        "formal_actor_health_guard_recovery_update_bad_rate_limit"
+    ] == pytest.approx(
+        train_ego_rl.USER_FORMAL_ACTOR_HEALTH_GUARD_RECOVERY_UPDATE_BAD_RATE_LIMIT
+    )
     assert config["formal_policy_log_std_reset"] == pytest.approx(
         train_ego_rl.USER_FORMAL_POLICY_LOG_STD_RESET
     )

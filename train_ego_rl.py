@@ -178,6 +178,9 @@ USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE = USER_RUNTIME_CONFIG[
 USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = USER_RUNTIME_CONFIG[
     "formal_actor_health_guard_cooldown_sac_steps"
 ]
+USER_FORMAL_ACTOR_HEALTH_GUARD_RECOVERY_UPDATE_BAD_RATE_LIMIT = USER_RUNTIME_CONFIG[
+    "formal_actor_health_guard_recovery_update_bad_rate_limit"
+]
 USER_FORMAL_CSV_FLUSH_ROWS = USER_RUNTIME_CONFIG["formal_csv_flush_rows"]
 USER_FORMAL_RESOURCE_MONITOR_INTERVAL_SECONDS = USER_RUNTIME_CONFIG[
     "formal_resource_monitor_interval_seconds"
@@ -1701,6 +1704,8 @@ def _run_formal_rl_preflight(argv=None):
         f"{USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE} "
         "formal_actor_health_guard_high_throttle_turn_rate="
         f"{USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE} "
+        "formal_actor_health_guard_recovery_update_bad_rate_limit="
+        f"{USER_FORMAL_ACTOR_HEALTH_GUARD_RECOVERY_UPDATE_BAD_RATE_LIMIT} "
         f"reward_step={USER_ENVIRONMENT_PARAMS['reward_step']} "
         f"goal_success={USER_ENVIRONMENT_PARAMS['reward_goal_success']} "
         f"cost_collision={USER_ENVIRONMENT_PARAMS['cost_collision_value']} "

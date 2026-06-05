@@ -58,6 +58,9 @@ USER_FORMAL_ACTOR_Q_LOSS_START_SCALE = USER_RUNTIME_CONFIG[
 USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS = USER_RUNTIME_CONFIG[
     "formal_actor_q_loss_ramp_steps"
 ]
+USER_FORMAL_ACTOR_HEALTH_GUARD_RECOVERY_UPDATE_BAD_RATE_LIMIT = USER_RUNTIME_CONFIG[
+    "formal_actor_health_guard_recovery_update_bad_rate_limit"
+]
 USER_FORMAL_BC_QUALITY_WEIGHT_ENABLED = USER_RUNTIME_CONFIG[
     "formal_bc_quality_weight_enabled"
 ]
@@ -165,6 +168,8 @@ def _print_env_model_startup_banner():
         f"formal_latent_interval={USER_FORMAL_LATENT_UPDATE_INTERVAL} "
         f"formal_actor_q_loss_start_scale={USER_FORMAL_ACTOR_Q_LOSS_START_SCALE} "
         f"formal_actor_q_loss_ramp_steps={USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS} "
+        "formal_actor_health_guard_recovery_update_bad_rate_limit="
+        f"{USER_FORMAL_ACTOR_HEALTH_GUARD_RECOVERY_UPDATE_BAD_RATE_LIMIT} "
         f"formal_bc_quality_weight_enabled={USER_FORMAL_BC_QUALITY_WEIGHT_ENABLED} "
         f"formal_bc_accel_loss_weight={USER_FORMAL_BC_ACCEL_LOSS_WEIGHT} "
         f"formal_bc_steer_loss_weight={USER_FORMAL_BC_STEER_LOSS_WEIGHT} "

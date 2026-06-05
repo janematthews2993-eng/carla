@@ -308,9 +308,9 @@ USER_FORMAL_ACTOR_UPDATE_START_STEPS = 1280
 USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
 USER_FORMAL_CRITIC_UPDATE_INTERVAL = 1
 USER_FORMAL_LATENT_UPDATE_INTERVAL = 128
-USER_FORMAL_POLICY_LOG_STD_RESET = -0.90
-USER_FORMAL_POLICY_MEAN_RESET = (0.75, 0.0)
-USER_FORMAL_ACTOR_Q_LOSS_START_SCALE = 0.50
+USER_FORMAL_POLICY_LOG_STD_RESET = -1.35
+USER_FORMAL_POLICY_MEAN_RESET = (0.58, 0.0)
+USER_FORMAL_ACTOR_Q_LOSS_START_SCALE = 0.38
 USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS = 40000
 USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = True
 USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 256
@@ -322,6 +322,7 @@ USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_BAD_TERMINAL_RATE = 0.90
 USER_FORMAL_ACTOR_HEALTH_GUARD_DIRECTIONAL_TURN_RATE = 0.68
 USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE = 0.60
 USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS = 1280
+USER_FORMAL_ACTOR_HEALTH_GUARD_RECOVERY_UPDATE_BAD_RATE_LIMIT = 1.00
 USER_FORMAL_CSV_FLUSH_ROWS = 256
 USER_FORMAL_RESOURCE_MONITOR_INTERVAL_SECONDS = 5.0
 USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS = 1000
@@ -1058,6 +1059,9 @@ def _shared_runtime_training_contract():
         "formal_actor_health_guard_cooldown_sac_steps": (
             USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS
         ),
+        "formal_actor_health_guard_recovery_update_bad_rate_limit": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_RECOVERY_UPDATE_BAD_RATE_LIMIT
+        ),
         "formal_policy_log_std_reset": USER_FORMAL_POLICY_LOG_STD_RESET,
         "formal_policy_mean_reset": (
             None
@@ -1187,6 +1191,9 @@ def make_formal_rl_runtime_config():
         ),
         "formal_actor_health_guard_cooldown_sac_steps": (
             USER_FORMAL_ACTOR_HEALTH_GUARD_COOLDOWN_SAC_STEPS
+        ),
+        "formal_actor_health_guard_recovery_update_bad_rate_limit": (
+            USER_FORMAL_ACTOR_HEALTH_GUARD_RECOVERY_UPDATE_BAD_RATE_LIMIT
         ),
         "formal_csv_flush_rows": USER_FORMAL_CSV_FLUSH_ROWS,
         "formal_resource_monitor_interval_seconds": (
@@ -2541,6 +2548,13 @@ def make_algorithm_config(phase, runtime_config):
             "formal_actor_health_guard_cooldown_sac_steps",
             768,
         ),
+        "formal_actor_health_guard_recovery_update_bad_rate_limit": (
+            _runtime_optional(
+                runtime_config,
+                "formal_actor_health_guard_recovery_update_bad_rate_limit",
+                0.95,
+            )
+        ),
         "formal_actor_q_loss_start_scale": _runtime_optional(
             runtime_config, "formal_actor_q_loss_start_scale", 1.0
         ),
@@ -2765,6 +2779,13 @@ def make_algorithm_config(phase, runtime_config):
                     "formal_actor_health_guard_cooldown_sac_steps",
                     768,
                 ),
+                "formal_actor_health_guard_recovery_update_bad_rate_limit": (
+                    _runtime_optional(
+                        runtime_config,
+                        "formal_actor_health_guard_recovery_update_bad_rate_limit",
+                        0.95,
+                    )
+                ),
                 "formal_csv_flush_rows": _runtime_optional(
                     runtime_config,
                     "formal_csv_flush_rows",
@@ -2885,6 +2906,7 @@ RL_ALGORITHM_CONTRACT_KEYS = (
     "formal_actor_health_guard_directional_turn_rate",
     "formal_actor_health_guard_high_throttle_turn_rate",
     "formal_actor_health_guard_cooldown_sac_steps",
+    "formal_actor_health_guard_recovery_update_bad_rate_limit",
     "formal_policy_log_std_reset",
     "formal_policy_mean_reset",
 )

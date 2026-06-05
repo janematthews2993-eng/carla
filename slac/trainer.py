@@ -177,6 +177,7 @@ class TrainerSettings:
     formal_actor_health_guard_directional_turn_rate: float = 0.55
     formal_actor_health_guard_high_throttle_turn_rate: float = 0.35
     formal_actor_health_guard_cooldown_sac_steps: int = 768
+    formal_actor_health_guard_recovery_update_bad_rate_limit: float = 0.95
     formal_policy_log_std_reset: object = None
     formal_policy_mean_reset: object = None
     formal_csv_flush_rows: int = 32
@@ -400,6 +401,13 @@ class Trainer:
             0,
             int(settings.formal_actor_health_guard_cooldown_sac_steps),
         )
+        self.formal_actor_health_guard_recovery_update_bad_rate_limit = float(
+            np.clip(
+                settings.formal_actor_health_guard_recovery_update_bad_rate_limit,
+                0.0,
+                1.0,
+            )
+        )
         self.formal_policy_log_std_reset = settings.formal_policy_log_std_reset
         self.formal_policy_mean_reset = settings.formal_policy_mean_reset
         self._formal_actor_health_window = deque(
@@ -415,6 +423,9 @@ class Trainer:
             "high_throttle_turn_rate": 0.0,
             "overspeed_rate": 0.0,
             "high_throttle_overspeed_rate": 0.0,
+            "recovery_update_bad_rate_limit": (
+                self.formal_actor_health_guard_recovery_update_bad_rate_limit
+            ),
         }
         self._formal_actor_updates_applied = 0
         self._last_formal_failure_warning_step = -10**12
@@ -643,6 +654,7 @@ class Trainer:
             "formal_actor_health_recent_short_bad_rate",
             "formal_actor_health_recent_short_median_length",
             "formal_actor_health_cooldown_remaining_sac",
+            "formal_actor_health_recovery_update_bad_rate_limit",
             "formal_policy_log_std_reset",
             "formal_policy_mean_reset_accel",
             "formal_policy_mean_reset_steer",
@@ -1372,9 +1384,16 @@ class Trainer:
             cooldown_steps = int(
                 getattr(self, "formal_actor_health_guard_cooldown_sac_steps", 0)
             )
+            recovery_update_bad_rate_limit = float(
+                getattr(
+                    self,
+                    "formal_actor_health_guard_recovery_update_bad_rate_limit",
+                    0.95,
+                )
+            )
             allow_actor_updates_during_guard = (
                 reason_prefix == "recent_short_failure_recovery_prior"
-                and recent_short_bad_rate < 0.95
+                and recent_short_bad_rate <= recovery_update_bad_rate_limit
             )
             self._formal_actor_guard_last_reason = reason
             self._formal_actor_guard_allow_actor_updates = (
@@ -1404,6 +1423,7 @@ class Trainer:
                     "latest_episode_length": latest_episode_length,
                     "recent_short_bad_rate": recent_short_bad_rate,
                     "recent_short_median_length": recent_short_median_length,
+                    "recovery_update_bad_rate_limit": recovery_update_bad_rate_limit,
                     "cooldown_sac_steps": cooldown_steps,
                     "allow_actor_updates": float(
                         allow_actor_updates_during_guard
@@ -1464,6 +1484,13 @@ class Trainer:
                 metrics.get("recent_short_median_length", 0.0)
             ),
             "formal_actor_health_cooldown_remaining_sac": int(cooldown_remaining),
+            "formal_actor_health_recovery_update_bad_rate_limit": float(
+                getattr(
+                    self,
+                    "formal_actor_health_guard_recovery_update_bad_rate_limit",
+                    0.95,
+                )
+            ),
         }
 
     def _optimizer_lr(self, optimizer_name):

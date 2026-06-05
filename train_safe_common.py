@@ -1386,6 +1386,7 @@ def _validate_split_training_entrypoint_config(args, config):
             "formal_actor_health_guard_directional_bad_terminal_rate",
             "formal_actor_health_guard_directional_turn_rate",
             "formal_actor_health_guard_high_throttle_turn_rate",
+            "formal_actor_health_guard_recovery_update_bad_rate_limit",
         ):
             value = float(config.get(name, 0.0))
             if value < 0.0 or value > 1.0:
@@ -1821,6 +1822,12 @@ def _run_scenario(args, scenario, device):
             ),
             formal_actor_health_guard_cooldown_sac_steps=int(
                 config.get("formal_actor_health_guard_cooldown_sac_steps", 0)
+            ),
+            formal_actor_health_guard_recovery_update_bad_rate_limit=float(
+                config.get(
+                    "formal_actor_health_guard_recovery_update_bad_rate_limit",
+                    0.95,
+                )
             ),
             formal_policy_log_std_reset=config.get("formal_policy_log_std_reset"),
             formal_policy_mean_reset=config.get("formal_policy_mean_reset"),
