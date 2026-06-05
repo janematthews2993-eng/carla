@@ -3657,7 +3657,7 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
 
     expected_actor_only = {
         "formal_pid_forbidden": True,
-        "formal_rl_disable_anti_stall": True,
+        "formal_rl_disable_anti_stall": USER_FORMAL_RL_DISABLE_ANTI_STALL,
         "formal_speed_limit_control_enabled": USER_FORMAL_SPEED_LIMIT_CONTROL_ENABLED,
         "adaptive_control_enabled": False,
         "formal_curriculum_enabled": False,
