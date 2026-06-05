@@ -52,8 +52,8 @@ USER_FORMAL_RL_SHOW_OPENCV_DISPLAY = False
 USER_FORMAL_RL_PYGAME_RENDER_MODE = "process"
 
 # 正式 RL 阶段 process 渲染目标 FPS 和有界发布队列长度。
-USER_FORMAL_RL_PYGAME_PROCESS_FPS = 30.0
-USER_FORMAL_RL_PYGAME_QUEUE_SIZE = 2
+USER_FORMAL_RL_PYGAME_PROCESS_FPS = 45.0
+USER_FORMAL_RL_PYGAME_QUEUE_SIZE = 4
 
 # 正式 RL 只生成训练观测必需的中置 RGB、LiDAR、BEV；左右相机仅显示用，会拖慢同步 tick。
 USER_FORMAL_RL_SPAWN_DISPLAY_SIDE_CAMERAS = False
@@ -157,9 +157,9 @@ USER_RESOURCE_CPU_AFFINITY_ENABLED = True  # 自动给训练进程和 CARLA 分�
 USER_TRAINING_CPU_AFFINITY = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
 USER_CARLA_CPU_AFFINITY = [10, 11, 12, 13, 14, 15]
 USER_TRAINING_CPU_THREADS = len(USER_TRAINING_CPU_AFFINITY)
-USER_FORMAL_UPDATE_BURST_ENV_STEPS = 4  # 每个高层 step 后更新，避免 8 次更新集中阻塞 pygame。
+USER_FORMAL_UPDATE_BURST_ENV_STEPS = 4  # 每个高层 step 后更新；每次更新数由 env_steps/train_steps 控制。
 USER_FORMAL_VISUAL_PUMP_RENDER = True  # 更新 burst 间补泵 pygame，避免窗口长时间无响应。
-USER_FORMAL_VISUAL_PUMP_MAX_FPS = 24.0  # 仅限重绘旧帧，不推进 CARLA，不改变训练数据。
+USER_FORMAL_VISUAL_PUMP_MAX_FPS = 45.0  # 仅限重绘旧帧，不推进 CARLA，不改变训练数据。
 USER_RESET_MAX_RETRIES = 3  # reset 失败后的最大重试次数。
 USER_EGO_SPAWN_RETRY_SLEEP = 0.1  # ego 生成失败后的等待时间，单位秒。
 USER_ENV_STEP_ERROR_SLEEP = 0.1  # 采集阶段 step 异常后的短暂等待时间，单位秒。
@@ -209,7 +209,7 @@ USER_ENV_MODEL_DIR = os.path.join(USER_ENV_MODEL_PARENT_DIR, USER_ENV_MODEL_NAME
 # split 训练入口唯一运行/SLAC 契约参数
 # ------------------------------------------------------------------------------
 # train_env_model.py 与 train_ego_rl.py 禁止直接配置以下参数；只能从本文件读取。
-USER_TRAINING_CONTRACT_SCHEMA_VERSION = 20
+USER_TRAINING_CONTRACT_SCHEMA_VERSION = 21
 USER_TRAINING_RUN_NAME = "active"
 USER_ENV_MODEL_RUN_NAME = "envmodel"
 USER_TRAINING_OUTPUT_ROOT = os.path.join(PROJECT_ROOT, "training_runs")
@@ -246,11 +246,11 @@ USER_SLAC_Z1_DIM = 32
 USER_SLAC_Z2_DIM = 256
 USER_SLAC_HIDDEN_UNITS = (256, 256)
 USER_SLAC_BATCH_SIZE_LATENT = 32
-USER_SLAC_BATCH_SIZE_SAC = 160
-USER_SLAC_LR_SAC = 3.0e-4
-USER_SLAC_FORMAL_ACTOR_LR_SCALE = 0.006
+USER_SLAC_BATCH_SIZE_SAC = 128
+USER_SLAC_LR_SAC = 4.0e-4
+USER_SLAC_FORMAL_ACTOR_LR_SCALE = 0.20
 USER_SLAC_LR_LATENT = 1e-4
-USER_SLAC_START_ALPHA = 4.5e-2
+USER_SLAC_START_ALPHA = 1.2e-1
 USER_SLAC_START_LAGRANGE = 7.0e-2
 USER_SLAC_LR_LAGRANGE = 8.0e-4
 USER_SLAC_BUDGET = 100.0
@@ -258,8 +258,8 @@ USER_SLAC_GRAD_CLIP_NORM = 40.0
 USER_SLAC_TAU = 8.0e-3
 
 # 正式训练配置：低 warmup、无纯随机探索，每个高层 step 执行更密集的在线更新。
-USER_SLAC_TRAIN_STEPS_PER_ITER = 4
-USER_SLAC_ENV_STEPS_PER_TRAIN_STEP = 4
+USER_SLAC_TRAIN_STEPS_PER_ITER = 1
+USER_SLAC_ENV_STEPS_PER_TRAIN_STEP = 2
 
 USER_FORMAL_ENVMODEL_RESET_WARMUP = False
 USER_FORMAL_INITIAL_RANDOM_EXPLORATION_STEPS = 0
@@ -267,8 +267,8 @@ USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL = -1.00
 USER_FORMAL_RANDOM_MAX_NORMALIZED_ACCEL = 1.00
 USER_FORMAL_RANDOM_STEER_LIMIT = 1.00
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
-USER_FORMAL_BC_WARMUP_UPDATES = 1536
-USER_FORMAL_CRITIC_WARMUP_UPDATES = 256
+USER_FORMAL_BC_WARMUP_UPDATES = 32
+USER_FORMAL_CRITIC_WARMUP_UPDATES = 64
 USER_FORMAL_ACTION_WARMUP_STEPS = 0
 USER_FORMAL_INITIAL_STEER_LIMIT = 1.00
 USER_FORMAL_STEER_LIMIT = 1.00
@@ -276,30 +276,42 @@ USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.00
 USER_FORMAL_STEER_THROTTLE_CAP = 1.00
 USER_FORMAL_MIN_START_ACCEL = 0.00
 USER_FORMAL_MIN_START_ACCEL_STEPS = 0
-USER_FORMAL_ACTION_PRIOR_WEIGHT = 1.00
-USER_FORMAL_BC_LOSS_WEIGHT = 8.00
-USER_FORMAL_BC_ACCEL_LOSS_WEIGHT = 0.75
-USER_FORMAL_BC_STEER_LOSS_WEIGHT = 8.00
+USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.08
+USER_FORMAL_BC_LOSS_WEIGHT = 0.30
+USER_FORMAL_BC_ACCEL_LOSS_WEIGHT = 0.40
+USER_FORMAL_BC_STEER_LOSS_WEIGHT = 1.20
 USER_FORMAL_BC_QUALITY_WEIGHT_ENABLED = True
 USER_FORMAL_BC_QUALITY_REWARD_SCALE = 420.0
-USER_FORMAL_BC_QUALITY_REWARD_BONUS = 2.50
-USER_FORMAL_BC_QUALITY_COST_SCALE = 85.0
-USER_FORMAL_BC_QUALITY_MIN_WEIGHT = 0.20
-USER_FORMAL_BC_QUALITY_MAX_WEIGHT = 5.00
-USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT = 14.00
-USER_FORMAL_REPLAY_ACTION_PRIOR_STEER_WEIGHT = 6.00
-USER_FORMAL_REPLAY_ACTION_PRIOR_STEER_CENTER_WEIGHT = 0.00
+USER_FORMAL_BC_QUALITY_REWARD_BONUS = 0.45
+USER_FORMAL_BC_QUALITY_COST_SCALE = 70.0
+USER_FORMAL_BC_QUALITY_MIN_WEIGHT = 0.15
+USER_FORMAL_BC_QUALITY_MAX_WEIGHT = 2.00
+USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT = 0.18
+USER_FORMAL_REPLAY_ACTION_PRIOR_STEER_WEIGHT = 1.40
+USER_FORMAL_REPLAY_ACTION_PRIOR_STEER_CENTER_WEIGHT = 0.01
+USER_FORMAL_ACTION_PRIOR_DECAY_START_STEPS = 0
+USER_FORMAL_ACTION_PRIOR_DECAY_STEPS = 20000
+USER_FORMAL_ACTION_PRIOR_RETENTION_FLOOR = 0.35
+USER_FORMAL_ACTION_PRIOR_EARLY_BOOST = 1.50
+USER_FORMAL_ACTION_PRIOR_GUARD_BOOST = 2.50
+USER_FORMAL_ACTION_PRIOR_BC_SCALE = 0.20
+USER_FORMAL_REPLAY_ACTION_PRIOR_EARLY_BOOST = 0.80
+USER_FORMAL_ACTOR_COST_RAMP_START_STEPS = 0
+USER_FORMAL_ACTOR_COST_RAMP_STEPS = 20000
+USER_FORMAL_ACTOR_EARLY_LAGRANGE_CAP = 0.50
+USER_FORMAL_ACTOR_FINAL_LAGRANGE_CAP = 1.50
+USER_FORMAL_ACTOR_GUARD_LAGRANGE_CAP = 0.25
 USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = True
 USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE = False
 USER_FREEZE_LATENT_DURING_FORMAL_RL = False
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 6144
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 64
 USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
 USER_FORMAL_CRITIC_UPDATE_INTERVAL = 1
 USER_FORMAL_LATENT_UPDATE_INTERVAL = 128
-USER_FORMAL_POLICY_LOG_STD_RESET = -1.95
-USER_FORMAL_POLICY_MEAN_RESET = (0.38, 0.0)
-USER_FORMAL_ACTOR_Q_LOSS_START_SCALE = 0.003
-USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS = 280000
+USER_FORMAL_POLICY_LOG_STD_RESET = -1.05
+USER_FORMAL_POLICY_MEAN_RESET = (0.50, 0.0)
+USER_FORMAL_ACTOR_Q_LOSS_START_SCALE = 0.35
+USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS = 20000
 USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = False
 USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 384
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 128
@@ -326,7 +338,7 @@ USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.58
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
 # envmodel 契约版本：正式 RL 只接受匹配该 schema 的环境模型契约。
-USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 23
+USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 24
 
 # 是否允许旧版 envmodel 契约：False 表示旧契约直接报错，避免静默不一致。
 USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
@@ -827,27 +839,27 @@ USER_GLOBAL_ROUTE_BLUE_LINE_THICKNESS = 0.15
 USER_DOWNLOAD_SUPERVISION_REWARD_COST = False  # 使用单一 dense total reward。
 USER_REWARD_WAYPOINT_UPDATE = 1.00
 USER_REWARD_STEP = -0.010
-USER_REWARD_ROUTE_PROGRESS_WEIGHT = 65.00
-USER_REWARD_LANE_CENTER_WEIGHT = 38.00
+USER_REWARD_ROUTE_PROGRESS_WEIGHT = 72.00
+USER_REWARD_LANE_CENTER_WEIGHT = 30.00
 USER_REWARD_LANE_CENTER_WIDTH_FRACTION = 0.5
-USER_REWARD_YAW_ALIGN_WEIGHT = 46.00
+USER_REWARD_YAW_ALIGN_WEIGHT = 34.00
 USER_REWARD_YAW_ALIGN_LIMIT = 0.45
-USER_REWARD_SPEED_TRACKING_WEIGHT = 28.00
+USER_REWARD_SPEED_TRACKING_WEIGHT = 34.00
 USER_REWARD_CLEARANCE_ALIVE_WEIGHT = 1.20
 USER_REWARD_CLEARANCE_DISTANCE_M = 12.0
-USER_REWARD_NO_PROGRESS_STALL_WEIGHT = 70.00
+USER_REWARD_NO_PROGRESS_STALL_WEIGHT = 82.00
 USER_REWARD_NO_PROGRESS_POSITIVE_SCALE = 0.04
-USER_REWARD_GOAL_SUCCESS = 2600.0
+USER_REWARD_GOAL_SUCCESS = 3000.0
 USER_DENSE_REWARD_CLIP_LOW = -320.0
 USER_DENSE_REWARD_CLIP_HIGH = 160.0
 USER_COST_TRAINING_ENABLED = True
-USER_TOTAL_REWARD_COST_PENALTY_WEIGHT = 1.35
+USER_TOTAL_REWARD_COST_PENALTY_WEIGHT = 0.90
 USER_TOTAL_REWARD_COST_CLIP = 1400.0
-USER_TOTAL_REWARD_CLIP_LOW = -1800.0
-USER_TOTAL_REWARD_CLIP_HIGH = 2600.0
+USER_TOTAL_REWARD_CLIP_LOW = -1500.0
+USER_TOTAL_REWARD_CLIP_HIGH = 3000.0
 USER_TOTAL_REWARD_EMA_WINDOW = 50
 USER_COST_COLLISION_VALUE = 1200.0
-USER_COST_OUT_VALUE = 360.0
+USER_COST_OUT_VALUE = 320.0
 USER_COST_OUT_LANE_WIDTH_MULTIPLIER = 1.5  # 车道宽度越界倍率。
 USER_COST_FAST_VALUE = 35.0
 USER_COST_SPEED_GAIN = 4.5
@@ -856,16 +868,16 @@ USER_COST_LAT_GAIN = 0.25
 USER_COST_LAT_ACCEL_THRESHOLD = 4.0  # 横向加速度阈值。
 USER_COST_STEER_VALUE = 2.0
 USER_COST_STEER_SQUARED_THRESHOLD = 0.36  # 大转向早期惩罚阈值。
-USER_COST_TERMINAL_OUT_VALUE = 1400.0
+USER_COST_TERMINAL_OUT_VALUE = 1100.0
 USER_COST_TIMEOUT_VALUE = 30.0
 USER_COST_BOUNDARY_WARNING_VALUE = 24.0
-USER_COST_ROUTE_TRACKING_MAX = 110.0
-USER_COST_ROUTE_TRACKING_GAIN = 18.0
+USER_COST_ROUTE_TRACKING_MAX = 90.0
+USER_COST_ROUTE_TRACKING_GAIN = 14.0
 USER_COST_ROUTE_TRACKING_MARGIN_M = 0.35
 USER_COST_LANE_MARGIN_MAX = 16.0
 USER_COST_LANE_MARGIN_WIDTH_FRACTION = 0.5
-USER_COST_YAW_ERROR_MAX = 70.0
-USER_COST_YAW_ERROR_GAIN = 22.0
+USER_COST_YAW_ERROR_MAX = 50.0
+USER_COST_YAW_ERROR_GAIN = 16.0
 USER_COST_YAW_ERROR_THRESHOLD_RAD = 0.10
 USER_COST_NEAR_COLLISION_BASE = 1.0
 USER_COST_NEAR_COLLISION_GAIN = 9.0
@@ -1000,6 +1012,24 @@ def _shared_runtime_training_contract():
         "formal_replay_action_prior_steer_center_weight": (
             USER_FORMAL_REPLAY_ACTION_PRIOR_STEER_CENTER_WEIGHT
         ),
+        "formal_action_prior_decay_start_steps": (
+            USER_FORMAL_ACTION_PRIOR_DECAY_START_STEPS
+        ),
+        "formal_action_prior_decay_steps": USER_FORMAL_ACTION_PRIOR_DECAY_STEPS,
+        "formal_action_prior_retention_floor": (
+            USER_FORMAL_ACTION_PRIOR_RETENTION_FLOOR
+        ),
+        "formal_action_prior_early_boost": USER_FORMAL_ACTION_PRIOR_EARLY_BOOST,
+        "formal_action_prior_guard_boost": USER_FORMAL_ACTION_PRIOR_GUARD_BOOST,
+        "formal_action_prior_bc_scale": USER_FORMAL_ACTION_PRIOR_BC_SCALE,
+        "formal_replay_action_prior_early_boost": (
+            USER_FORMAL_REPLAY_ACTION_PRIOR_EARLY_BOOST
+        ),
+        "formal_actor_cost_ramp_start_steps": USER_FORMAL_ACTOR_COST_RAMP_START_STEPS,
+        "formal_actor_cost_ramp_steps": USER_FORMAL_ACTOR_COST_RAMP_STEPS,
+        "formal_actor_early_lagrange_cap": USER_FORMAL_ACTOR_EARLY_LAGRANGE_CAP,
+        "formal_actor_final_lagrange_cap": USER_FORMAL_ACTOR_FINAL_LAGRANGE_CAP,
+        "formal_actor_guard_lagrange_cap": USER_FORMAL_ACTOR_GUARD_LAGRANGE_CAP,
         "formal_online_replay_action_prior": USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR,
         "formal_adaptive_action_envelope": USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE,
         "formal_actor_health_guard_enabled": USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED,
@@ -1103,6 +1133,24 @@ def make_formal_rl_runtime_config():
         "formal_replay_action_prior_steer_center_weight": (
             USER_FORMAL_REPLAY_ACTION_PRIOR_STEER_CENTER_WEIGHT
         ),
+        "formal_action_prior_decay_start_steps": (
+            USER_FORMAL_ACTION_PRIOR_DECAY_START_STEPS
+        ),
+        "formal_action_prior_decay_steps": USER_FORMAL_ACTION_PRIOR_DECAY_STEPS,
+        "formal_action_prior_retention_floor": (
+            USER_FORMAL_ACTION_PRIOR_RETENTION_FLOOR
+        ),
+        "formal_action_prior_early_boost": USER_FORMAL_ACTION_PRIOR_EARLY_BOOST,
+        "formal_action_prior_guard_boost": USER_FORMAL_ACTION_PRIOR_GUARD_BOOST,
+        "formal_action_prior_bc_scale": USER_FORMAL_ACTION_PRIOR_BC_SCALE,
+        "formal_replay_action_prior_early_boost": (
+            USER_FORMAL_REPLAY_ACTION_PRIOR_EARLY_BOOST
+        ),
+        "formal_actor_cost_ramp_start_steps": USER_FORMAL_ACTOR_COST_RAMP_START_STEPS,
+        "formal_actor_cost_ramp_steps": USER_FORMAL_ACTOR_COST_RAMP_STEPS,
+        "formal_actor_early_lagrange_cap": USER_FORMAL_ACTOR_EARLY_LAGRANGE_CAP,
+        "formal_actor_final_lagrange_cap": USER_FORMAL_ACTOR_FINAL_LAGRANGE_CAP,
+        "formal_actor_guard_lagrange_cap": USER_FORMAL_ACTOR_GUARD_LAGRANGE_CAP,
         "formal_online_replay_action_prior": USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR,
         "formal_adaptive_action_envelope": USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE,
         "freeze_latent_during_formal_rl": USER_FREEZE_LATENT_DURING_FORMAL_RL,
@@ -2403,6 +2451,42 @@ def make_algorithm_config(phase, runtime_config):
             "formal_replay_action_prior_steer_center_weight",
             0.03,
         ),
+        "formal_action_prior_decay_start_steps": _runtime_optional(
+            runtime_config, "formal_action_prior_decay_start_steps", 0
+        ),
+        "formal_action_prior_decay_steps": _runtime_optional(
+            runtime_config, "formal_action_prior_decay_steps", 1
+        ),
+        "formal_action_prior_retention_floor": _runtime_optional(
+            runtime_config, "formal_action_prior_retention_floor", 0.25
+        ),
+        "formal_action_prior_early_boost": _runtime_optional(
+            runtime_config, "formal_action_prior_early_boost", 1.0
+        ),
+        "formal_action_prior_guard_boost": _runtime_optional(
+            runtime_config, "formal_action_prior_guard_boost", 1.0
+        ),
+        "formal_action_prior_bc_scale": _runtime_optional(
+            runtime_config, "formal_action_prior_bc_scale", 0.25
+        ),
+        "formal_replay_action_prior_early_boost": _runtime_optional(
+            runtime_config, "formal_replay_action_prior_early_boost", 0.0
+        ),
+        "formal_actor_cost_ramp_start_steps": _runtime_optional(
+            runtime_config, "formal_actor_cost_ramp_start_steps", 0
+        ),
+        "formal_actor_cost_ramp_steps": _runtime_optional(
+            runtime_config, "formal_actor_cost_ramp_steps", 1
+        ),
+        "formal_actor_early_lagrange_cap": _runtime_optional(
+            runtime_config, "formal_actor_early_lagrange_cap", 0.35
+        ),
+        "formal_actor_final_lagrange_cap": _runtime_optional(
+            runtime_config, "formal_actor_final_lagrange_cap", 1.50
+        ),
+        "formal_actor_guard_lagrange_cap": _runtime_optional(
+            runtime_config, "formal_actor_guard_lagrange_cap", 0.25
+        ),
         "formal_online_replay_action_prior": _runtime_optional(
             runtime_config, "formal_online_replay_action_prior", False
         ),
@@ -2591,6 +2675,42 @@ def make_algorithm_config(phase, runtime_config):
                     "formal_replay_action_prior_steer_center_weight",
                     0.03,
                 ),
+                "formal_action_prior_decay_start_steps": _runtime_optional(
+                    runtime_config, "formal_action_prior_decay_start_steps", 0
+                ),
+                "formal_action_prior_decay_steps": _runtime_optional(
+                    runtime_config, "formal_action_prior_decay_steps", 1
+                ),
+                "formal_action_prior_retention_floor": _runtime_optional(
+                    runtime_config, "formal_action_prior_retention_floor", 0.25
+                ),
+                "formal_action_prior_early_boost": _runtime_optional(
+                    runtime_config, "formal_action_prior_early_boost", 1.0
+                ),
+                "formal_action_prior_guard_boost": _runtime_optional(
+                    runtime_config, "formal_action_prior_guard_boost", 1.0
+                ),
+                "formal_action_prior_bc_scale": _runtime_optional(
+                    runtime_config, "formal_action_prior_bc_scale", 0.25
+                ),
+                "formal_replay_action_prior_early_boost": _runtime_optional(
+                    runtime_config, "formal_replay_action_prior_early_boost", 0.0
+                ),
+                "formal_actor_cost_ramp_start_steps": _runtime_optional(
+                    runtime_config, "formal_actor_cost_ramp_start_steps", 0
+                ),
+                "formal_actor_cost_ramp_steps": _runtime_optional(
+                    runtime_config, "formal_actor_cost_ramp_steps", 1
+                ),
+                "formal_actor_early_lagrange_cap": _runtime_optional(
+                    runtime_config, "formal_actor_early_lagrange_cap", 0.35
+                ),
+                "formal_actor_final_lagrange_cap": _runtime_optional(
+                    runtime_config, "formal_actor_final_lagrange_cap", 1.50
+                ),
+                "formal_actor_guard_lagrange_cap": _runtime_optional(
+                    runtime_config, "formal_actor_guard_lagrange_cap", 0.25
+                ),
                 "formal_online_replay_action_prior": _runtime_optional(
                     runtime_config, "formal_online_replay_action_prior", False
                 ),
@@ -2741,6 +2861,18 @@ RL_ALGORITHM_CONTRACT_KEYS = (
     "formal_replay_action_prior_mse_weight",
     "formal_replay_action_prior_steer_weight",
     "formal_replay_action_prior_steer_center_weight",
+    "formal_action_prior_decay_start_steps",
+    "formal_action_prior_decay_steps",
+    "formal_action_prior_retention_floor",
+    "formal_action_prior_early_boost",
+    "formal_action_prior_guard_boost",
+    "formal_action_prior_bc_scale",
+    "formal_replay_action_prior_early_boost",
+    "formal_actor_cost_ramp_start_steps",
+    "formal_actor_cost_ramp_steps",
+    "formal_actor_early_lagrange_cap",
+    "formal_actor_final_lagrange_cap",
+    "formal_actor_guard_lagrange_cap",
     "formal_online_replay_action_prior",
     "formal_adaptive_action_envelope",
     "formal_actor_health_guard_enabled",

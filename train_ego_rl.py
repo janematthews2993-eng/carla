@@ -605,6 +605,14 @@ def _validate_formal_rl_static_locks():
             "formal_bc_steer_loss_weight",
             "formal_replay_action_prior_steer_weight",
             "formal_replay_action_prior_steer_center_weight",
+            "formal_action_prior_retention_floor",
+            "formal_action_prior_early_boost",
+            "formal_action_prior_guard_boost",
+            "formal_action_prior_bc_scale",
+            "formal_replay_action_prior_early_boost",
+            "formal_actor_early_lagrange_cap",
+            "formal_actor_final_lagrange_cap",
+            "formal_actor_guard_lagrange_cap",
         ):
             try:
                 value = float(config.get(field, 0.0))
@@ -612,6 +620,21 @@ def _validate_formal_rl_static_locks():
                 errors.append(f"{label}.{field}={config.get(field)!r}")
                 continue
             if value < 0.0:
+                errors.append(f"{label}.{field}={value}")
+            if field == "formal_action_prior_retention_floor" and value > 1.0:
+                errors.append(f"{label}.{field}={value}")
+        for field in (
+            "formal_action_prior_decay_start_steps",
+            "formal_action_prior_decay_steps",
+            "formal_actor_cost_ramp_start_steps",
+            "formal_actor_cost_ramp_steps",
+        ):
+            try:
+                value = int(config.get(field, 0))
+            except (TypeError, ValueError):
+                errors.append(f"{label}.{field}={config.get(field)!r}")
+                continue
+            if value < 0:
                 errors.append(f"{label}.{field}={value}")
         if not isinstance(config.get("formal_bc_quality_weight_enabled", False), bool):
             errors.append(

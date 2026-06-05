@@ -712,6 +712,18 @@ class SafetyCriticSlacAlgorithm:
         formal_replay_action_prior_mse_weight=0.25,
         formal_replay_action_prior_steer_weight=1.0,
         formal_replay_action_prior_steer_center_weight=0.03,
+        formal_action_prior_decay_start_steps=0,
+        formal_action_prior_decay_steps=1,
+        formal_action_prior_retention_floor=0.25,
+        formal_action_prior_early_boost=1.0,
+        formal_action_prior_guard_boost=1.0,
+        formal_action_prior_bc_scale=0.25,
+        formal_replay_action_prior_early_boost=0.0,
+        formal_actor_cost_ramp_start_steps=0,
+        formal_actor_cost_ramp_steps=1,
+        formal_actor_early_lagrange_cap=0.35,
+        formal_actor_final_lagrange_cap=1.50,
+        formal_actor_guard_lagrange_cap=0.25,
         formal_online_replay_action_prior=False,
         formal_adaptive_action_envelope=False,
         formal_actor_update_start_steps=0,
@@ -893,6 +905,53 @@ class SafetyCriticSlacAlgorithm:
         self.formal_replay_action_prior_steer_center_weight = max(
             0.0,
             float(formal_replay_action_prior_steer_center_weight),
+        )
+        self.formal_action_prior_decay_start_steps = max(
+            0,
+            int(formal_action_prior_decay_start_steps),
+        )
+        self.formal_action_prior_decay_steps = max(
+            1,
+            int(formal_action_prior_decay_steps),
+        )
+        self.formal_action_prior_retention_floor = float(
+            np.clip(float(formal_action_prior_retention_floor), 0.0, 1.0)
+        )
+        self.formal_action_prior_early_boost = max(
+            0.0,
+            float(formal_action_prior_early_boost),
+        )
+        self.formal_action_prior_guard_boost = max(
+            0.0,
+            float(formal_action_prior_guard_boost),
+        )
+        self.formal_action_prior_bc_scale = max(
+            0.0,
+            float(formal_action_prior_bc_scale),
+        )
+        self.formal_replay_action_prior_early_boost = max(
+            0.0,
+            float(formal_replay_action_prior_early_boost),
+        )
+        self.formal_actor_cost_ramp_start_steps = max(
+            0,
+            int(formal_actor_cost_ramp_start_steps),
+        )
+        self.formal_actor_cost_ramp_steps = max(
+            1,
+            int(formal_actor_cost_ramp_steps),
+        )
+        self.formal_actor_early_lagrange_cap = max(
+            0.0,
+            float(formal_actor_early_lagrange_cap),
+        )
+        self.formal_actor_final_lagrange_cap = max(
+            self.formal_actor_early_lagrange_cap,
+            float(formal_actor_final_lagrange_cap),
+        )
+        self.formal_actor_guard_lagrange_cap = max(
+            0.0,
+            float(formal_actor_guard_lagrange_cap),
         )
         self.formal_online_replay_action_prior = bool(
             formal_online_replay_action_prior
@@ -1132,15 +1191,40 @@ class SafetyCriticSlacAlgorithm:
         if self.formal_action_prior_weight <= 0.0:
             return policy_action.new_tensor(0.0)
         learning_step = max(0, int(getattr(self, "learning_steps_sac", 0)))
-        prior_decay = min(1.0, max(0.0, (learning_step - 6000) / 44000.0))
+        decay_start = max(
+            0,
+            int(getattr(self, "formal_action_prior_decay_start_steps", 0)),
+        )
+        decay_steps = max(
+            1,
+            int(getattr(self, "formal_action_prior_decay_steps", 1)),
+        )
+        prior_decay = min(
+            1.0,
+            max(0.0, (learning_step - decay_start) / float(decay_steps)),
+        )
         if online_schedule:
-            retention = 1.0 - 0.55 * prior_decay
-            early_boost = 1.0 + 18.0 * (1.0 - prior_decay)
+            retention_floor = float(
+                np.clip(
+                    getattr(self, "formal_action_prior_retention_floor", 0.25),
+                    0.0,
+                    1.0,
+                )
+            )
+            retention = 1.0 - (1.0 - retention_floor) * prior_decay
+            early_boost = 1.0 + float(
+                getattr(self, "formal_action_prior_early_boost", 1.0)
+            ) * (1.0 - prior_decay)
             if bool(getattr(self, "formal_actor_health_guard_active", False)):
-                early_boost = max(early_boost, 22.0)
+                early_boost = max(
+                    early_boost,
+                    float(getattr(self, "formal_action_prior_guard_boost", 1.0)),
+                )
             weight = self.formal_action_prior_weight * retention * early_boost
         else:
-            weight = self.formal_action_prior_weight * 0.25
+            weight = self.formal_action_prior_weight * float(
+                getattr(self, "formal_action_prior_bc_scale", 0.25)
+            )
         if weight <= 0.0:
             return policy_action.new_tensor(0.0)
         loss = policy_action.new_tensor(0.0)
@@ -1190,7 +1274,9 @@ class SafetyCriticSlacAlgorithm:
                 getattr(self, "formal_replay_action_prior_mse_weight", 0.25)
             )
             if online_schedule:
-                replay_mse_weight *= 1.0 + 7.0 * (1.0 - prior_decay)
+                replay_mse_weight *= 1.0 + float(
+                    getattr(self, "formal_replay_action_prior_early_boost", 0.0)
+                ) * (1.0 - prior_decay)
                 if bool(getattr(self, "formal_actor_health_guard_active", False)):
                     replay_mse_weight *= 2.0
             replay_diff = (policy_action - replay_raw).pow(2)
@@ -1316,10 +1402,26 @@ class SafetyCriticSlacAlgorithm:
         ) or float(getattr(self, "formal_action_prior_weight", 0.0)) > 0.0
         if formal_actor_path:
             learning_step = max(0, int(getattr(self, "learning_steps_sac", 0)))
-            ramp = min(1.0, max(0.0, (learning_step - 6000) / 44000.0))
-            early_cap = 0.35 + 1.15 * ramp
+            ramp_start = max(
+                0,
+                int(getattr(self, "formal_actor_cost_ramp_start_steps", 0)),
+            )
+            ramp_steps = max(
+                1,
+                int(getattr(self, "formal_actor_cost_ramp_steps", 1)),
+            )
+            ramp = min(1.0, max(0.0, (learning_step - ramp_start) / float(ramp_steps)))
+            early_cap = float(
+                getattr(self, "formal_actor_early_lagrange_cap", 0.35)
+            ) + (
+                float(getattr(self, "formal_actor_final_lagrange_cap", 1.50))
+                - float(getattr(self, "formal_actor_early_lagrange_cap", 0.35))
+            ) * ramp
             if bool(getattr(self, "formal_actor_health_guard_active", False)):
-                early_cap = min(early_cap, 0.25)
+                early_cap = min(
+                    early_cap,
+                    float(getattr(self, "formal_actor_guard_lagrange_cap", 0.25)),
+                )
             effective_lagrange = torch.clamp(
                 effective_lagrange,
                 max=float(min(self.max_lagrange, early_cap)),
@@ -1742,6 +1844,18 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         formal_replay_action_prior_mse_weight=0.25,
         formal_replay_action_prior_steer_weight=1.0,
         formal_replay_action_prior_steer_center_weight=0.03,
+        formal_action_prior_decay_start_steps=0,
+        formal_action_prior_decay_steps=1,
+        formal_action_prior_retention_floor=0.25,
+        formal_action_prior_early_boost=1.0,
+        formal_action_prior_guard_boost=1.0,
+        formal_action_prior_bc_scale=0.25,
+        formal_replay_action_prior_early_boost=0.0,
+        formal_actor_cost_ramp_start_steps=0,
+        formal_actor_cost_ramp_steps=1,
+        formal_actor_early_lagrange_cap=0.35,
+        formal_actor_final_lagrange_cap=1.50,
+        formal_actor_guard_lagrange_cap=0.25,
         formal_online_replay_action_prior=False,
         formal_adaptive_action_envelope=False,
         formal_actor_update_start_steps=0,
@@ -1925,6 +2039,53 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.formal_replay_action_prior_steer_center_weight = max(
             0.0,
             float(formal_replay_action_prior_steer_center_weight),
+        )
+        self.formal_action_prior_decay_start_steps = max(
+            0,
+            int(formal_action_prior_decay_start_steps),
+        )
+        self.formal_action_prior_decay_steps = max(
+            1,
+            int(formal_action_prior_decay_steps),
+        )
+        self.formal_action_prior_retention_floor = float(
+            np.clip(float(formal_action_prior_retention_floor), 0.0, 1.0)
+        )
+        self.formal_action_prior_early_boost = max(
+            0.0,
+            float(formal_action_prior_early_boost),
+        )
+        self.formal_action_prior_guard_boost = max(
+            0.0,
+            float(formal_action_prior_guard_boost),
+        )
+        self.formal_action_prior_bc_scale = max(
+            0.0,
+            float(formal_action_prior_bc_scale),
+        )
+        self.formal_replay_action_prior_early_boost = max(
+            0.0,
+            float(formal_replay_action_prior_early_boost),
+        )
+        self.formal_actor_cost_ramp_start_steps = max(
+            0,
+            int(formal_actor_cost_ramp_start_steps),
+        )
+        self.formal_actor_cost_ramp_steps = max(
+            1,
+            int(formal_actor_cost_ramp_steps),
+        )
+        self.formal_actor_early_lagrange_cap = max(
+            0.0,
+            float(formal_actor_early_lagrange_cap),
+        )
+        self.formal_actor_final_lagrange_cap = max(
+            self.formal_actor_early_lagrange_cap,
+            float(formal_actor_final_lagrange_cap),
+        )
+        self.formal_actor_guard_lagrange_cap = max(
+            0.0,
+            float(formal_actor_guard_lagrange_cap),
         )
         self.formal_online_replay_action_prior = bool(
             formal_online_replay_action_prior

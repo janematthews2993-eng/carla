@@ -544,6 +544,42 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "formal_replay_action_prior_steer_center_weight": float(
                     config.get("formal_replay_action_prior_steer_center_weight", 0.03)
                 ),
+                "formal_action_prior_decay_start_steps": int(
+                    config.get("formal_action_prior_decay_start_steps", 0)
+                ),
+                "formal_action_prior_decay_steps": int(
+                    config.get("formal_action_prior_decay_steps", 1)
+                ),
+                "formal_action_prior_retention_floor": float(
+                    config.get("formal_action_prior_retention_floor", 0.25)
+                ),
+                "formal_action_prior_early_boost": float(
+                    config.get("formal_action_prior_early_boost", 1.0)
+                ),
+                "formal_action_prior_guard_boost": float(
+                    config.get("formal_action_prior_guard_boost", 1.0)
+                ),
+                "formal_action_prior_bc_scale": float(
+                    config.get("formal_action_prior_bc_scale", 0.25)
+                ),
+                "formal_replay_action_prior_early_boost": float(
+                    config.get("formal_replay_action_prior_early_boost", 0.0)
+                ),
+                "formal_actor_cost_ramp_start_steps": int(
+                    config.get("formal_actor_cost_ramp_start_steps", 0)
+                ),
+                "formal_actor_cost_ramp_steps": int(
+                    config.get("formal_actor_cost_ramp_steps", 1)
+                ),
+                "formal_actor_early_lagrange_cap": float(
+                    config.get("formal_actor_early_lagrange_cap", 0.35)
+                ),
+                "formal_actor_final_lagrange_cap": float(
+                    config.get("formal_actor_final_lagrange_cap", 1.50)
+                ),
+                "formal_actor_guard_lagrange_cap": float(
+                    config.get("formal_actor_guard_lagrange_cap", 0.25)
+                ),
                 "formal_bc_accel_loss_weight": float(
                     config.get("formal_bc_accel_loss_weight", 1.0)
                 ),
@@ -617,6 +653,24 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 ),
                 "formal_latent_update_interval": int(
                     config.get("formal_latent_update_interval", 1)
+                ),
+                "formal_action_prior_decay_steps": int(
+                    config.get("formal_action_prior_decay_steps", 1)
+                ),
+                "formal_action_prior_early_boost": float(
+                    config.get("formal_action_prior_early_boost", 1.0)
+                ),
+                "formal_replay_action_prior_early_boost": float(
+                    config.get("formal_replay_action_prior_early_boost", 0.0)
+                ),
+                "formal_actor_cost_ramp_steps": int(
+                    config.get("formal_actor_cost_ramp_steps", 1)
+                ),
+                "formal_actor_early_lagrange_cap": float(
+                    config.get("formal_actor_early_lagrange_cap", 0.35)
+                ),
+                "formal_actor_final_lagrange_cap": float(
+                    config.get("formal_actor_final_lagrange_cap", 1.50)
                 ),
                 "train_steps_per_iter": int(config["train_steps_per_iter"]),
                 "env_steps_per_train_step": int(config["env_steps_per_train_step"]),
@@ -1048,6 +1102,30 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_env_model.py formal_replay_action_prior_steer_center_weight must be >= 0."
             )
+        for field in (
+            "formal_action_prior_decay_start_steps",
+            "formal_action_prior_decay_steps",
+            "formal_actor_cost_ramp_start_steps",
+            "formal_actor_cost_ramp_steps",
+        ):
+            if int(config.get(field, 0)) < 0:
+                raise ValueError(f"train_env_model.py {field} must be >= 0.")
+        for field in (
+            "formal_action_prior_retention_floor",
+            "formal_action_prior_early_boost",
+            "formal_action_prior_guard_boost",
+            "formal_action_prior_bc_scale",
+            "formal_replay_action_prior_early_boost",
+            "formal_actor_early_lagrange_cap",
+            "formal_actor_final_lagrange_cap",
+            "formal_actor_guard_lagrange_cap",
+        ):
+            if float(config.get(field, 0.0)) < 0.0:
+                raise ValueError(f"train_env_model.py {field} must be >= 0.")
+        if float(config.get("formal_action_prior_retention_floor", 0.25)) > 1.0:
+            raise ValueError(
+                "train_env_model.py formal_action_prior_retention_floor must be <= 1."
+            )
         if not isinstance(config.get("formal_bc_quality_weight_enabled", False), bool):
             raise ValueError(
                 "train_env_model.py formal_bc_quality_weight_enabled must be bool."
@@ -1199,6 +1277,30 @@ def _validate_split_training_entrypoint_config(args, config):
         ):
             raise ValueError(
                 "train_ego_rl.py formal_replay_action_prior_steer_center_weight must be >= 0."
+            )
+        for field in (
+            "formal_action_prior_decay_start_steps",
+            "formal_action_prior_decay_steps",
+            "formal_actor_cost_ramp_start_steps",
+            "formal_actor_cost_ramp_steps",
+        ):
+            if int(config.get(field, 0)) < 0:
+                raise ValueError(f"train_ego_rl.py {field} must be >= 0.")
+        for field in (
+            "formal_action_prior_retention_floor",
+            "formal_action_prior_early_boost",
+            "formal_action_prior_guard_boost",
+            "formal_action_prior_bc_scale",
+            "formal_replay_action_prior_early_boost",
+            "formal_actor_early_lagrange_cap",
+            "formal_actor_final_lagrange_cap",
+            "formal_actor_guard_lagrange_cap",
+        ):
+            if float(config.get(field, 0.0)) < 0.0:
+                raise ValueError(f"train_ego_rl.py {field} must be >= 0.")
+        if float(config.get("formal_action_prior_retention_floor", 0.25)) > 1.0:
+            raise ValueError(
+                "train_ego_rl.py formal_action_prior_retention_floor must be <= 1."
             )
         if not isinstance(config.get("formal_bc_quality_weight_enabled", False), bool):
             raise ValueError(
@@ -1568,6 +1670,42 @@ def _run_scenario(args, scenario, device):
         ),
         formal_replay_action_prior_steer_center_weight=float(
             config.get("formal_replay_action_prior_steer_center_weight", 0.03)
+        ),
+        formal_action_prior_decay_start_steps=int(
+            config.get("formal_action_prior_decay_start_steps", 0)
+        ),
+        formal_action_prior_decay_steps=int(
+            config.get("formal_action_prior_decay_steps", 1)
+        ),
+        formal_action_prior_retention_floor=float(
+            config.get("formal_action_prior_retention_floor", 0.25)
+        ),
+        formal_action_prior_early_boost=float(
+            config.get("formal_action_prior_early_boost", 1.0)
+        ),
+        formal_action_prior_guard_boost=float(
+            config.get("formal_action_prior_guard_boost", 1.0)
+        ),
+        formal_action_prior_bc_scale=float(
+            config.get("formal_action_prior_bc_scale", 0.25)
+        ),
+        formal_replay_action_prior_early_boost=float(
+            config.get("formal_replay_action_prior_early_boost", 0.0)
+        ),
+        formal_actor_cost_ramp_start_steps=int(
+            config.get("formal_actor_cost_ramp_start_steps", 0)
+        ),
+        formal_actor_cost_ramp_steps=int(
+            config.get("formal_actor_cost_ramp_steps", 1)
+        ),
+        formal_actor_early_lagrange_cap=float(
+            config.get("formal_actor_early_lagrange_cap", 0.35)
+        ),
+        formal_actor_final_lagrange_cap=float(
+            config.get("formal_actor_final_lagrange_cap", 1.50)
+        ),
+        formal_actor_guard_lagrange_cap=float(
+            config.get("formal_actor_guard_lagrange_cap", 0.25)
         ),
         formal_online_replay_action_prior=bool(
             config.get("formal_online_replay_action_prior", False)
