@@ -219,7 +219,7 @@ USER_ENV_MODEL_INITIAL_COLLECTION_STEPS = 5000
 USER_ENV_MODEL_INITIAL_LEARNING_STEPS = 10000
 USER_FORMAL_RL_NUM_STEPS = 300000
 USER_ENV_MODEL_MIN_REPLAY_SAMPLE_RATIO = 0.70
-USER_FORMAL_RL_TRAINING_START_BUTTON = 2
+USER_FORMAL_RL_TRAINING_START_BUTTON = 1
 USER_FORMAL_RL_TRAINING_START_BUTTON_OPTIONS = {
     1: "restart_formal_rl",
     2: "resume_latest_unfinished",
@@ -330,6 +330,7 @@ USER_FORMAL_CSV_FLUSH_ROWS = 256
 USER_FORMAL_RESOURCE_MONITOR_INTERVAL_SECONDS = 5.0
 USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS = 1000
 USER_FORMAL_FAILURE_RECOVERY_ENABLED = True
+USER_FORMAL_FAILURE_RECOVERY_MIN_EPISODES = 10
 USER_FORMAL_FAILURE_RECOVERY_BAD_RATE_THRESHOLD = 0.90
 USER_FORMAL_FAILURE_RECOVERY_MEDIAN_LENGTH_THRESHOLD = 80.0
 USER_FORMAL_FAILURE_RECOVERY_COOLDOWN_ENV_STEPS = 6000
@@ -1211,6 +1212,9 @@ def make_formal_rl_runtime_config():
             USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS
         ),
         "formal_failure_recovery_enabled": USER_FORMAL_FAILURE_RECOVERY_ENABLED,
+        "formal_failure_recovery_min_episodes": (
+            USER_FORMAL_FAILURE_RECOVERY_MIN_EPISODES
+        ),
         "formal_failure_recovery_bad_rate_threshold": (
             USER_FORMAL_FAILURE_RECOVERY_BAD_RATE_THRESHOLD
         ),
@@ -2899,6 +2903,11 @@ def make_algorithm_config(phase, runtime_config):
                     runtime_config,
                     "formal_failure_recovery_enabled",
                     False,
+                ),
+                "formal_failure_recovery_min_episodes": _runtime_optional(
+                    runtime_config,
+                    "formal_failure_recovery_min_episodes",
+                    30,
                 ),
                 "formal_failure_recovery_bad_rate_threshold": _runtime_optional(
                     runtime_config,

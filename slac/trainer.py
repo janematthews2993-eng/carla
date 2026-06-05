@@ -183,6 +183,7 @@ class TrainerSettings:
     formal_resource_monitor_interval_seconds: float = 10.0
     formal_failure_warning_interval_env_steps: int = 1000
     formal_failure_recovery_enabled: bool = False
+    formal_failure_recovery_min_episodes: int = 30
     formal_failure_recovery_bad_rate_threshold: float = 1.0
     formal_failure_recovery_median_length_threshold: float = 0.0
     formal_failure_recovery_cooldown_env_steps: int = 0
@@ -441,6 +442,10 @@ class Trainer:
         )
         self._formal_failure_recovery_enabled = bool(
             settings.formal_failure_recovery_enabled
+        )
+        self._formal_failure_recovery_min_episodes = max(
+            1,
+            int(settings.formal_failure_recovery_min_episodes),
         )
         self._formal_failure_recovery_bad_rate_threshold = float(
             np.clip(
@@ -2224,9 +2229,9 @@ class Trainer:
             {
                 "step_env": int(step_env),
                 "until_env_step": int(self._formal_failure_recovery_until_env_step),
-                "bad_rate_30": float(bad_rate),
-                "median_length_30": float(median_length),
-                "terminal_reason_counts_30": terminal_reason_counts,
+                "bad_rate_recent": float(bad_rate),
+                "median_length_recent": float(median_length),
+                "terminal_reason_counts_recent": terminal_reason_counts,
                 "q_loss_multiplier": float(
                     self._formal_failure_recovery_q_loss_multiplier
                 ),
@@ -4761,8 +4766,13 @@ class Trainer:
                 ),
                 step_env,
             )
-            if len(window) >= 30:
-                recent_window = window[-30:]
+            min_recovery_episodes = max(
+                1,
+                int(getattr(self, "_formal_failure_recovery_min_episodes", 30)),
+            )
+            if len(window) >= min_recovery_episodes:
+                recent_window = window[-min(30, len(window)) :]
+                recent_count = len(recent_window)
                 median_length = float(np.median([item["length"] for item in recent_window]))
                 bad_rate = float(
                     np.mean(
@@ -4831,9 +4841,10 @@ class Trainer:
                         )
                         payload = {
                             "step_env": int(step_env),
-                            "bad_rate_30": bad_rate,
-                            "median_length_30": median_length,
-                            "terminal_reason_counts_30": terminal_reason_counts,
+                            "bad_rate_recent": bad_rate,
+                            "median_length_recent": median_length,
+                            "recent_episode_count": recent_count,
+                            "terminal_reason_counts_recent": terminal_reason_counts,
                             "formal_step_debug_path": debug_path,
                             "recovery_active": bool(recovery_active),
                             "recovery_until_env_step": int(
@@ -4846,9 +4857,10 @@ class Trainer:
                         )
                         print(
                             "Formal RL early failure warning: "
-                            f"bad_rate_30={bad_rate:.3f} "
-                            f"median_length_30={median_length:.1f} "
-                            f"terminal_reason_counts_30={terminal_reason_counts}. "
+                            f"bad_rate_recent={bad_rate:.3f} "
+                            f"median_length_recent={median_length:.1f} "
+                            f"recent_episodes={recent_count} "
+                            f"terminal_reason_counts={terminal_reason_counts}. "
                             "Recovery active="
                             f"{recovery_active} until_env_step="
                             f"{self._formal_failure_recovery_until_env_step}; "

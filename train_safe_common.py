@@ -1430,6 +1430,10 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_failure_warning_interval_env_steps must be >= 1."
             )
+        if int(config.get("formal_failure_recovery_min_episodes", 1)) < 1:
+            raise ValueError(
+                "train_ego_rl.py formal_failure_recovery_min_episodes must be >= 1."
+            )
         for name in (
             "formal_failure_recovery_bad_rate_threshold",
             "formal_failure_recovery_q_loss_multiplier",
@@ -1859,6 +1863,9 @@ def _run_scenario(args, scenario, device):
             ),
             formal_failure_recovery_enabled=bool(
                 config.get("formal_failure_recovery_enabled", False)
+            ),
+            formal_failure_recovery_min_episodes=int(
+                config.get("formal_failure_recovery_min_episodes", 30)
             ),
             formal_failure_recovery_bad_rate_threshold=float(
                 config.get("formal_failure_recovery_bad_rate_threshold", 1.0)

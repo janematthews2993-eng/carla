@@ -193,6 +193,9 @@ USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS = USER_RUNTIME_CONFIG[
 USER_FORMAL_FAILURE_RECOVERY_ENABLED = USER_RUNTIME_CONFIG[
     "formal_failure_recovery_enabled"
 ]
+USER_FORMAL_FAILURE_RECOVERY_MIN_EPISODES = USER_RUNTIME_CONFIG[
+    "formal_failure_recovery_min_episodes"
+]
 USER_FORMAL_FAILURE_RECOVERY_BAD_RATE_THRESHOLD = USER_RUNTIME_CONFIG[
     "formal_failure_recovery_bad_rate_threshold"
 ]
@@ -1746,6 +1749,8 @@ def _run_formal_rl_preflight(argv=None):
         "formal_actor_health_guard_recovery_update_bad_rate_limit="
         f"{USER_FORMAL_ACTOR_HEALTH_GUARD_RECOVERY_UPDATE_BAD_RATE_LIMIT} "
         f"formal_failure_recovery_enabled={USER_FORMAL_FAILURE_RECOVERY_ENABLED} "
+        "formal_failure_recovery_min_episodes="
+        f"{USER_FORMAL_FAILURE_RECOVERY_MIN_EPISODES} "
         "formal_failure_recovery_bad_rate_threshold="
         f"{USER_FORMAL_FAILURE_RECOVERY_BAD_RATE_THRESHOLD} "
         "formal_failure_recovery_median_length_threshold="
