@@ -1149,13 +1149,17 @@ class SafetyCriticSlacAlgorithm:
         start_accel_floor = 0.0
         start_accel_floor_raw = 0.0
         start_accel_floor_applied = False
-        if raw.shape[0] >= 1 and self._formal_low_speed_no_progress_context():
+        warmup_start_steps = int(getattr(self, "formal_min_start_accel_steps", 0))
+        warmup_start_active = (
+            warmup_start_steps > 0 and self.formal_env_step < warmup_start_steps
+        )
+        if raw.shape[0] >= 1 and (
+            warmup_start_active or self._formal_low_speed_no_progress_context()
+        ):
             start_accel_floor = float(
                 np.clip(self._current_formal_min_start_accel(), 0.0, 1.0)
             )
-            start_accel_floor_raw = self._formal_env_accel_to_raw_np(
-                start_accel_floor
-            )
+            start_accel_floor_raw = start_accel_floor
             start_accel_floor_raw = min(start_accel_floor_raw, effective_accel_cap)
             if start_accel_floor_raw > 0.0 and raw[0] < start_accel_floor_raw:
                 before = float(raw[0])

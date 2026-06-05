@@ -350,7 +350,7 @@ def test_formal_turn_accel_cap_limits_actor_output_during_warmup():
     assert info["throttle_limited"] is True
 
 
-def test_formal_start_accel_floor_only_applies_to_low_speed_no_progress():
+def test_formal_start_accel_floor_applies_during_startup_and_low_speed_stall():
     algo = _formal_algo(
         formal_env_step=0,
         min_start_accel=0.20,
@@ -372,8 +372,39 @@ def test_formal_start_accel_floor_only_applies_to_low_speed_no_progress():
         np.array([-0.5, 0.0], dtype=np.float32)
     )
 
+    assert shaped[0] == pytest.approx(0.20)
+    assert info["start_accel_floor_applied"] is True
+
+    algo.formal_env_step = 12000
+    shaped, info = algo._apply_formal_action_safety_np(
+        np.array([-0.5, 0.0], dtype=np.float32)
+    )
+
     assert shaped[0] == pytest.approx(-0.5)
     assert info["start_accel_floor_applied"] is False
+
+
+def test_formal_start_accel_floor_is_normalized_raw_for_carla_accel_range():
+    algo = _formal_algo(
+        formal_env_step=0,
+        min_start_accel=0.45,
+        min_start_accel_steps=3000,
+    )
+    algo.action_scale = torch.tensor([3.0, 1.0])
+    algo.action_bias = torch.tensor([0.0, 0.0])
+    algo.action_low_np = np.array([-3.0, -1.0], dtype=np.float32)
+    algo.action_high_np = np.array([3.0, 1.0], dtype=np.float32)
+    algo.last_info = {"speed_mps": 0.0, "route_progress_delta": 0.0}
+
+    shaped, info = algo._apply_formal_action_safety_np(
+        np.array([-0.90, 0.0], dtype=np.float32)
+    )
+    scaled = algo._scale_action_np(shaped)
+
+    assert shaped[0] == pytest.approx(0.45)
+    assert scaled[0] == pytest.approx(1.35)
+    assert info["start_accel_floor_raw"] == pytest.approx(0.45)
+    assert info["start_accel_floor_applied"] is True
 
 
 def test_formal_adaptive_action_envelope_ignores_env_context_even_if_legacy_flag_true():
