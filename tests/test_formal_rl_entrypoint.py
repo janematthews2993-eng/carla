@@ -1718,6 +1718,24 @@ def test_formal_handoff_learning_reset_keeps_loaded_actor_state():
     assert np.allclose(algo.random_action, np.array([0.65, 0.0], dtype=np.float32))
 
 
+def test_formal_actor_start_ignores_critic_bc_warmup_counter():
+    algo = object.__new__(LatentPolicySafetyCriticSlac)
+    algo.learning_steps_sac = 96
+    algo.formal_online_sac_updates = 0
+    algo.formal_actor_update_start_steps = 64
+    algo.formal_actor_update_interval = 1
+    algo.formal_actor_q_loss_start_scale = 0.35
+    algo.formal_actor_q_loss_ramp_steps = 20000
+
+    assert algo._should_update_actor() is False
+    assert algo._formal_actor_q_loss_scale() == pytest.approx(0.35)
+
+    algo.formal_online_sac_updates = 64
+
+    assert algo._should_update_actor() is True
+    assert algo._formal_actor_q_loss_scale() == pytest.approx(0.35)
+
+
 def test_cost_training_disabled_skips_safety_critic_update():
     class DummyBuffer:
         def sample_sac(self, batch_size):

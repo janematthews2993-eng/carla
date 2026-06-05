@@ -661,6 +661,7 @@ class Trainer:
             "pygame_process_alive",
             "cost_training_enabled",
             "learning_steps_sac",
+            "formal_online_sac_updates",
             "learning_steps_latent",
             "env_step_wall_time_s",
             "env_steps_per_second",
@@ -1873,6 +1874,9 @@ class Trainer:
                 if hasattr(self.algo, name)
             },
             "learning_steps_sac": int(getattr(self.algo, "learning_steps_sac", 0)),
+            "formal_online_sac_updates": int(
+                getattr(self.algo, "formal_online_sac_updates", 0)
+            ),
             "random_action": np.array(
                 getattr(self.algo, "random_action", []),
                 dtype=np.float32,
@@ -1912,6 +1916,9 @@ class Trainer:
             if hasattr(self.algo, name):
                 getattr(self.algo, name).load_state_dict(scheduler_state)
         self.algo.learning_steps_sac = int(state.get("learning_steps_sac", 0))
+        self.algo.formal_online_sac_updates = int(
+            state.get("formal_online_sac_updates", 0)
+        )
         if "random_action" in state:
             self.algo.random_action = np.array(
                 state["random_action"],
@@ -1937,6 +1944,9 @@ class Trainer:
         self._restore_optimizers(state)
         self._restore_schedulers(state)
         self.algo.learning_steps_sac = int(state.get("learning_steps_sac", 0))
+        self.algo.formal_online_sac_updates = int(
+            state.get("formal_online_sac_updates", 0)
+        )
         if "random_action" in state:
             self.algo.random_action = np.array(
                 state["random_action"],
@@ -1953,6 +1963,9 @@ class Trainer:
             {
                 "reason": "envmodel_handoff_actor_fresh_formal_optimizer",
                 "kept_models": True,
+                "formal_online_sac_updates": int(
+                    getattr(self.algo, "formal_online_sac_updates", 0)
+                ),
             },
         )
 
@@ -2040,6 +2053,9 @@ class Trainer:
             getattr(self.algo, "cost_training_enabled", False)
         )
         info["learning_steps_sac"] = int(getattr(self.algo, "learning_steps_sac", 0))
+        info["formal_online_sac_updates"] = int(
+            getattr(self.algo, "formal_online_sac_updates", 0)
+        )
         info["learning_steps_latent"] = int(getattr(self.algo, "learning_steps_latent", 0))
         lr_fields = {
             "actor_lr": "optim_actor",
@@ -2690,6 +2706,9 @@ class Trainer:
             },
             "buffer": self.algo.buffer,
             "learning_steps_sac": self.algo.learning_steps_sac,
+            "formal_online_sac_updates": int(
+                getattr(self.algo, "formal_online_sac_updates", 0)
+            ),
             "learning_steps_latent": self.algo.learning_steps_latent,
             "random_action": np.array(self.algo.random_action, copy=True),
             "epoch_costreturns": list(self.algo.epoch_costreturns),
@@ -2749,6 +2768,12 @@ class Trainer:
 
     def _restore_training_counters(self, state):
         self.algo.learning_steps_sac = state.get("learning_steps_sac", self.algo.learning_steps_sac)
+        self.algo.formal_online_sac_updates = int(
+            state.get(
+                "formal_online_sac_updates",
+                getattr(self.algo, "formal_online_sac_updates", 0),
+            )
+        )
         self.algo.learning_steps_latent = state.get("learning_steps_latent", self.algo.learning_steps_latent)
         self.algo.random_action = state.get("random_action", self.algo.random_action)
         self.algo.epoch_costreturns = state.get("epoch_costreturns", self.algo.epoch_costreturns)

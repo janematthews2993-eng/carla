@@ -983,6 +983,7 @@ class SafetyCriticSlacAlgorithm:
             int(formal_actor_q_loss_ramp_steps),
         )
         self.last_formal_actor_q_loss_scale = self.formal_actor_q_loss_start_scale
+        self.formal_online_sac_updates = 0
 
         self.epoch_costreturns = []
         self.epoch_rewardreturns = []
@@ -1441,11 +1442,14 @@ class SafetyCriticSlacAlgorithm:
         return effective_lagrange * cost_value
 
     def _should_update_actor(self):
+        formal_update_step = int(
+            getattr(self, "formal_online_sac_updates", self.learning_steps_sac)
+        )
         return (
-            int(self.learning_steps_sac)
+            formal_update_step
             >= max(0, int(getattr(self, "formal_actor_update_start_steps", 0)))
             and
-            int(self.learning_steps_sac)
+            formal_update_step
             % max(1, int(getattr(self, "formal_actor_update_interval", 1)))
             == 0
         )
@@ -1466,7 +1470,10 @@ class SafetyCriticSlacAlgorithm:
                 0,
                 int(getattr(self, "formal_actor_update_start_steps", 0)),
             )
-            progress = max(0.0, float(self.learning_steps_sac - actor_start))
+            formal_update_step = int(
+                getattr(self, "formal_online_sac_updates", self.learning_steps_sac)
+            )
+            progress = max(0.0, float(formal_update_step - actor_start))
             ramp = min(1.0, progress / float(ramp_steps))
             scale = start_scale + (1.0 - start_scale) * ramp
         self.last_formal_actor_q_loss_scale = float(scale)
@@ -1621,6 +1628,9 @@ class SafetyCriticSlacAlgorithm:
 
     def update_sac(self, writer):
         self.learning_steps_sac += 1
+        self.formal_online_sac_updates = int(
+            getattr(self, "formal_online_sac_updates", 0)
+        ) + 1
         self.last_actor_update_applied = False
         self.last_critic_update_applied = False
         if not self._should_update_critic():
@@ -2117,6 +2127,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             int(formal_actor_q_loss_ramp_steps),
         )
         self.last_formal_actor_q_loss_scale = self.formal_actor_q_loss_start_scale
+        self.formal_online_sac_updates = 0
         self.formal_random_min_normalized_accel = float(
             np.clip(float(formal_random_min_normalized_accel), -1.0, 1.0)
         )
@@ -2280,11 +2291,14 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             )
 
     def _should_update_actor(self):
+        formal_update_step = int(
+            getattr(self, "formal_online_sac_updates", self.learning_steps_sac)
+        )
         return (
-            int(self.learning_steps_sac)
+            formal_update_step
             >= max(0, int(getattr(self, "formal_actor_update_start_steps", 0)))
             and
-            int(self.learning_steps_sac)
+            formal_update_step
             % max(1, int(getattr(self, "formal_actor_update_interval", 1)))
             == 0
         )
@@ -3090,6 +3104,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
 
     def update_sac(self, writer):
         self.learning_steps_sac += 1
+        self.formal_online_sac_updates = int(
+            getattr(self, "formal_online_sac_updates", 0)
+        ) + 1
         self.last_actor_update_applied = False
         self.last_critic_update_applied = False
         if not self._should_update_critic():
