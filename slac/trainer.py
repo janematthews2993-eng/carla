@@ -1373,7 +1373,17 @@ class Trainer:
                 or reason_prefix == "early_short_failure_action_collapse"
                 or reason_prefix.startswith("recent_short_failure")
             ):
-                cooldown_steps = max(cooldown_steps, self.action_repeat * 64)
+                action_repeat = max(
+                    1,
+                    int(
+                        getattr(
+                            self,
+                            "action_repeat",
+                            getattr(self.algo, "action_repeat", 1),
+                        )
+                    ),
+                )
+                cooldown_steps = action_repeat * 64
             allow_actor_updates_during_guard = (
                 reason_prefix == "recent_short_failure_recovery_prior"
                 and recent_short_bad_rate < 0.95

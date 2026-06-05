@@ -261,11 +261,17 @@ def test_train_env_model_environment_params_apply_smooth_collection_overrides():
     expected_learning_steps = train_env_model.USER_INITIAL_LEARNING_STEPS
     expected_num_steps = expected_collection_steps + expected_learning_steps
 
-    assert expected_collection_steps == 5000
-    assert expected_learning_steps == 10000
+    assert expected_collection_steps == envcfg.USER_ENV_MODEL_INITIAL_COLLECTION_STEPS
+    assert expected_learning_steps == envcfg.USER_ENV_MODEL_INITIAL_LEARNING_STEPS
     assert train_env_model.USER_NUM_EVAL_EPISODES == 3
-    assert train_env_model.USER_TRAIN_STEPS_PER_ITER == 4
-    assert train_env_model.USER_ENV_STEPS_PER_TRAIN_STEP == 2
+    assert (
+        train_env_model.USER_TRAIN_STEPS_PER_ITER
+        == envcfg.USER_SLAC_TRAIN_STEPS_PER_ITER
+    )
+    assert (
+        train_env_model.USER_ENV_STEPS_PER_TRAIN_STEP
+        == envcfg.USER_SLAC_ENV_STEPS_PER_TRAIN_STEP
+    )
     assert train_env_model.ENV_MODEL_INTERNAL_PROGRESS_STEPS == expected_num_steps
     assert train_env_model.USER_OUTPUT_ROOT == envcfg.USER_ENV_MODEL_DIR
     assert train_env_model.USER_RUNTIME_LOG_ROOT == os.path.join(
