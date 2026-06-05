@@ -110,6 +110,12 @@ USER_FORMAL_CRITIC_UPDATE_INTERVAL = USER_RUNTIME_CONFIG[
 USER_FORMAL_LATENT_UPDATE_INTERVAL = USER_RUNTIME_CONFIG[
     "formal_latent_update_interval"
 ]
+USER_FORMAL_ACTOR_Q_LOSS_START_SCALE = USER_RUNTIME_CONFIG[
+    "formal_actor_q_loss_start_scale"
+]
+USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS = USER_RUNTIME_CONFIG[
+    "formal_actor_q_loss_ramp_steps"
+]
 USER_FORMAL_POLICY_LOG_STD_RESET = USER_RUNTIME_CONFIG["formal_policy_log_std_reset"]
 USER_FORMAL_POLICY_MEAN_RESET = USER_RUNTIME_CONFIG["formal_policy_mean_reset"]
 USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = USER_RUNTIME_CONFIG[
@@ -631,6 +637,36 @@ def _validate_formal_rl_static_locks():
         if latent_update_interval < 1:
             errors.append(
                 f"{label}.formal_latent_update_interval={latent_update_interval}"
+            )
+        try:
+            actor_q_loss_start_scale = float(
+                config.get("formal_actor_q_loss_start_scale", 1.0)
+            )
+        except (TypeError, ValueError):
+            errors.append(
+                f"{label}.formal_actor_q_loss_start_scale="
+                f"{config.get('formal_actor_q_loss_start_scale')!r}"
+            )
+            continue
+        if not 0.0 < actor_q_loss_start_scale <= 1.0:
+            errors.append(
+                f"{label}.formal_actor_q_loss_start_scale="
+                f"{actor_q_loss_start_scale}"
+            )
+        try:
+            actor_q_loss_ramp_steps = int(
+                config.get("formal_actor_q_loss_ramp_steps", 0)
+            )
+        except (TypeError, ValueError):
+            errors.append(
+                f"{label}.formal_actor_q_loss_ramp_steps="
+                f"{config.get('formal_actor_q_loss_ramp_steps')!r}"
+            )
+            continue
+        if actor_q_loss_ramp_steps < 0:
+            errors.append(
+                f"{label}.formal_actor_q_loss_ramp_steps="
+                f"{actor_q_loss_ramp_steps}"
             )
         try:
             visual_pump_max_fps = float(
@@ -1374,7 +1410,9 @@ def _print_formal_rl_startup_banner(metadata):
         f"batch_size_latent={USER_BATCH_SIZE_LATENT} "
         f"lr_sac={USER_LR_SAC} actor_lr={USER_LR_SAC * USER_FORMAL_ACTOR_LR_SCALE} "
         f"lr_latent={USER_LR_LATENT} "
-        f"start_alpha={USER_START_ALPHA}"
+        f"start_alpha={USER_START_ALPHA} "
+        f"actor_q_loss_start_scale={USER_FORMAL_ACTOR_Q_LOSS_START_SCALE} "
+        f"actor_q_loss_ramp_steps={USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS}"
     )
     print(
         "FORMAL_VISUAL_PUMP="
@@ -1436,6 +1474,8 @@ def _print_formal_rl_startup_banner(metadata):
     print(f"FORMAL_ACTOR_UPDATE_INTERVAL={USER_FORMAL_ACTOR_UPDATE_INTERVAL}")
     print(f"FORMAL_CRITIC_UPDATE_INTERVAL={USER_FORMAL_CRITIC_UPDATE_INTERVAL}")
     print(f"FORMAL_LATENT_UPDATE_INTERVAL={USER_FORMAL_LATENT_UPDATE_INTERVAL}")
+    print(f"FORMAL_ACTOR_Q_LOSS_START_SCALE={USER_FORMAL_ACTOR_Q_LOSS_START_SCALE}")
+    print(f"FORMAL_ACTOR_Q_LOSS_RAMP_STEPS={USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS}")
     print(f"FORMAL_POLICY_LOG_STD_RESET={USER_FORMAL_POLICY_LOG_STD_RESET}")
     print(f"FORMAL_POLICY_MEAN_RESET={USER_FORMAL_POLICY_MEAN_RESET}")
     print(
@@ -1516,6 +1556,10 @@ def _run_formal_rl_preflight(argv=None):
         f"{USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT} "
         "formal_actor_update_start_steps="
         f"{USER_FORMAL_ACTOR_UPDATE_START_STEPS} "
+        "formal_actor_q_loss_start_scale="
+        f"{USER_FORMAL_ACTOR_Q_LOSS_START_SCALE} "
+        "formal_actor_q_loss_ramp_steps="
+        f"{USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS} "
         f"formal_policy_log_std_reset={USER_FORMAL_POLICY_LOG_STD_RESET} "
         f"formal_policy_mean_reset={USER_FORMAL_POLICY_MEAN_RESET} "
         f"formal_actor_health_guard_enabled={USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED} "

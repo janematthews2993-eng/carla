@@ -622,6 +622,9 @@ class Trainer:
             "formal_actor_update_interval",
             "formal_critic_update_interval",
             "formal_latent_update_interval",
+            "formal_actor_q_loss_start_scale",
+            "formal_actor_q_loss_ramp_steps",
+            "formal_actor_q_loss_scale",
             "formal_actor_updated_this_step",
             "formal_critic_updates_this_step",
             "formal_latent_updates_this_step",
@@ -1983,6 +1986,15 @@ class Trainer:
         )
         info["formal_latent_update_interval"] = int(
             getattr(self.algo, "formal_latent_update_interval", 1)
+        )
+        info["formal_actor_q_loss_start_scale"] = float(
+            getattr(self.algo, "formal_actor_q_loss_start_scale", 1.0)
+        )
+        info["formal_actor_q_loss_ramp_steps"] = int(
+            getattr(self.algo, "formal_actor_q_loss_ramp_steps", 0)
+        )
+        info["formal_actor_q_loss_scale"] = float(
+            getattr(self.algo, "last_formal_actor_q_loss_scale", 1.0)
         )
         policy_log_std_reset = getattr(self, "formal_policy_log_std_reset", None)
         if policy_log_std_reset is not None:
@@ -4397,6 +4409,9 @@ class Trainer:
             ),
             "train/formal_actor_update_interval": info.get(
                 "formal_actor_update_interval"
+            ),
+            "train/formal_actor_q_loss_scale": info.get(
+                "formal_actor_q_loss_scale"
             ),
             "train/formal_actor_updated_this_step": float(
                 info.get("formal_actor_updated_this_step", False)

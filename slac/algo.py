@@ -351,6 +351,11 @@ class SlacAlgorithm:
         
         if self.learning_steps_sac % self.record_interval == 0:
             writer.add_scalar(LOSS_ACTOR, loss_actor.item(), self.learning_steps_sac)
+            writer.add_scalar(
+                "loss/actor_q_loss_scale",
+                float(getattr(self, "last_formal_actor_q_loss_scale", 1.0)),
+                self.learning_steps_sac,
+            )
             writer.add_scalar(LOSS_ALPHA, loss_alpha.item(), self.learning_steps_sac)
             writer.add_scalar(STATS_ALPHA, self.alpha.item(), self.learning_steps_sac)
             writer.add_scalar(STATS_ENTROPY, entropy.item(), self.learning_steps_sac)
@@ -703,6 +708,8 @@ class SafetyCriticSlacAlgorithm:
         formal_actor_update_interval=1,
         formal_critic_update_interval=1,
         formal_latent_update_interval=1,
+        formal_actor_q_loss_start_scale=1.0,
+        formal_actor_q_loss_ramp_steps=0,
     ):
         np.random.seed(seed)
         self.rng = np.random.default_rng(seed)
@@ -860,6 +867,14 @@ class SafetyCriticSlacAlgorithm:
             1,
             int(formal_latent_update_interval),
         )
+        self.formal_actor_q_loss_start_scale = float(
+            np.clip(float(formal_actor_q_loss_start_scale), 1e-6, 1.0)
+        )
+        self.formal_actor_q_loss_ramp_steps = max(
+            0,
+            int(formal_actor_q_loss_ramp_steps),
+        )
+        self.last_formal_actor_q_loss_scale = self.formal_actor_q_loss_start_scale
 
         self.epoch_costreturns = []
         self.epoch_rewardreturns = []
@@ -1269,6 +1284,28 @@ class SafetyCriticSlacAlgorithm:
             == 0
         )
 
+    def _formal_actor_q_loss_scale(self):
+        start_scale = float(
+            np.clip(
+                float(getattr(self, "formal_actor_q_loss_start_scale", 1.0)),
+                1e-6,
+                1.0,
+            )
+        )
+        ramp_steps = max(0, int(getattr(self, "formal_actor_q_loss_ramp_steps", 0)))
+        if ramp_steps <= 0:
+            scale = 1.0
+        else:
+            actor_start = max(
+                0,
+                int(getattr(self, "formal_actor_update_start_steps", 0)),
+            )
+            progress = max(0.0, float(self.learning_steps_sac - actor_start))
+            ramp = min(1.0, progress / float(ramp_steps))
+            scale = start_scale + (1.0 - start_scale) * ramp
+        self.last_formal_actor_q_loss_scale = float(scale)
+        return scale
+
     def _should_update_critic(self):
         return (
             int(self.learning_steps_sac)
@@ -1501,11 +1538,11 @@ class SafetyCriticSlacAlgorithm:
         else:
             cost_penalty = 0.0
 
-        loss_actor = -torch.mean(
+        loss_actor_base = -torch.mean(
             torch.min(q1, q2) - self.alpha * log_pi - cost_penalty,
             dim=0,
         )
-        loss_actor_base = loss_actor
+        loss_actor = self._formal_actor_q_loss_scale() * loss_actor_base
         loss_prior = torch.zeros((), device=loss_actor.device, dtype=loss_actor.dtype)
 
         self.optim_actor.zero_grad()
@@ -1637,6 +1674,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         formal_actor_update_interval=1,
         formal_critic_update_interval=1,
         formal_latent_update_interval=1,
+        formal_actor_q_loss_start_scale=1.0,
+        formal_actor_q_loss_ramp_steps=0,
         formal_random_min_normalized_accel=0.25,
         formal_random_max_normalized_accel=0.60,
         formal_random_steer_limit=0.45,
@@ -1796,6 +1835,14 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             1,
             int(formal_latent_update_interval),
         )
+        self.formal_actor_q_loss_start_scale = float(
+            np.clip(float(formal_actor_q_loss_start_scale), 1e-6, 1.0)
+        )
+        self.formal_actor_q_loss_ramp_steps = max(
+            0,
+            int(formal_actor_q_loss_ramp_steps),
+        )
+        self.last_formal_actor_q_loss_scale = self.formal_actor_q_loss_start_scale
         self.formal_random_min_normalized_accel = float(
             np.clip(float(formal_random_min_normalized_accel), -1.0, 1.0)
         )
@@ -2604,7 +2651,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             replay_prior_action,
             include_replay_mse=self.formal_online_replay_action_prior,
         )
-        loss_actor = loss_actor_base + loss_prior
+        loss_actor = self._formal_actor_q_loss_scale() * loss_actor_base + loss_prior
 
         self.optim_actor.zero_grad()
         loss_actor.backward(retain_graph=False)
@@ -2632,6 +2679,11 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             writer.add_scalar(LOSS_ACTOR, loss_actor.item(), self.learning_steps_sac)
             writer.add_scalar("loss/actor_base", loss_actor_base.item(), self.learning_steps_sac)
             writer.add_scalar("loss/actor_action_prior", loss_prior.item(), self.learning_steps_sac)
+            writer.add_scalar(
+                "loss/actor_q_loss_scale",
+                float(getattr(self, "last_formal_actor_q_loss_scale", 1.0)),
+                self.learning_steps_sac,
+            )
             writer.add_scalar(LOSS_ALPHA, loss_alpha.item(), self.learning_steps_sac)
             writer.add_scalar(STATS_ALPHA, self.alpha.item(), self.learning_steps_sac)
             writer.add_scalar(STATS_ENTROPY, entropy.item(), self.learning_steps_sac)

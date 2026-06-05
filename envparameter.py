@@ -209,7 +209,7 @@ USER_ENV_MODEL_DIR = os.path.join(USER_ENV_MODEL_PARENT_DIR, USER_ENV_MODEL_NAME
 # split 训练入口唯一运行/SLAC 契约参数
 # ------------------------------------------------------------------------------
 # train_env_model.py 与 train_ego_rl.py 禁止直接配置以下参数；只能从本文件读取。
-USER_TRAINING_CONTRACT_SCHEMA_VERSION = 16
+USER_TRAINING_CONTRACT_SCHEMA_VERSION = 17
 USER_TRAINING_RUN_NAME = "active"
 USER_ENV_MODEL_RUN_NAME = "envmodel"
 USER_TRAINING_OUTPUT_ROOT = os.path.join(PROJECT_ROOT, "training_runs")
@@ -248,9 +248,9 @@ USER_SLAC_HIDDEN_UNITS = (256, 256)
 USER_SLAC_BATCH_SIZE_LATENT = 32
 USER_SLAC_BATCH_SIZE_SAC = 160
 USER_SLAC_LR_SAC = 3.0e-4
-USER_SLAC_FORMAL_ACTOR_LR_SCALE = 0.025
+USER_SLAC_FORMAL_ACTOR_LR_SCALE = 0.010
 USER_SLAC_LR_LATENT = 1e-4
-USER_SLAC_START_ALPHA = 1.2e-1
+USER_SLAC_START_ALPHA = 6.0e-2
 USER_SLAC_START_LAGRANGE = 7.0e-2
 USER_SLAC_LR_LAGRANGE = 8.0e-4
 USER_SLAC_BUDGET = 100.0
@@ -267,8 +267,8 @@ USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL = -1.00
 USER_FORMAL_RANDOM_MAX_NORMALIZED_ACCEL = 1.00
 USER_FORMAL_RANDOM_STEER_LIMIT = 1.00
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
-USER_FORMAL_BC_WARMUP_UPDATES = 16
-USER_FORMAL_CRITIC_WARMUP_UPDATES = 32
+USER_FORMAL_BC_WARMUP_UPDATES = 48
+USER_FORMAL_CRITIC_WARMUP_UPDATES = 96
 USER_FORMAL_ACTION_WARMUP_STEPS = 0
 USER_FORMAL_INITIAL_STEER_LIMIT = 1.00
 USER_FORMAL_STEER_LIMIT = 1.00
@@ -276,18 +276,20 @@ USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.00
 USER_FORMAL_STEER_THROTTLE_CAP = 1.00
 USER_FORMAL_MIN_START_ACCEL = 0.00
 USER_FORMAL_MIN_START_ACCEL_STEPS = 0
-USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.16
-USER_FORMAL_BC_LOSS_WEIGHT = 0.45
-USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT = 0.35
+USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.38
+USER_FORMAL_BC_LOSS_WEIGHT = 0.75
+USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT = 1.25
 USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = True
 USER_FORMAL_ADAPTIVE_ACTION_ENVELOPE = False
 USER_FREEZE_LATENT_DURING_FORMAL_RL = False
-USER_FORMAL_ACTOR_UPDATE_START_STEPS = 128
+USER_FORMAL_ACTOR_UPDATE_START_STEPS = 4096
 USER_FORMAL_ACTOR_UPDATE_INTERVAL = 1
 USER_FORMAL_CRITIC_UPDATE_INTERVAL = 1
 USER_FORMAL_LATENT_UPDATE_INTERVAL = 128
-USER_FORMAL_POLICY_LOG_STD_RESET = -1.35
-USER_FORMAL_POLICY_MEAN_RESET = (0.46, 0.0)
+USER_FORMAL_POLICY_LOG_STD_RESET = -1.85
+USER_FORMAL_POLICY_MEAN_RESET = (0.50, 0.0)
+USER_FORMAL_ACTOR_Q_LOSS_START_SCALE = 0.08
+USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS = 40000
 USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = False
 USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 384
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 128
@@ -314,7 +316,7 @@ USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.58
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
 # envmodel 契约版本：正式 RL 只接受匹配该 schema 的环境模型契约。
-USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 19
+USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 20
 
 # 是否允许旧版 envmodel 契约：False 表示旧契约直接报错，避免静默不一致。
 USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
@@ -953,6 +955,8 @@ def _shared_runtime_training_contract():
         "formal_actor_update_interval": USER_FORMAL_ACTOR_UPDATE_INTERVAL,
         "formal_critic_update_interval": USER_FORMAL_CRITIC_UPDATE_INTERVAL,
         "formal_latent_update_interval": USER_FORMAL_LATENT_UPDATE_INTERVAL,
+        "formal_actor_q_loss_start_scale": USER_FORMAL_ACTOR_Q_LOSS_START_SCALE,
+        "formal_actor_q_loss_ramp_steps": USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS,
         "formal_action_warmup_steps": USER_FORMAL_ACTION_WARMUP_STEPS,
         "formal_initial_steer_limit": USER_FORMAL_INITIAL_STEER_LIMIT,
         "formal_steer_limit": USER_FORMAL_STEER_LIMIT,
@@ -2383,6 +2387,12 @@ def make_algorithm_config(phase, runtime_config):
             "formal_actor_health_guard_cooldown_sac_steps",
             768,
         ),
+        "formal_actor_q_loss_start_scale": _runtime_optional(
+            runtime_config, "formal_actor_q_loss_start_scale", 1.0
+        ),
+        "formal_actor_q_loss_ramp_steps": _runtime_optional(
+            runtime_config, "formal_actor_q_loss_ramp_steps", 0
+        ),
         "formal_policy_log_std_reset": _runtime_optional(
             runtime_config, "formal_policy_log_std_reset", None
         ),
@@ -2602,6 +2612,8 @@ RL_ALGORITHM_CONTRACT_KEYS = (
     "formal_actor_update_interval",
     "formal_critic_update_interval",
     "formal_latent_update_interval",
+    "formal_actor_q_loss_start_scale",
+    "formal_actor_q_loss_ramp_steps",
     "formal_action_warmup_steps",
     "formal_initial_steer_limit",
     "formal_steer_limit",

@@ -210,7 +210,7 @@ def test_collection_environment_config_lives_in_envparameter():
     )
     assert envcfg.USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M == pytest.approx(2.20)
     assert envcfg.USER_COLLECTION_RECOVERY_YAW_RAD == pytest.approx(0.75)
-    assert envcfg.USER_COLLECTION_RECOVERY_MIN_SPEED_MPS == pytest.approx(0.80)
+    assert envcfg.USER_COLLECTION_RECOVERY_MIN_SPEED_MPS == pytest.approx(1.20)
     assert envcfg.USER_COLLECTION_RECOVERY_PROGRESS_EPSILON_M == pytest.approx(0.06)
     assert envcfg.USER_COLLECTION_RECOVERY_LATCH_STEPS == 12
     assert envcfg.USER_COLLECTION_RECOVERY_THROTTLE_FLOOR == pytest.approx(
@@ -218,7 +218,7 @@ def test_collection_environment_config_lives_in_envparameter():
             "env_model", envcfg.make_env_model_runtime_config()
         )["collection_recovery_throttle_floor"]
     )
-    assert envcfg.USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS == 80
+    assert envcfg.USER_COLLECTION_STALLED_TERMINAL_GRACE_STEPS == 40
     assert envcfg.USER_COLLECTION_MIN_THROTTLE_WHEN_SLOW == pytest.approx(
         envcfg.make_environment_params(
             "env_model", envcfg.make_env_model_runtime_config()
@@ -249,8 +249,8 @@ def test_collection_environment_config_lives_in_envparameter():
             "env_model", envcfg.make_env_model_runtime_config()
         )["collection_pid_noise_brake_cap"]
     )
-    assert envcfg.USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS == 12
-    assert envcfg.USER_OFFROAD_TERMINAL_GRACE_STEPS == 12
+    assert envcfg.USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS == 0
+    assert envcfg.USER_OFFROAD_TERMINAL_GRACE_STEPS == 0
 
 
 def test_train_env_model_environment_params_apply_smooth_collection_overrides():
@@ -676,10 +676,18 @@ def test_envmodel_and_formal_rl_share_carla_signature_and_download_speed():
 
     assert envmodel_params["download_supervision_reward_cost"] is False
     assert envmodel_params["download_speed_match_mode"] == "physical_equivalent_mps"
-    assert envmodel_params["target_speed_mps"] == pytest.approx(20.0 / 3.6)
-    assert envmodel_params["desired_speed"] == pytest.approx(20.0 / 3.6)
-    assert envmodel_params["pid_target_speed_mps"] == pytest.approx(20.0 / 3.6)
-    assert envmodel_params["cost_desired_speed_mps"] == pytest.approx(21.0 / 3.6)
+    assert envmodel_params["target_speed_mps"] == pytest.approx(
+        envcfg.USER_FORMAL_RL_EGO_TARGET_SPEED_MPS
+    )
+    assert envmodel_params["desired_speed"] == pytest.approx(
+        envcfg.USER_FORMAL_RL_EGO_TARGET_SPEED_MPS
+    )
+    assert envmodel_params["pid_target_speed_mps"] == pytest.approx(
+        envcfg.USER_FORMAL_RL_EGO_TARGET_SPEED_MPS
+    )
+    assert envmodel_params["cost_desired_speed_mps"] == pytest.approx(
+        envcfg.USER_FORMAL_RL_COST_DESIRED_SPEED_MPS
+    )
     assert envmodel_params["tm_speed_difference"] == pytest.approx(0.0)
     assert envmodel_params["tm_target_speed_mps"] is None
     assert envmodel_params["tm_npc_ignore_lights_percentage"] == pytest.approx(80.0)

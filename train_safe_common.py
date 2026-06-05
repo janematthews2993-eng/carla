@@ -550,6 +550,12 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "formal_latent_update_interval": int(
                     config.get("formal_latent_update_interval", 1)
                 ),
+                "formal_actor_q_loss_start_scale": float(
+                    config.get("formal_actor_q_loss_start_scale", 1.0)
+                ),
+                "formal_actor_q_loss_ramp_steps": int(
+                    config.get("formal_actor_q_loss_ramp_steps", 0)
+                ),
                 "train_steps_per_iter": int(config["train_steps_per_iter"]),
                 "env_steps_per_train_step": int(config["env_steps_per_train_step"]),
                 "raw_max_time_episode": int(env_params["max_time_episode"]),
@@ -982,6 +988,17 @@ def _validate_split_training_entrypoint_config(args, config):
             )
         if bool(config.get("freeze_latent_during_formal_rl", False)):
             raise ValueError("train_env_model.py must not carry formal RL freeze config.")
+        actor_q_loss_start_scale = float(
+            config.get("formal_actor_q_loss_start_scale", 1.0)
+        )
+        if actor_q_loss_start_scale <= 0.0 or actor_q_loss_start_scale > 1.0:
+            raise ValueError(
+                "train_env_model.py formal_actor_q_loss_start_scale must be in (0, 1]."
+            )
+        if int(config.get("formal_actor_q_loss_ramp_steps", 0)) < 0:
+            raise ValueError(
+                "train_env_model.py formal_actor_q_loss_ramp_steps must be >= 0."
+            )
         return
     if phase == "formal_rl":
         if int(config["initial_collection_steps"]) != 0:
@@ -1110,6 +1127,17 @@ def _validate_split_training_entrypoint_config(args, config):
         if int(config.get("formal_latent_update_interval", 1)) < 1:
             raise ValueError(
                 "train_ego_rl.py formal_latent_update_interval must be >= 1."
+            )
+        actor_q_loss_start_scale = float(
+            config.get("formal_actor_q_loss_start_scale", 1.0)
+        )
+        if actor_q_loss_start_scale <= 0.0 or actor_q_loss_start_scale > 1.0:
+            raise ValueError(
+                "train_ego_rl.py formal_actor_q_loss_start_scale must be in (0, 1]."
+            )
+        if int(config.get("formal_actor_q_loss_ramp_steps", 0)) < 0:
+            raise ValueError(
+                "train_ego_rl.py formal_actor_q_loss_ramp_steps must be >= 0."
             )
         if int(config.get("formal_actor_update_interval", 1)) < int(
             config.get("formal_critic_update_interval", 1)
@@ -1408,6 +1436,12 @@ def _run_scenario(args, scenario, device):
         ),
         formal_latent_update_interval=int(
             config.get("formal_latent_update_interval", 1)
+        ),
+        formal_actor_q_loss_start_scale=float(
+            config.get("formal_actor_q_loss_start_scale", 1.0)
+        ),
+        formal_actor_q_loss_ramp_steps=int(
+            config.get("formal_actor_q_loss_ramp_steps", 0)
         ),
         formal_random_min_normalized_accel=float(
             config.get("formal_random_min_normalized_accel", 0.45)
