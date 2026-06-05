@@ -58,6 +58,15 @@ USER_FORMAL_ACTOR_Q_LOSS_START_SCALE = USER_RUNTIME_CONFIG[
 USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS = USER_RUNTIME_CONFIG[
     "formal_actor_q_loss_ramp_steps"
 ]
+USER_FORMAL_BC_QUALITY_WEIGHT_ENABLED = USER_RUNTIME_CONFIG[
+    "formal_bc_quality_weight_enabled"
+]
+USER_FORMAL_BC_QUALITY_REWARD_BONUS = USER_RUNTIME_CONFIG[
+    "formal_bc_quality_reward_bonus"
+]
+USER_FORMAL_BC_QUALITY_COST_SCALE = USER_RUNTIME_CONFIG[
+    "formal_bc_quality_cost_scale"
+]
 USER_CONSOLE_PROGRESS_ONLY = USER_RUNTIME_CONFIG["console_progress_only"]
 USER_ENV_MODEL_DIR = envcfg.USER_ENV_MODEL_DIR
 ENV_MODEL_ENTRYPOINT_SCRIPT = "train_env_model.py"
@@ -149,7 +158,10 @@ def _print_env_model_startup_banner():
         f"formal_actor_interval={USER_FORMAL_ACTOR_UPDATE_INTERVAL} "
         f"formal_latent_interval={USER_FORMAL_LATENT_UPDATE_INTERVAL} "
         f"formal_actor_q_loss_start_scale={USER_FORMAL_ACTOR_Q_LOSS_START_SCALE} "
-        f"formal_actor_q_loss_ramp_steps={USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS}"
+        f"formal_actor_q_loss_ramp_steps={USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS} "
+        f"formal_bc_quality_weight_enabled={USER_FORMAL_BC_QUALITY_WEIGHT_ENABLED} "
+        f"formal_bc_quality_reward_bonus={USER_FORMAL_BC_QUALITY_REWARD_BONUS} "
+        f"formal_bc_quality_cost_scale={USER_FORMAL_BC_QUALITY_COST_SCALE}"
     )
     print(
         "BOUNDARY_TERMINAL="

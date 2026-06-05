@@ -701,6 +701,12 @@ class SafetyCriticSlacAlgorithm:
         formal_min_start_accel_steps=0,
         formal_action_prior_weight=0.0,
         formal_bc_loss_weight=1.0,
+        formal_bc_quality_weight_enabled=False,
+        formal_bc_quality_reward_scale=400.0,
+        formal_bc_quality_reward_bonus=0.0,
+        formal_bc_quality_cost_scale=80.0,
+        formal_bc_quality_min_weight=0.1,
+        formal_bc_quality_max_weight=5.0,
         formal_replay_action_prior_mse_weight=0.25,
         formal_online_replay_action_prior=False,
         formal_adaptive_action_envelope=False,
@@ -841,6 +847,29 @@ class SafetyCriticSlacAlgorithm:
         self.formal_min_start_accel_steps = max(0, int(formal_min_start_accel_steps))
         self.formal_action_prior_weight = max(0.0, float(formal_action_prior_weight))
         self.formal_bc_loss_weight = max(0.0, float(formal_bc_loss_weight))
+        self.formal_bc_quality_weight_enabled = bool(
+            formal_bc_quality_weight_enabled
+        )
+        self.formal_bc_quality_reward_scale = max(
+            1e-6,
+            float(formal_bc_quality_reward_scale),
+        )
+        self.formal_bc_quality_reward_bonus = max(
+            0.0,
+            float(formal_bc_quality_reward_bonus),
+        )
+        self.formal_bc_quality_cost_scale = max(
+            1e-6,
+            float(formal_bc_quality_cost_scale),
+        )
+        self.formal_bc_quality_min_weight = max(
+            1e-6,
+            float(formal_bc_quality_min_weight),
+        )
+        self.formal_bc_quality_max_weight = max(
+            self.formal_bc_quality_min_weight,
+            float(formal_bc_quality_max_weight),
+        )
         self.formal_replay_action_prior_mse_weight = max(
             0.0,
             float(formal_replay_action_prior_mse_weight),
@@ -1667,6 +1696,12 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         formal_min_start_accel_steps=0,
         formal_action_prior_weight=0.0,
         formal_bc_loss_weight=1.0,
+        formal_bc_quality_weight_enabled=False,
+        formal_bc_quality_reward_scale=400.0,
+        formal_bc_quality_reward_bonus=0.0,
+        formal_bc_quality_cost_scale=80.0,
+        formal_bc_quality_min_weight=0.1,
+        formal_bc_quality_max_weight=5.0,
         formal_replay_action_prior_mse_weight=0.25,
         formal_online_replay_action_prior=False,
         formal_adaptive_action_envelope=False,
@@ -1809,6 +1844,29 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.formal_min_start_accel_steps = max(0, int(formal_min_start_accel_steps))
         self.formal_action_prior_weight = max(0.0, float(formal_action_prior_weight))
         self.formal_bc_loss_weight = max(0.0, float(formal_bc_loss_weight))
+        self.formal_bc_quality_weight_enabled = bool(
+            formal_bc_quality_weight_enabled
+        )
+        self.formal_bc_quality_reward_scale = max(
+            1e-6,
+            float(formal_bc_quality_reward_scale),
+        )
+        self.formal_bc_quality_reward_bonus = max(
+            0.0,
+            float(formal_bc_quality_reward_bonus),
+        )
+        self.formal_bc_quality_cost_scale = max(
+            1e-6,
+            float(formal_bc_quality_cost_scale),
+        )
+        self.formal_bc_quality_min_weight = max(
+            1e-6,
+            float(formal_bc_quality_min_weight),
+        )
+        self.formal_bc_quality_max_weight = max(
+            self.formal_bc_quality_min_weight,
+            float(formal_bc_quality_max_weight),
+        )
         self.formal_replay_action_prior_mse_weight = max(
             0.0,
             float(formal_replay_action_prior_mse_weight),
@@ -2689,13 +2747,37 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             writer.add_scalar(STATS_ENTROPY, entropy.item(), self.learning_steps_sac)
 
     def update_actor_bc(self, writer):
-        state_, action_, _, _, _ = self.buffer.sample_sac(self.batch_size_sac)
+        state_, action_, reward, _, cost = self.buffer.sample_sac(self.batch_size_sac)
         z, _, replay_action, _, _ = self.prepare_batch(state_, action_)
         target_raw = self._unscale_action_tensor(replay_action.detach())
         actor_output = self.actor.net(z)
         mean, log_std = torch.chunk(actor_output, 2, dim=-1)
         policy_action = torch.tanh(mean)
-        loss_bc = torch.nn.functional.mse_loss(policy_action, target_raw)
+        loss_per_sample = (policy_action - target_raw).pow(2).mean(dim=-1)
+        if bool(getattr(self, "formal_bc_quality_weight_enabled", False)):
+            reward_score = torch.clamp(
+                torch.relu(reward.detach().view(-1))
+                / float(getattr(self, "formal_bc_quality_reward_scale", 400.0)),
+                0.0,
+                1.0,
+            )
+            cost_score = torch.exp(
+                -torch.relu(cost.detach().view(-1))
+                / float(getattr(self, "formal_bc_quality_cost_scale", 80.0))
+            )
+            weights = (
+                1.0
+                + float(getattr(self, "formal_bc_quality_reward_bonus", 0.0))
+                * reward_score
+            ) * cost_score
+            weights = torch.clamp(
+                weights,
+                min=float(getattr(self, "formal_bc_quality_min_weight", 0.1)),
+                max=float(getattr(self, "formal_bc_quality_max_weight", 5.0)),
+            )
+            loss_bc = (loss_per_sample * weights).sum() / weights.sum().clamp_min(1e-6)
+        else:
+            loss_bc = loss_per_sample.mean()
         loss_std = torch.nn.functional.relu(log_std + 3.0).pow(2).mean()
         loss_prior = self._formal_action_prior_loss(
             policy_action,

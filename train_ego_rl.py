@@ -53,6 +53,24 @@ USER_FORMAL_MIN_START_ACCEL_STEPS = USER_RUNTIME_CONFIG[
 ]
 USER_FORMAL_ACTION_PRIOR_WEIGHT = USER_RUNTIME_CONFIG["formal_action_prior_weight"]
 USER_FORMAL_BC_LOSS_WEIGHT = USER_RUNTIME_CONFIG["formal_bc_loss_weight"]
+USER_FORMAL_BC_QUALITY_WEIGHT_ENABLED = USER_RUNTIME_CONFIG[
+    "formal_bc_quality_weight_enabled"
+]
+USER_FORMAL_BC_QUALITY_REWARD_SCALE = USER_RUNTIME_CONFIG[
+    "formal_bc_quality_reward_scale"
+]
+USER_FORMAL_BC_QUALITY_REWARD_BONUS = USER_RUNTIME_CONFIG[
+    "formal_bc_quality_reward_bonus"
+]
+USER_FORMAL_BC_QUALITY_COST_SCALE = USER_RUNTIME_CONFIG[
+    "formal_bc_quality_cost_scale"
+]
+USER_FORMAL_BC_QUALITY_MIN_WEIGHT = USER_RUNTIME_CONFIG[
+    "formal_bc_quality_min_weight"
+]
+USER_FORMAL_BC_QUALITY_MAX_WEIGHT = USER_RUNTIME_CONFIG[
+    "formal_bc_quality_max_weight"
+]
 USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT = USER_RUNTIME_CONFIG[
     "formal_replay_action_prior_mse_weight"
 ]
@@ -570,6 +588,47 @@ def _validate_formal_rl_static_locks():
                 f"{label}.formal_replay_action_prior_mse_weight="
                 f"{replay_prior_mse_weight}"
             )
+        if not isinstance(config.get("formal_bc_quality_weight_enabled", False), bool):
+            errors.append(
+                f"{label}.formal_bc_quality_weight_enabled="
+                f"{config.get('formal_bc_quality_weight_enabled')!r}"
+            )
+        for field in (
+            "formal_bc_quality_reward_scale",
+            "formal_bc_quality_cost_scale",
+            "formal_bc_quality_min_weight",
+            "formal_bc_quality_max_weight",
+        ):
+            try:
+                value = float(config.get(field, 0.0))
+            except (TypeError, ValueError):
+                errors.append(f"{label}.{field}={config.get(field)!r}")
+                continue
+            if value <= 0.0:
+                errors.append(f"{label}.{field}={value}")
+        try:
+            bc_reward_bonus = float(config.get("formal_bc_quality_reward_bonus", 0.0))
+        except (TypeError, ValueError):
+            errors.append(
+                f"{label}.formal_bc_quality_reward_bonus="
+                f"{config.get('formal_bc_quality_reward_bonus')!r}"
+            )
+        else:
+            if bc_reward_bonus < 0.0:
+                errors.append(
+                    f"{label}.formal_bc_quality_reward_bonus={bc_reward_bonus}"
+                )
+        try:
+            bc_min_weight = float(config.get("formal_bc_quality_min_weight", 0.1))
+            bc_max_weight = float(config.get("formal_bc_quality_max_weight", 5.0))
+        except (TypeError, ValueError):
+            pass
+        else:
+            if bc_max_weight < bc_min_weight:
+                errors.append(
+                    f"{label}.formal_bc_quality_max_weight={bc_max_weight} "
+                    f"< formal_bc_quality_min_weight={bc_min_weight}"
+                )
         if not isinstance(config.get("formal_online_replay_action_prior", False), bool):
             errors.append(
                 f"{label}.formal_online_replay_action_prior="
@@ -1466,6 +1525,15 @@ def _print_formal_rl_startup_banner(metadata):
     )
     print(f"FORMAL_ACTION_PRIOR_WEIGHT={USER_FORMAL_ACTION_PRIOR_WEIGHT}")
     print(
+        "FORMAL_BC_QUALITY_WEIGHT="
+        f"enabled={USER_FORMAL_BC_QUALITY_WEIGHT_ENABLED} "
+        f"reward_scale={USER_FORMAL_BC_QUALITY_REWARD_SCALE} "
+        f"reward_bonus={USER_FORMAL_BC_QUALITY_REWARD_BONUS} "
+        f"cost_scale={USER_FORMAL_BC_QUALITY_COST_SCALE} "
+        f"min={USER_FORMAL_BC_QUALITY_MIN_WEIGHT} "
+        f"max={USER_FORMAL_BC_QUALITY_MAX_WEIGHT}"
+    )
+    print(
         "FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT="
         f"{USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT}"
     )
@@ -1552,6 +1620,12 @@ def _run_formal_rl_preflight(argv=None):
         f"formal_min_start_accel={USER_FORMAL_MIN_START_ACCEL} "
         f"formal_min_start_accel_steps={USER_FORMAL_MIN_START_ACCEL_STEPS} "
         f"formal_action_prior_weight={USER_FORMAL_ACTION_PRIOR_WEIGHT} "
+        "formal_bc_quality_weight_enabled="
+        f"{USER_FORMAL_BC_QUALITY_WEIGHT_ENABLED} "
+        "formal_bc_quality_reward_bonus="
+        f"{USER_FORMAL_BC_QUALITY_REWARD_BONUS} "
+        "formal_bc_quality_cost_scale="
+        f"{USER_FORMAL_BC_QUALITY_COST_SCALE} "
         "formal_replay_action_prior_mse_weight="
         f"{USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT} "
         "formal_actor_update_start_steps="

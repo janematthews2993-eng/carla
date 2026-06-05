@@ -538,6 +538,24 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "formal_replay_action_prior_mse_weight": float(
                     config.get("formal_replay_action_prior_mse_weight", 0.25)
                 ),
+                "formal_bc_quality_weight_enabled": bool(
+                    config.get("formal_bc_quality_weight_enabled", False)
+                ),
+                "formal_bc_quality_reward_scale": float(
+                    config.get("formal_bc_quality_reward_scale", 400.0)
+                ),
+                "formal_bc_quality_reward_bonus": float(
+                    config.get("formal_bc_quality_reward_bonus", 0.0)
+                ),
+                "formal_bc_quality_cost_scale": float(
+                    config.get("formal_bc_quality_cost_scale", 80.0)
+                ),
+                "formal_bc_quality_min_weight": float(
+                    config.get("formal_bc_quality_min_weight", 0.1)
+                ),
+                "formal_bc_quality_max_weight": float(
+                    config.get("formal_bc_quality_max_weight", 5.0)
+                ),
                 "freeze_latent_during_formal_rl": bool(
                     config.get("freeze_latent_during_formal_rl", False)
                 ),
@@ -999,6 +1017,32 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_env_model.py formal_actor_q_loss_ramp_steps must be >= 0."
             )
+        if not isinstance(config.get("formal_bc_quality_weight_enabled", False), bool):
+            raise ValueError(
+                "train_env_model.py formal_bc_quality_weight_enabled must be bool."
+            )
+        if float(config.get("formal_bc_quality_reward_scale", 400.0)) <= 0.0:
+            raise ValueError(
+                "train_env_model.py formal_bc_quality_reward_scale must be > 0."
+            )
+        if float(config.get("formal_bc_quality_reward_bonus", 0.0)) < 0.0:
+            raise ValueError(
+                "train_env_model.py formal_bc_quality_reward_bonus must be >= 0."
+            )
+        if float(config.get("formal_bc_quality_cost_scale", 80.0)) <= 0.0:
+            raise ValueError(
+                "train_env_model.py formal_bc_quality_cost_scale must be > 0."
+            )
+        bc_min_weight = float(config.get("formal_bc_quality_min_weight", 0.1))
+        bc_max_weight = float(config.get("formal_bc_quality_max_weight", 5.0))
+        if bc_min_weight <= 0.0:
+            raise ValueError(
+                "train_env_model.py formal_bc_quality_min_weight must be > 0."
+            )
+        if bc_max_weight < bc_min_weight:
+            raise ValueError(
+                "train_env_model.py formal_bc_quality_max_weight must be >= min_weight."
+            )
         return
     if phase == "formal_rl":
         if int(config["initial_collection_steps"]) != 0:
@@ -1105,6 +1149,32 @@ def _validate_split_training_entrypoint_config(args, config):
         if replay_prior_mse_weight < 0.0:
             raise ValueError(
                 "train_ego_rl.py formal_replay_action_prior_mse_weight must be >= 0."
+            )
+        if not isinstance(config.get("formal_bc_quality_weight_enabled", False), bool):
+            raise ValueError(
+                "train_ego_rl.py formal_bc_quality_weight_enabled must be bool."
+            )
+        if float(config.get("formal_bc_quality_reward_scale", 400.0)) <= 0.0:
+            raise ValueError(
+                "train_ego_rl.py formal_bc_quality_reward_scale must be > 0."
+            )
+        if float(config.get("formal_bc_quality_reward_bonus", 0.0)) < 0.0:
+            raise ValueError(
+                "train_ego_rl.py formal_bc_quality_reward_bonus must be >= 0."
+            )
+        if float(config.get("formal_bc_quality_cost_scale", 80.0)) <= 0.0:
+            raise ValueError(
+                "train_ego_rl.py formal_bc_quality_cost_scale must be > 0."
+            )
+        bc_min_weight = float(config.get("formal_bc_quality_min_weight", 0.1))
+        bc_max_weight = float(config.get("formal_bc_quality_max_weight", 5.0))
+        if bc_min_weight <= 0.0:
+            raise ValueError(
+                "train_ego_rl.py formal_bc_quality_min_weight must be > 0."
+            )
+        if bc_max_weight < bc_min_weight:
+            raise ValueError(
+                "train_ego_rl.py formal_bc_quality_max_weight must be >= min_weight."
             )
         if not isinstance(
             config.get("formal_adaptive_action_envelope", False), bool
@@ -1416,6 +1486,24 @@ def _run_scenario(args, scenario, device):
             config.get("formal_action_prior_weight", 0.0)
         ),
         formal_bc_loss_weight=float(config.get("formal_bc_loss_weight", 1.0)),
+        formal_bc_quality_weight_enabled=bool(
+            config.get("formal_bc_quality_weight_enabled", False)
+        ),
+        formal_bc_quality_reward_scale=float(
+            config.get("formal_bc_quality_reward_scale", 400.0)
+        ),
+        formal_bc_quality_reward_bonus=float(
+            config.get("formal_bc_quality_reward_bonus", 0.0)
+        ),
+        formal_bc_quality_cost_scale=float(
+            config.get("formal_bc_quality_cost_scale", 80.0)
+        ),
+        formal_bc_quality_min_weight=float(
+            config.get("formal_bc_quality_min_weight", 0.1)
+        ),
+        formal_bc_quality_max_weight=float(
+            config.get("formal_bc_quality_max_weight", 5.0)
+        ),
         formal_replay_action_prior_mse_weight=float(
             config.get("formal_replay_action_prior_mse_weight", 0.25)
         ),
