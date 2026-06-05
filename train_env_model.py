@@ -61,6 +61,12 @@ USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS = USER_RUNTIME_CONFIG[
 USER_FORMAL_BC_QUALITY_WEIGHT_ENABLED = USER_RUNTIME_CONFIG[
     "formal_bc_quality_weight_enabled"
 ]
+USER_FORMAL_BC_ACCEL_LOSS_WEIGHT = USER_RUNTIME_CONFIG[
+    "formal_bc_accel_loss_weight"
+]
+USER_FORMAL_BC_STEER_LOSS_WEIGHT = USER_RUNTIME_CONFIG[
+    "formal_bc_steer_loss_weight"
+]
 USER_FORMAL_BC_QUALITY_REWARD_BONUS = USER_RUNTIME_CONFIG[
     "formal_bc_quality_reward_bonus"
 ]
@@ -160,6 +166,8 @@ def _print_env_model_startup_banner():
         f"formal_actor_q_loss_start_scale={USER_FORMAL_ACTOR_Q_LOSS_START_SCALE} "
         f"formal_actor_q_loss_ramp_steps={USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS} "
         f"formal_bc_quality_weight_enabled={USER_FORMAL_BC_QUALITY_WEIGHT_ENABLED} "
+        f"formal_bc_accel_loss_weight={USER_FORMAL_BC_ACCEL_LOSS_WEIGHT} "
+        f"formal_bc_steer_loss_weight={USER_FORMAL_BC_STEER_LOSS_WEIGHT} "
         f"formal_bc_quality_reward_bonus={USER_FORMAL_BC_QUALITY_REWARD_BONUS} "
         f"formal_bc_quality_cost_scale={USER_FORMAL_BC_QUALITY_COST_SCALE}"
     )

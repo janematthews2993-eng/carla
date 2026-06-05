@@ -701,6 +701,8 @@ class SafetyCriticSlacAlgorithm:
         formal_min_start_accel_steps=0,
         formal_action_prior_weight=0.0,
         formal_bc_loss_weight=1.0,
+        formal_bc_accel_loss_weight=1.0,
+        formal_bc_steer_loss_weight=1.0,
         formal_bc_quality_weight_enabled=False,
         formal_bc_quality_reward_scale=400.0,
         formal_bc_quality_reward_bonus=0.0,
@@ -708,6 +710,8 @@ class SafetyCriticSlacAlgorithm:
         formal_bc_quality_min_weight=0.1,
         formal_bc_quality_max_weight=5.0,
         formal_replay_action_prior_mse_weight=0.25,
+        formal_replay_action_prior_steer_weight=1.0,
+        formal_replay_action_prior_steer_center_weight=0.03,
         formal_online_replay_action_prior=False,
         formal_adaptive_action_envelope=False,
         formal_actor_update_start_steps=0,
@@ -847,6 +851,14 @@ class SafetyCriticSlacAlgorithm:
         self.formal_min_start_accel_steps = max(0, int(formal_min_start_accel_steps))
         self.formal_action_prior_weight = max(0.0, float(formal_action_prior_weight))
         self.formal_bc_loss_weight = max(0.0, float(formal_bc_loss_weight))
+        self.formal_bc_accel_loss_weight = max(
+            0.0,
+            float(formal_bc_accel_loss_weight),
+        )
+        self.formal_bc_steer_loss_weight = max(
+            0.0,
+            float(formal_bc_steer_loss_weight),
+        )
         self.formal_bc_quality_weight_enabled = bool(
             formal_bc_quality_weight_enabled
         )
@@ -873,6 +885,14 @@ class SafetyCriticSlacAlgorithm:
         self.formal_replay_action_prior_mse_weight = max(
             0.0,
             float(formal_replay_action_prior_mse_weight),
+        )
+        self.formal_replay_action_prior_steer_weight = max(
+            0.0,
+            float(formal_replay_action_prior_steer_weight),
+        )
+        self.formal_replay_action_prior_steer_center_weight = max(
+            0.0,
+            float(formal_replay_action_prior_steer_center_weight),
         )
         self.formal_online_replay_action_prior = bool(
             formal_online_replay_action_prior
@@ -1131,7 +1151,17 @@ class SafetyCriticSlacAlgorithm:
                 0.55,
                 max(0.20, 0.55 * self._current_formal_steer_limit()),
             )
-            steer_center_weight = 0.03 if has_replay_prior else 0.20
+            steer_center_weight = (
+                float(
+                    getattr(
+                        self,
+                        "formal_replay_action_prior_steer_center_weight",
+                        0.03,
+                    )
+                )
+                if has_replay_prior
+                else 0.20
+            )
             loss = loss + steer_center_weight * torch.mean(steer.pow(2))
             loss = loss + torch.mean(
                 torch.nn.functional.relu(torch.abs(steer) - steer_prior).pow(2)
@@ -1163,9 +1193,14 @@ class SafetyCriticSlacAlgorithm:
                 replay_mse_weight *= 1.0 + 7.0 * (1.0 - prior_decay)
                 if bool(getattr(self, "formal_actor_health_guard_active", False)):
                     replay_mse_weight *= 2.0
-            loss = loss + replay_mse_weight * torch.mean(
-                (policy_action - replay_raw).pow(2)
-            )
+            replay_diff = (policy_action - replay_raw).pow(2)
+            if replay_diff.size(-1) >= 2:
+                dim_weights = torch.ones_like(replay_diff)
+                dim_weights[:, 1] = float(
+                    getattr(self, "formal_replay_action_prior_steer_weight", 1.0)
+                )
+                replay_diff = replay_diff * dim_weights
+            loss = loss + replay_mse_weight * torch.mean(replay_diff)
         return weight * loss
 
     def _executed_action_from_info(self, info, fallback):
@@ -1696,6 +1731,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         formal_min_start_accel_steps=0,
         formal_action_prior_weight=0.0,
         formal_bc_loss_weight=1.0,
+        formal_bc_accel_loss_weight=1.0,
+        formal_bc_steer_loss_weight=1.0,
         formal_bc_quality_weight_enabled=False,
         formal_bc_quality_reward_scale=400.0,
         formal_bc_quality_reward_bonus=0.0,
@@ -1703,6 +1740,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         formal_bc_quality_min_weight=0.1,
         formal_bc_quality_max_weight=5.0,
         formal_replay_action_prior_mse_weight=0.25,
+        formal_replay_action_prior_steer_weight=1.0,
+        formal_replay_action_prior_steer_center_weight=0.03,
         formal_online_replay_action_prior=False,
         formal_adaptive_action_envelope=False,
         formal_actor_update_start_steps=0,
@@ -1844,6 +1883,14 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.formal_min_start_accel_steps = max(0, int(formal_min_start_accel_steps))
         self.formal_action_prior_weight = max(0.0, float(formal_action_prior_weight))
         self.formal_bc_loss_weight = max(0.0, float(formal_bc_loss_weight))
+        self.formal_bc_accel_loss_weight = max(
+            0.0,
+            float(formal_bc_accel_loss_weight),
+        )
+        self.formal_bc_steer_loss_weight = max(
+            0.0,
+            float(formal_bc_steer_loss_weight),
+        )
         self.formal_bc_quality_weight_enabled = bool(
             formal_bc_quality_weight_enabled
         )
@@ -1870,6 +1917,14 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.formal_replay_action_prior_mse_weight = max(
             0.0,
             float(formal_replay_action_prior_mse_weight),
+        )
+        self.formal_replay_action_prior_steer_weight = max(
+            0.0,
+            float(formal_replay_action_prior_steer_weight),
+        )
+        self.formal_replay_action_prior_steer_center_weight = max(
+            0.0,
+            float(formal_replay_action_prior_steer_center_weight),
         )
         self.formal_online_replay_action_prior = bool(
             formal_online_replay_action_prior
@@ -2753,7 +2808,16 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         actor_output = self.actor.net(z)
         mean, log_std = torch.chunk(actor_output, 2, dim=-1)
         policy_action = torch.tanh(mean)
-        loss_per_sample = (policy_action - target_raw).pow(2).mean(dim=-1)
+        bc_diff = (policy_action - target_raw).pow(2)
+        if bc_diff.size(-1) >= 1:
+            bc_diff[:, 0] = bc_diff[:, 0] * float(
+                getattr(self, "formal_bc_accel_loss_weight", 1.0)
+            )
+        if bc_diff.size(-1) >= 2:
+            bc_diff[:, 1] = bc_diff[:, 1] * float(
+                getattr(self, "formal_bc_steer_loss_weight", 1.0)
+            )
+        loss_per_sample = bc_diff.mean(dim=-1)
         if bool(getattr(self, "formal_bc_quality_weight_enabled", False)):
             reward_score = torch.clamp(
                 torch.relu(reward.detach().view(-1))

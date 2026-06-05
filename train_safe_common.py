@@ -538,6 +538,18 @@ def _make_training_context(args, env_params, config, scenario, log_dir, resume_t
                 "formal_replay_action_prior_mse_weight": float(
                     config.get("formal_replay_action_prior_mse_weight", 0.25)
                 ),
+                "formal_replay_action_prior_steer_weight": float(
+                    config.get("formal_replay_action_prior_steer_weight", 1.0)
+                ),
+                "formal_replay_action_prior_steer_center_weight": float(
+                    config.get("formal_replay_action_prior_steer_center_weight", 0.03)
+                ),
+                "formal_bc_accel_loss_weight": float(
+                    config.get("formal_bc_accel_loss_weight", 1.0)
+                ),
+                "formal_bc_steer_loss_weight": float(
+                    config.get("formal_bc_steer_loss_weight", 1.0)
+                ),
                 "formal_bc_quality_weight_enabled": bool(
                     config.get("formal_bc_quality_weight_enabled", False)
                 ),
@@ -1017,6 +1029,25 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_env_model.py formal_actor_q_loss_ramp_steps must be >= 0."
             )
+        if float(config.get("formal_bc_accel_loss_weight", 1.0)) < 0.0:
+            raise ValueError(
+                "train_env_model.py formal_bc_accel_loss_weight must be >= 0."
+            )
+        if float(config.get("formal_bc_steer_loss_weight", 1.0)) < 0.0:
+            raise ValueError(
+                "train_env_model.py formal_bc_steer_loss_weight must be >= 0."
+            )
+        if float(config.get("formal_replay_action_prior_steer_weight", 1.0)) < 0.0:
+            raise ValueError(
+                "train_env_model.py formal_replay_action_prior_steer_weight must be >= 0."
+            )
+        if (
+            float(config.get("formal_replay_action_prior_steer_center_weight", 0.03))
+            < 0.0
+        ):
+            raise ValueError(
+                "train_env_model.py formal_replay_action_prior_steer_center_weight must be >= 0."
+            )
         if not isinstance(config.get("formal_bc_quality_weight_enabled", False), bool):
             raise ValueError(
                 "train_env_model.py formal_bc_quality_weight_enabled must be bool."
@@ -1149,6 +1180,25 @@ def _validate_split_training_entrypoint_config(args, config):
         if replay_prior_mse_weight < 0.0:
             raise ValueError(
                 "train_ego_rl.py formal_replay_action_prior_mse_weight must be >= 0."
+            )
+        if float(config.get("formal_bc_accel_loss_weight", 1.0)) < 0.0:
+            raise ValueError(
+                "train_ego_rl.py formal_bc_accel_loss_weight must be >= 0."
+            )
+        if float(config.get("formal_bc_steer_loss_weight", 1.0)) < 0.0:
+            raise ValueError(
+                "train_ego_rl.py formal_bc_steer_loss_weight must be >= 0."
+            )
+        if float(config.get("formal_replay_action_prior_steer_weight", 1.0)) < 0.0:
+            raise ValueError(
+                "train_ego_rl.py formal_replay_action_prior_steer_weight must be >= 0."
+            )
+        if (
+            float(config.get("formal_replay_action_prior_steer_center_weight", 0.03))
+            < 0.0
+        ):
+            raise ValueError(
+                "train_ego_rl.py formal_replay_action_prior_steer_center_weight must be >= 0."
             )
         if not isinstance(config.get("formal_bc_quality_weight_enabled", False), bool):
             raise ValueError(
@@ -1486,6 +1536,12 @@ def _run_scenario(args, scenario, device):
             config.get("formal_action_prior_weight", 0.0)
         ),
         formal_bc_loss_weight=float(config.get("formal_bc_loss_weight", 1.0)),
+        formal_bc_accel_loss_weight=float(
+            config.get("formal_bc_accel_loss_weight", 1.0)
+        ),
+        formal_bc_steer_loss_weight=float(
+            config.get("formal_bc_steer_loss_weight", 1.0)
+        ),
         formal_bc_quality_weight_enabled=bool(
             config.get("formal_bc_quality_weight_enabled", False)
         ),
@@ -1506,6 +1562,12 @@ def _run_scenario(args, scenario, device):
         ),
         formal_replay_action_prior_mse_weight=float(
             config.get("formal_replay_action_prior_mse_weight", 0.25)
+        ),
+        formal_replay_action_prior_steer_weight=float(
+            config.get("formal_replay_action_prior_steer_weight", 1.0)
+        ),
+        formal_replay_action_prior_steer_center_weight=float(
+            config.get("formal_replay_action_prior_steer_center_weight", 0.03)
         ),
         formal_online_replay_action_prior=bool(
             config.get("formal_online_replay_action_prior", False)

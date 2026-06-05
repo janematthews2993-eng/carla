@@ -53,6 +53,12 @@ USER_FORMAL_MIN_START_ACCEL_STEPS = USER_RUNTIME_CONFIG[
 ]
 USER_FORMAL_ACTION_PRIOR_WEIGHT = USER_RUNTIME_CONFIG["formal_action_prior_weight"]
 USER_FORMAL_BC_LOSS_WEIGHT = USER_RUNTIME_CONFIG["formal_bc_loss_weight"]
+USER_FORMAL_BC_ACCEL_LOSS_WEIGHT = USER_RUNTIME_CONFIG[
+    "formal_bc_accel_loss_weight"
+]
+USER_FORMAL_BC_STEER_LOSS_WEIGHT = USER_RUNTIME_CONFIG[
+    "formal_bc_steer_loss_weight"
+]
 USER_FORMAL_BC_QUALITY_WEIGHT_ENABLED = USER_RUNTIME_CONFIG[
     "formal_bc_quality_weight_enabled"
 ]
@@ -73,6 +79,12 @@ USER_FORMAL_BC_QUALITY_MAX_WEIGHT = USER_RUNTIME_CONFIG[
 ]
 USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT = USER_RUNTIME_CONFIG[
     "formal_replay_action_prior_mse_weight"
+]
+USER_FORMAL_REPLAY_ACTION_PRIOR_STEER_WEIGHT = USER_RUNTIME_CONFIG[
+    "formal_replay_action_prior_steer_weight"
+]
+USER_FORMAL_REPLAY_ACTION_PRIOR_STEER_CENTER_WEIGHT = USER_RUNTIME_CONFIG[
+    "formal_replay_action_prior_steer_center_weight"
 ]
 USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR = USER_RUNTIME_CONFIG[
     "formal_online_replay_action_prior"
@@ -588,6 +600,19 @@ def _validate_formal_rl_static_locks():
                 f"{label}.formal_replay_action_prior_mse_weight="
                 f"{replay_prior_mse_weight}"
             )
+        for field in (
+            "formal_bc_accel_loss_weight",
+            "formal_bc_steer_loss_weight",
+            "formal_replay_action_prior_steer_weight",
+            "formal_replay_action_prior_steer_center_weight",
+        ):
+            try:
+                value = float(config.get(field, 0.0))
+            except (TypeError, ValueError):
+                errors.append(f"{label}.{field}={config.get(field)!r}")
+                continue
+            if value < 0.0:
+                errors.append(f"{label}.{field}={value}")
         if not isinstance(config.get("formal_bc_quality_weight_enabled", False), bool):
             errors.append(
                 f"{label}.formal_bc_quality_weight_enabled="
@@ -1527,6 +1552,8 @@ def _print_formal_rl_startup_banner(metadata):
     print(
         "FORMAL_BC_QUALITY_WEIGHT="
         f"enabled={USER_FORMAL_BC_QUALITY_WEIGHT_ENABLED} "
+        f"bc_accel_weight={USER_FORMAL_BC_ACCEL_LOSS_WEIGHT} "
+        f"bc_steer_weight={USER_FORMAL_BC_STEER_LOSS_WEIGHT} "
         f"reward_scale={USER_FORMAL_BC_QUALITY_REWARD_SCALE} "
         f"reward_bonus={USER_FORMAL_BC_QUALITY_REWARD_BONUS} "
         f"cost_scale={USER_FORMAL_BC_QUALITY_COST_SCALE} "
@@ -1535,7 +1562,11 @@ def _print_formal_rl_startup_banner(metadata):
     )
     print(
         "FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT="
-        f"{USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT}"
+        f"{USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT} "
+        "steer_weight="
+        f"{USER_FORMAL_REPLAY_ACTION_PRIOR_STEER_WEIGHT} "
+        "steer_center_weight="
+        f"{USER_FORMAL_REPLAY_ACTION_PRIOR_STEER_CENTER_WEIGHT}"
     )
     print(f"FORMAL_ONLINE_REPLAY_ACTION_PRIOR={USER_FORMAL_ONLINE_REPLAY_ACTION_PRIOR}")
     print(f"FORMAL_ACTOR_UPDATE_START_STEPS={USER_FORMAL_ACTOR_UPDATE_START_STEPS}")
@@ -1620,6 +1651,8 @@ def _run_formal_rl_preflight(argv=None):
         f"formal_min_start_accel={USER_FORMAL_MIN_START_ACCEL} "
         f"formal_min_start_accel_steps={USER_FORMAL_MIN_START_ACCEL_STEPS} "
         f"formal_action_prior_weight={USER_FORMAL_ACTION_PRIOR_WEIGHT} "
+        f"formal_bc_accel_loss_weight={USER_FORMAL_BC_ACCEL_LOSS_WEIGHT} "
+        f"formal_bc_steer_loss_weight={USER_FORMAL_BC_STEER_LOSS_WEIGHT} "
         "formal_bc_quality_weight_enabled="
         f"{USER_FORMAL_BC_QUALITY_WEIGHT_ENABLED} "
         "formal_bc_quality_reward_bonus="
@@ -1628,6 +1661,8 @@ def _run_formal_rl_preflight(argv=None):
         f"{USER_FORMAL_BC_QUALITY_COST_SCALE} "
         "formal_replay_action_prior_mse_weight="
         f"{USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT} "
+        "formal_replay_action_prior_steer_weight="
+        f"{USER_FORMAL_REPLAY_ACTION_PRIOR_STEER_WEIGHT} "
         "formal_actor_update_start_steps="
         f"{USER_FORMAL_ACTOR_UPDATE_START_STEPS} "
         "formal_actor_q_loss_start_scale="
