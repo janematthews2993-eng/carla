@@ -1747,10 +1747,9 @@ def test_formal_actor_q_loss_scale_normalizes_large_q_loss():
     large_loss = torch.tensor(500.0, requires_grad=True)
     scaled_loss = algo._formal_scaled_actor_q_loss(large_loss)
 
-    expected = 0.35 * (500.0 ** 0.5)
-    assert scaled_loss.item() == pytest.approx(expected)
+    assert scaled_loss.item() == pytest.approx(0.35)
     scaled_loss.backward()
-    assert large_loss.grad.item() == pytest.approx(0.35 / (500.0 ** 0.5))
+    assert large_loss.grad.item() == pytest.approx(0.35 / 500.0)
 
 
 def test_cost_training_disabled_skips_safety_critic_update():

@@ -1481,7 +1481,7 @@ class SafetyCriticSlacAlgorithm:
 
     def _formal_scaled_actor_q_loss(self, loss_actor_base):
         scale = self._formal_actor_q_loss_scale()
-        normalizer = loss_actor_base.detach().abs().sqrt().clamp_min(1.0)
+        normalizer = loss_actor_base.detach().abs().clamp_min(1.0)
         return scale * (loss_actor_base / normalizer)
 
     def _should_update_critic(self):
