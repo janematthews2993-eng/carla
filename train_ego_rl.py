@@ -190,6 +190,24 @@ USER_FORMAL_VISUAL_PUMP_MAX_FPS = USER_RUNTIME_CONFIG["formal_visual_pump_max_fp
 USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS = USER_RUNTIME_CONFIG[
     "formal_failure_warning_interval_env_steps"
 ]
+USER_FORMAL_FAILURE_RECOVERY_ENABLED = USER_RUNTIME_CONFIG[
+    "formal_failure_recovery_enabled"
+]
+USER_FORMAL_FAILURE_RECOVERY_BAD_RATE_THRESHOLD = USER_RUNTIME_CONFIG[
+    "formal_failure_recovery_bad_rate_threshold"
+]
+USER_FORMAL_FAILURE_RECOVERY_MEDIAN_LENGTH_THRESHOLD = USER_RUNTIME_CONFIG[
+    "formal_failure_recovery_median_length_threshold"
+]
+USER_FORMAL_FAILURE_RECOVERY_COOLDOWN_ENV_STEPS = USER_RUNTIME_CONFIG[
+    "formal_failure_recovery_cooldown_env_steps"
+]
+USER_FORMAL_FAILURE_RECOVERY_Q_LOSS_MULTIPLIER = USER_RUNTIME_CONFIG[
+    "formal_failure_recovery_q_loss_multiplier"
+]
+USER_FORMAL_FAILURE_RECOVERY_STEER_LIMIT_MULTIPLIER = USER_RUNTIME_CONFIG[
+    "formal_failure_recovery_steer_limit_multiplier"
+]
 USER_CONSOLE_PROGRESS_ONLY = USER_RUNTIME_CONFIG["console_progress_only"]
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN = envcfg.USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MIN
 USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX = envcfg.USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX
@@ -1727,6 +1745,17 @@ def _run_formal_rl_preflight(argv=None):
         f"{USER_FORMAL_ACTOR_HEALTH_GUARD_HIGH_THROTTLE_TURN_RATE} "
         "formal_actor_health_guard_recovery_update_bad_rate_limit="
         f"{USER_FORMAL_ACTOR_HEALTH_GUARD_RECOVERY_UPDATE_BAD_RATE_LIMIT} "
+        f"formal_failure_recovery_enabled={USER_FORMAL_FAILURE_RECOVERY_ENABLED} "
+        "formal_failure_recovery_bad_rate_threshold="
+        f"{USER_FORMAL_FAILURE_RECOVERY_BAD_RATE_THRESHOLD} "
+        "formal_failure_recovery_median_length_threshold="
+        f"{USER_FORMAL_FAILURE_RECOVERY_MEDIAN_LENGTH_THRESHOLD} "
+        "formal_failure_recovery_cooldown_env_steps="
+        f"{USER_FORMAL_FAILURE_RECOVERY_COOLDOWN_ENV_STEPS} "
+        "formal_failure_recovery_q_loss_multiplier="
+        f"{USER_FORMAL_FAILURE_RECOVERY_Q_LOSS_MULTIPLIER} "
+        "formal_failure_recovery_steer_limit_multiplier="
+        f"{USER_FORMAL_FAILURE_RECOVERY_STEER_LIMIT_MULTIPLIER} "
         f"reward_step={USER_ENVIRONMENT_PARAMS['reward_step']} "
         f"goal_success={USER_ENVIRONMENT_PARAMS['reward_goal_success']} "
         f"cost_collision={USER_ENVIRONMENT_PARAMS['cost_collision_value']} "

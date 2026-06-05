@@ -329,6 +329,12 @@ USER_FORMAL_ACTOR_HEALTH_GUARD_RECOVERY_UPDATE_BAD_RATE_LIMIT = 1.00
 USER_FORMAL_CSV_FLUSH_ROWS = 256
 USER_FORMAL_RESOURCE_MONITOR_INTERVAL_SECONDS = 5.0
 USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS = 1000
+USER_FORMAL_FAILURE_RECOVERY_ENABLED = True
+USER_FORMAL_FAILURE_RECOVERY_BAD_RATE_THRESHOLD = 0.90
+USER_FORMAL_FAILURE_RECOVERY_MEDIAN_LENGTH_THRESHOLD = 80.0
+USER_FORMAL_FAILURE_RECOVERY_COOLDOWN_ENV_STEPS = 6000
+USER_FORMAL_FAILURE_RECOVERY_Q_LOSS_MULTIPLIER = 0.30
+USER_FORMAL_FAILURE_RECOVERY_STEER_LIMIT_MULTIPLIER = 0.65
 USER_FORMAL_CONSOLE_PROGRESS_ONLY = True
 USER_ENV_MODEL_CONSOLE_PROGRESS_ONLY = False
 
@@ -1203,6 +1209,22 @@ def make_formal_rl_runtime_config():
         ),
         "formal_failure_warning_interval_env_steps": (
             USER_FORMAL_FAILURE_WARNING_INTERVAL_ENV_STEPS
+        ),
+        "formal_failure_recovery_enabled": USER_FORMAL_FAILURE_RECOVERY_ENABLED,
+        "formal_failure_recovery_bad_rate_threshold": (
+            USER_FORMAL_FAILURE_RECOVERY_BAD_RATE_THRESHOLD
+        ),
+        "formal_failure_recovery_median_length_threshold": (
+            USER_FORMAL_FAILURE_RECOVERY_MEDIAN_LENGTH_THRESHOLD
+        ),
+        "formal_failure_recovery_cooldown_env_steps": (
+            USER_FORMAL_FAILURE_RECOVERY_COOLDOWN_ENV_STEPS
+        ),
+        "formal_failure_recovery_q_loss_multiplier": (
+            USER_FORMAL_FAILURE_RECOVERY_Q_LOSS_MULTIPLIER
+        ),
+        "formal_failure_recovery_steer_limit_multiplier": (
+            USER_FORMAL_FAILURE_RECOVERY_STEER_LIMIT_MULTIPLIER
         ),
         "formal_update_burst_env_steps": USER_FORMAL_UPDATE_BURST_ENV_STEPS,
         "formal_visual_pump_render": USER_FORMAL_VISUAL_PUMP_RENDER,
@@ -2872,6 +2894,36 @@ def make_algorithm_config(phase, runtime_config):
                     runtime_config,
                     "formal_failure_warning_interval_env_steps",
                     1000,
+                ),
+                "formal_failure_recovery_enabled": _runtime_optional(
+                    runtime_config,
+                    "formal_failure_recovery_enabled",
+                    False,
+                ),
+                "formal_failure_recovery_bad_rate_threshold": _runtime_optional(
+                    runtime_config,
+                    "formal_failure_recovery_bad_rate_threshold",
+                    1.0,
+                ),
+                "formal_failure_recovery_median_length_threshold": _runtime_optional(
+                    runtime_config,
+                    "formal_failure_recovery_median_length_threshold",
+                    0.0,
+                ),
+                "formal_failure_recovery_cooldown_env_steps": _runtime_optional(
+                    runtime_config,
+                    "formal_failure_recovery_cooldown_env_steps",
+                    0,
+                ),
+                "formal_failure_recovery_q_loss_multiplier": _runtime_optional(
+                    runtime_config,
+                    "formal_failure_recovery_q_loss_multiplier",
+                    1.0,
+                ),
+                "formal_failure_recovery_steer_limit_multiplier": _runtime_optional(
+                    runtime_config,
+                    "formal_failure_recovery_steer_limit_multiplier",
+                    1.0,
                 ),
                 "formal_visual_pump_render": _runtime_optional(
                     runtime_config,

@@ -844,6 +844,8 @@ class SafetyCriticSlacAlgorithm:
         self.last_unshaped_policy_action = None
         self.last_scaled_policy_action = None
         self.formal_env_step = 0
+        self.formal_recovery_q_loss_multiplier = 1.0
+        self.formal_recovery_steer_limit_multiplier = 1.0
         self.formal_action_warmup_steps = max(0, int(formal_action_warmup_steps))
         self.formal_initial_steer_limit = float(
             np.clip(abs(float(formal_initial_steer_limit)), 0.0, 1.0)
@@ -1046,6 +1048,18 @@ class SafetyCriticSlacAlgorithm:
     def set_formal_env_step(self, step):
         self.formal_env_step = max(0, int(step))
 
+    def set_formal_recovery_multipliers(
+        self,
+        q_loss_multiplier=1.0,
+        steer_limit_multiplier=1.0,
+    ):
+        self.formal_recovery_q_loss_multiplier = float(
+            np.clip(float(q_loss_multiplier), 0.0, 1.0)
+        )
+        self.formal_recovery_steer_limit_multiplier = float(
+            np.clip(float(steer_limit_multiplier), 0.0, 1.0)
+        )
+
     def _formal_warmup_fraction(self):
         if self.formal_action_warmup_steps <= 0:
             return 1.0
@@ -1059,10 +1073,18 @@ class SafetyCriticSlacAlgorithm:
 
     def _current_formal_steer_limit(self):
         fraction = self._formal_warmup_fraction()
-        return float(
+        base = float(
             self.formal_initial_steer_limit
             + fraction * (self.formal_steer_limit - self.formal_initial_steer_limit)
         )
+        multiplier = float(
+            np.clip(
+                getattr(self, "formal_recovery_steer_limit_multiplier", 1.0),
+                0.0,
+                1.0,
+            )
+        )
+        return float(np.clip(base * multiplier, 0.0, 1.0))
 
     def _current_formal_min_start_accel(self):
         steps = int(getattr(self, "formal_min_start_accel_steps", 0))
@@ -1316,6 +1338,9 @@ class SafetyCriticSlacAlgorithm:
             info["policy_unshaped_action_steer"] = float(raw[1])
         info["policy_action_warmup_fraction"] = self._formal_warmup_fraction()
         info["policy_steer_limit"] = self._current_formal_steer_limit()
+        info["policy_steer_limit_multiplier"] = float(
+            getattr(self, "formal_recovery_steer_limit_multiplier", 1.0)
+        )
         info["policy_steer_limited"] = bool(
             getattr(self, "last_policy_steer_limited", False)
         )
@@ -1480,6 +1505,14 @@ class SafetyCriticSlacAlgorithm:
             progress = max(0.0, float(formal_update_step - actor_start))
             ramp = min(1.0, progress / float(ramp_steps))
             scale = start_scale + (1.0 - start_scale) * ramp
+        multiplier = float(
+            np.clip(
+                getattr(self, "formal_recovery_q_loss_multiplier", 1.0),
+                0.0,
+                1.0,
+            )
+        )
+        scale *= multiplier
         self.last_formal_actor_q_loss_scale = float(scale)
         return scale
 
@@ -1997,6 +2030,8 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_unshaped_policy_action = None
         self.last_scaled_policy_action = None
         self.formal_env_step = 0
+        self.formal_recovery_q_loss_multiplier = 1.0
+        self.formal_recovery_steer_limit_multiplier = 1.0
         self.formal_action_warmup_steps = max(0, int(formal_action_warmup_steps))
         self.formal_initial_steer_limit = float(
             np.clip(abs(float(formal_initial_steer_limit)), 0.0, 1.0)
@@ -2218,6 +2253,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             info["policy_unshaped_action_steer"] = float(raw[1])
         info["policy_action_warmup_fraction"] = self._formal_warmup_fraction()
         info["policy_steer_limit"] = self._current_formal_steer_limit()
+        info["policy_steer_limit_multiplier"] = float(
+            getattr(self, "formal_recovery_steer_limit_multiplier", 1.0)
+        )
         info["policy_steer_limited"] = bool(
             getattr(self, "last_policy_steer_limited", False)
         )

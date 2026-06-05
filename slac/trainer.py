@@ -182,6 +182,12 @@ class TrainerSettings:
     formal_csv_flush_rows: int = 32
     formal_resource_monitor_interval_seconds: float = 10.0
     formal_failure_warning_interval_env_steps: int = 1000
+    formal_failure_recovery_enabled: bool = False
+    formal_failure_recovery_bad_rate_threshold: float = 1.0
+    formal_failure_recovery_median_length_threshold: float = 0.0
+    formal_failure_recovery_cooldown_env_steps: int = 0
+    formal_failure_recovery_q_loss_multiplier: float = 1.0
+    formal_failure_recovery_steer_limit_multiplier: float = 1.0
     formal_update_burst_env_steps: int = 1
     formal_visual_pump_render: bool = True
     formal_visual_pump_max_fps: float = 12.0
@@ -433,6 +439,36 @@ class Trainer:
             1,
             int(settings.formal_failure_warning_interval_env_steps),
         )
+        self._formal_failure_recovery_enabled = bool(
+            settings.formal_failure_recovery_enabled
+        )
+        self._formal_failure_recovery_bad_rate_threshold = float(
+            np.clip(
+                settings.formal_failure_recovery_bad_rate_threshold,
+                0.0,
+                1.0,
+            )
+        )
+        self._formal_failure_recovery_median_length_threshold = max(
+            0.0,
+            float(settings.formal_failure_recovery_median_length_threshold),
+        )
+        self._formal_failure_recovery_cooldown_env_steps = max(
+            0,
+            int(settings.formal_failure_recovery_cooldown_env_steps),
+        )
+        self._formal_failure_recovery_q_loss_multiplier = float(
+            np.clip(settings.formal_failure_recovery_q_loss_multiplier, 0.0, 1.0)
+        )
+        self._formal_failure_recovery_steer_limit_multiplier = float(
+            np.clip(
+                settings.formal_failure_recovery_steer_limit_multiplier,
+                0.0,
+                1.0,
+            )
+        )
+        self._formal_failure_recovery_until_env_step = -1
+        self._formal_failure_recovery_reason = ""
         self._last_formal_training_update_wall_time_s = 0.0
         self._formal_visual_pump_between_updates = True
         self._formal_visual_pump_render = bool(settings.formal_visual_pump_render)
@@ -606,6 +642,7 @@ class Trainer:
             "terminal",
             "policy_action_warmup_fraction",
             "policy_steer_limit",
+            "policy_steer_limit_multiplier",
             "policy_steer_limited",
             "policy_throttle_limited",
             "policy_steer_for_throttle",
@@ -635,6 +672,11 @@ class Trainer:
             "formal_actor_q_loss_start_scale",
             "formal_actor_q_loss_ramp_steps",
             "formal_actor_q_loss_scale",
+            "formal_failure_recovery_active",
+            "formal_failure_recovery_until_env_step",
+            "formal_failure_recovery_reason",
+            "formal_failure_recovery_q_loss_multiplier",
+            "formal_failure_recovery_steer_limit_multiplier",
             "formal_actor_updated_this_step",
             "formal_critic_updates_this_step",
             "formal_latent_updates_this_step",
@@ -2019,6 +2061,24 @@ class Trainer:
         info["formal_actor_q_loss_scale"] = float(
             getattr(self.algo, "last_formal_actor_q_loss_scale", 1.0)
         )
+        recovery_active = self._formal_failure_recovery_active(
+            info.get("formal_env_step", 0)
+        )
+        info["formal_failure_recovery_active"] = bool(recovery_active)
+        info["formal_failure_recovery_until_env_step"] = int(
+            getattr(self, "_formal_failure_recovery_until_env_step", -1)
+        )
+        info["formal_failure_recovery_reason"] = (
+            getattr(self, "_formal_failure_recovery_reason", "")
+            if recovery_active
+            else ""
+        )
+        info["formal_failure_recovery_q_loss_multiplier"] = float(
+            getattr(self.algo, "formal_recovery_q_loss_multiplier", 1.0)
+        )
+        info["formal_failure_recovery_steer_limit_multiplier"] = float(
+            getattr(self.algo, "formal_recovery_steer_limit_multiplier", 1.0)
+        )
         policy_log_std_reset = getattr(self, "formal_policy_log_std_reset", None)
         if policy_log_std_reset is not None:
             info["formal_policy_log_std_reset"] = float(policy_log_std_reset)
@@ -2110,6 +2170,72 @@ class Trainer:
         for key, value in self._sample_runtime_resources().items():
             info[key] = value
         return info
+
+    def _formal_failure_recovery_active(self, step_env):
+        return bool(
+            bool(getattr(self, "_formal_failure_recovery_enabled", False))
+            and int(step_env)
+            < int(getattr(self, "_formal_failure_recovery_until_env_step", -1))
+        )
+
+    def _apply_formal_failure_recovery_state(self, step_env):
+        active = self._formal_failure_recovery_active(step_env)
+        q_multiplier = (
+            self._formal_failure_recovery_q_loss_multiplier if active else 1.0
+        )
+        steer_multiplier = (
+            self._formal_failure_recovery_steer_limit_multiplier if active else 1.0
+        )
+        setter = getattr(self.algo, "set_formal_recovery_multipliers", None)
+        if setter is not None:
+            setter(q_multiplier, steer_multiplier)
+        return active, q_multiplier, steer_multiplier
+
+    def _activate_formal_failure_recovery(
+        self,
+        step_env,
+        bad_rate,
+        median_length,
+        terminal_reason_counts,
+    ):
+        if not self._formal_failure_recovery_enabled:
+            return False
+        if self._formal_failure_recovery_cooldown_env_steps <= 0:
+            return False
+        if bad_rate < self._formal_failure_recovery_bad_rate_threshold:
+            return False
+        if median_length > self._formal_failure_recovery_median_length_threshold:
+            return False
+        until_step = int(step_env) + int(
+            self._formal_failure_recovery_cooldown_env_steps
+        )
+        self._formal_failure_recovery_until_env_step = max(
+            int(self._formal_failure_recovery_until_env_step),
+            until_step,
+        )
+        self._formal_failure_recovery_reason = (
+            "short_bad_episodes:"
+            f"bad_rate={bad_rate:.3f},median={median_length:.1f},"
+            f"terminal={terminal_reason_counts}"
+        )
+        self._apply_formal_failure_recovery_state(step_env)
+        self._runtime_event(
+            "formal_rl_failure_recovery_active",
+            {
+                "step_env": int(step_env),
+                "until_env_step": int(self._formal_failure_recovery_until_env_step),
+                "bad_rate_30": float(bad_rate),
+                "median_length_30": float(median_length),
+                "terminal_reason_counts_30": terminal_reason_counts,
+                "q_loss_multiplier": float(
+                    self._formal_failure_recovery_q_loss_multiplier
+                ),
+                "steer_limit_multiplier": float(
+                    self._formal_failure_recovery_steer_limit_multiplier
+                ),
+            },
+        )
+        return True
 
     def _runtime_event(self, event, payload=None):
         logger = current_run_logger() or self.runtime_logger
@@ -4662,7 +4788,11 @@ class Trainer:
                         ]
                     )
                 )
-                if bad_rate >= 0.90 and median_length <= 50.0:
+                if (
+                    bad_rate >= self._formal_failure_recovery_bad_rate_threshold
+                    and median_length
+                    <= self._formal_failure_recovery_median_length_threshold
+                ):
                     terminal_reason_counts = {}
                     for item in recent_window:
                         reason = str(item.get("terminal_reason") or "unknown")
@@ -4693,12 +4823,22 @@ class Trainer:
                         self._last_formal_failure_warning_step = int(step_env)
                         self._last_formal_failure_warning_signature = signature
                         debug_path = os.path.abspath(self.formal_step_debug_path)
+                        recovery_active = self._activate_formal_failure_recovery(
+                            step_env,
+                            bad_rate,
+                            median_length,
+                            terminal_reason_counts,
+                        )
                         payload = {
                             "step_env": int(step_env),
                             "bad_rate_30": bad_rate,
                             "median_length_30": median_length,
                             "terminal_reason_counts_30": terminal_reason_counts,
                             "formal_step_debug_path": debug_path,
+                            "recovery_active": bool(recovery_active),
+                            "recovery_until_env_step": int(
+                                self._formal_failure_recovery_until_env_step
+                            ),
                         }
                         self._runtime_event(
                             "formal_rl_early_failure_warning",
@@ -4709,7 +4849,10 @@ class Trainer:
                             f"bad_rate_30={bad_rate:.3f} "
                             f"median_length_30={median_length:.1f} "
                             f"terminal_reason_counts_30={terminal_reason_counts}. "
-                            f"Continue training; debug={debug_path}"
+                            "Recovery active="
+                            f"{recovery_active} until_env_step="
+                            f"{self._formal_failure_recovery_until_env_step}; "
+                            f"debug={debug_path}"
                         )
         if reward_return is not None:
             self._update_formal_reward_window(
@@ -5318,6 +5461,7 @@ class Trainer:
                 self.algo.set_formal_env_step((step - 1) * self.action_repeat)
             step_env = step * self.action_repeat
             previous_step_env = (step - 1) * self.action_repeat
+            self._apply_formal_failure_recovery_state(previous_step_env)
             formal_random_active = (
                 previous_step_env
                 < self.formal_initial_random_exploration_steps

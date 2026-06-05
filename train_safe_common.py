@@ -1430,6 +1430,25 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_failure_warning_interval_env_steps must be >= 1."
             )
+        for name in (
+            "formal_failure_recovery_bad_rate_threshold",
+            "formal_failure_recovery_q_loss_multiplier",
+            "formal_failure_recovery_steer_limit_multiplier",
+        ):
+            value = float(config.get(name, 1.0))
+            if value < 0.0 or value > 1.0:
+                raise ValueError(f"train_ego_rl.py {name} must be in [0, 1].")
+        if (
+            float(config.get("formal_failure_recovery_median_length_threshold", 0.0))
+            < 0.0
+        ):
+            raise ValueError(
+                "train_ego_rl.py formal_failure_recovery_median_length_threshold must be >= 0."
+            )
+        if int(config.get("formal_failure_recovery_cooldown_env_steps", 0)) < 0:
+            raise ValueError(
+                "train_ego_rl.py formal_failure_recovery_cooldown_env_steps must be >= 0."
+            )
         if bool(config.get("freeze_latent_during_formal_rl", False)):
             raise ValueError(
                 "train_ego_rl.py formal SAC must continue updating latent/envmodel."
@@ -1837,6 +1856,24 @@ def _run_scenario(args, scenario, device):
             ),
             formal_failure_warning_interval_env_steps=int(
                 config.get("formal_failure_warning_interval_env_steps", 1000)
+            ),
+            formal_failure_recovery_enabled=bool(
+                config.get("formal_failure_recovery_enabled", False)
+            ),
+            formal_failure_recovery_bad_rate_threshold=float(
+                config.get("formal_failure_recovery_bad_rate_threshold", 1.0)
+            ),
+            formal_failure_recovery_median_length_threshold=float(
+                config.get("formal_failure_recovery_median_length_threshold", 0.0)
+            ),
+            formal_failure_recovery_cooldown_env_steps=int(
+                config.get("formal_failure_recovery_cooldown_env_steps", 0)
+            ),
+            formal_failure_recovery_q_loss_multiplier=float(
+                config.get("formal_failure_recovery_q_loss_multiplier", 1.0)
+            ),
+            formal_failure_recovery_steer_limit_multiplier=float(
+                config.get("formal_failure_recovery_steer_limit_multiplier", 1.0)
             ),
             formal_update_burst_env_steps=int(
                 config.get("formal_update_burst_env_steps", config["action_repeat"])
