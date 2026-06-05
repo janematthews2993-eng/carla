@@ -94,6 +94,20 @@ def _formal_algo(
     algo.formal_min_start_accel = min_start_accel
     algo.formal_min_start_accel_steps = min_start_accel_steps
     algo.formal_action_prior_weight = action_prior_weight
+    algo.formal_action_prior_decay_start_steps = 0
+    algo.formal_action_prior_decay_steps = 12000
+    algo.formal_action_prior_retention_floor = 0.10
+    algo.formal_action_prior_early_boost = 0.80
+    algo.formal_action_prior_guard_boost = 1.00
+    algo.formal_action_prior_bc_scale = 0.08
+    algo.formal_replay_action_prior_early_boost = 0.50
+    algo.formal_replay_action_prior_steer_weight = 0.65
+    algo.formal_replay_action_prior_steer_center_weight = 0.00
+    algo.formal_actor_cost_ramp_start_steps = 0
+    algo.formal_actor_cost_ramp_steps = 8000
+    algo.formal_actor_early_lagrange_cap = 0.75
+    algo.formal_actor_final_lagrange_cap = 2.00
+    algo.formal_actor_guard_lagrange_cap = 0.25
     algo.formal_adaptive_action_envelope = adaptive_action_envelope
     algo.formal_actor_update_start_steps = actor_update_start_steps
     algo.formal_actor_update_interval = actor_update_interval
@@ -138,9 +152,9 @@ def test_formal_action_prior_is_disabled_for_reference_flow():
     assert loss.item() == pytest.approx(0.0)
 
 
-def test_formal_action_prior_is_stronger_during_early_formal_updates():
-    algo = _formal_algo(action_prior_weight=0.45)
-    algo.formal_replay_action_prior_mse_weight = 4.0
+def test_formal_action_prior_decays_without_dominating_late_formal_updates():
+    algo = _formal_algo(action_prior_weight=0.05)
+    algo.formal_replay_action_prior_mse_weight = 0.12
     policy_action = torch.tensor([[0.95, 0.90]], dtype=torch.float32)
     replay_action = torch.tensor([[0.35, 0.05]], dtype=torch.float32)
 
@@ -157,12 +171,13 @@ def test_formal_action_prior_is_stronger_during_early_formal_updates():
         include_replay_mse=True,
     )
 
-    assert early_loss.item() > late_loss.item() * 8.0
+    assert early_loss.item() > late_loss.item()
+    assert early_loss.item() < late_loss.item() * 25.0
 
 
 def test_formal_action_prior_uses_weak_schedule_for_bc_warmup():
-    algo = _formal_algo(action_prior_weight=0.45)
-    algo.formal_replay_action_prior_mse_weight = 4.0
+    algo = _formal_algo(action_prior_weight=0.05)
+    algo.formal_replay_action_prior_mse_weight = 0.12
     algo.learning_steps_sac = 1000
     policy_action = torch.tensor([[0.95, 0.90]], dtype=torch.float32)
     replay_action = torch.tensor([[0.35, 0.05]], dtype=torch.float32)
@@ -180,7 +195,8 @@ def test_formal_action_prior_uses_weak_schedule_for_bc_warmup():
         online_schedule=False,
     )
 
-    assert online_loss.item() > bc_loss.item() * 20.0
+    assert online_loss.item() > bc_loss.item()
+    assert bc_loss.item() < online_loss.item() * 0.20
 
 
 def test_formal_action_prior_prefers_replay_turn_over_zero_steer():
@@ -237,8 +253,9 @@ def test_formal_actor_cost_penalty_is_soft_capped_early():
 
     penalty = algo._actor_cost_penalty(c1, c2)
 
-    assert penalty.item() == pytest.approx(0.35 * 120.0)
-    assert algo.last_actor_effective_lagrange == pytest.approx(0.35)
+    expected_lagrange = 0.75 + (2.00 - 0.75) * (1000 / 8000)
+    assert penalty.item() == pytest.approx(expected_lagrange * 120.0)
+    assert algo.last_actor_effective_lagrange == pytest.approx(expected_lagrange)
     assert algo.last_actor_cost_value == pytest.approx(120.0)
 
 

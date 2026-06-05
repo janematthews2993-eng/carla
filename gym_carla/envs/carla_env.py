@@ -129,7 +129,6 @@ class CarlaEnv(gym.Env):
         self.reward_lane_center_width_fraction = float(params['reward_lane_center_width_fraction'])
         self.reward_yaw_align_weight = float(params['reward_yaw_align_weight'])
         self.reward_yaw_align_limit = float(params['reward_yaw_align_limit'])
-        self.reward_speed_tracking_weight = float(params['reward_speed_tracking_weight'])
         self.reward_clearance_alive_weight = float(params['reward_clearance_alive_weight'])
         self.reward_clearance_distance_m = float(params['reward_clearance_distance_m'])
         self.reward_no_progress_stall_weight = float(params['reward_no_progress_stall_weight'])
@@ -5440,7 +5439,6 @@ class CarlaEnv(gym.Env):
             "reward_goal_success": 0.0,
             "reward_lane_center": 0.0,
             "reward_yaw_align": 0.0,
-            "reward_speed_tracking": 0.0,
             "reward_clearance_alive": 0.0,
             "reward_no_progress_stall": 0.0,
         }
@@ -5553,10 +5551,6 @@ class CarlaEnv(gym.Env):
         components["reward_yaw_align"] = float(
             getattr(self, "reward_yaw_align_weight", 0.15)
         ) * max(0.0, 1.0 - yaw_error / yaw_limit) * positive_reward_scale
-        target_speed = max(1.0, float(getattr(self, "target_speed_mps", 5.0)))
-        components["reward_speed_tracking"] = float(
-            getattr(self, "reward_speed_tracking_weight", 0.0)
-        ) * max(0.0, 1.0 - abs(speed_mps - target_speed) / target_speed) * route_quality * positive_reward_scale
         clearance_distance = max(
             1e-6,
             float(getattr(self, "reward_clearance_distance_m", 10.0)),
@@ -5691,12 +5685,6 @@ class CarlaEnv(gym.Env):
                         "weight": float(getattr(self, "reward_yaw_align_weight", 0.15)),
                         "limit_rad": float(getattr(self, "reward_yaw_align_limit", 0.8)),
                         "formula": "weight * clamp(1 - abs(yaw_error) / limit_rad, 0, 1)",
-                    },
-                    "speed_tracking": {
-                        "weight": float(
-                            getattr(self, "reward_speed_tracking_weight", 0.0)
-                        ),
-                        "formula": "weight * clamp(1 - abs(speed-target_speed)/target_speed, 0, 1) * route_quality * no_progress_gate",
                     },
                     "clearance_alive": {
                         "weight": float(

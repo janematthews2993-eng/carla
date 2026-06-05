@@ -787,7 +787,7 @@ def test_formal_reward_uses_route_goal_and_alignment_components():
 
     assert reward > 0.5
     assert env._last_reward_components["reward_route_progress"] == pytest.approx(0.425)
-    assert env._last_reward_components["reward_speed_tracking"] == pytest.approx(0.0)
+    assert "reward_speed_tracking" not in env._last_reward_components
 
     env.isSuccess = True
     env.terminal_reason = "success"
@@ -854,7 +854,7 @@ def test_formal_reward_gates_progress_when_route_quality_is_bad():
     assert env._last_reward_components["reward_route_quality"] == pytest.approx(0.0)
     assert env._last_reward_components["reward_waypoint_update"] == pytest.approx(0.0)
     assert env._last_reward_components["reward_route_progress"] == pytest.approx(0.0)
-    assert env._last_reward_components["reward_speed_tracking"] == pytest.approx(0.0)
+    assert "reward_speed_tracking" not in env._last_reward_components
 
 
 def test_total_reward_penalizes_clipped_diagnostic_cost():

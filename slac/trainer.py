@@ -70,7 +70,6 @@ FORMAL_RL_REWARD_COST_RUNTIME_OVERRIDE_CONTRACT_PATHS = frozenset(
         "reward.task_reward.no_progress_stall.formula",
         "reward.task_reward.no_progress_stall.weight",
         "reward.task_reward.route_progress.formula",
-        "reward.task_reward.speed_tracking.formula",
         "reward.task_reward.step",
         "reward.task_reward.yaw_align.formula",
         "reward.total_reward_clip",

@@ -1727,7 +1727,6 @@ def _run_formal_rl_preflight(argv=None):
         "formal_actor_health_guard_recovery_update_bad_rate_limit="
         f"{USER_FORMAL_ACTOR_HEALTH_GUARD_RECOVERY_UPDATE_BAD_RATE_LIMIT} "
         f"reward_step={USER_ENVIRONMENT_PARAMS['reward_step']} "
-        f"reward_speed_tracking={USER_ENVIRONMENT_PARAMS['reward_speed_tracking_weight']} "
         f"goal_success={USER_ENVIRONMENT_PARAMS['reward_goal_success']} "
         f"cost_collision={USER_ENVIRONMENT_PARAMS['cost_collision_value']} "
         "cost_near_collision_max="

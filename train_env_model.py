@@ -194,7 +194,6 @@ def _print_env_model_startup_banner():
     print(
         "REWARD_COST_CONTRACT="
         f"reward_step={USER_ENVIRONMENT_PARAMS['reward_step']} "
-        f"reward_speed_tracking={USER_ENVIRONMENT_PARAMS['reward_speed_tracking_weight']} "
         f"goal_success={USER_ENVIRONMENT_PARAMS['reward_goal_success']} "
         f"cost_collision={USER_ENVIRONMENT_PARAMS['cost_collision_value']} "
         f"cost_near_collision_max={USER_ENVIRONMENT_PARAMS['cost_near_collision_max']} "
