@@ -336,6 +336,7 @@ USER_FORMAL_FAILURE_RECOVERY_MEDIAN_LENGTH_THRESHOLD = 80.0
 USER_FORMAL_FAILURE_RECOVERY_COOLDOWN_ENV_STEPS = 6000
 USER_FORMAL_FAILURE_RECOVERY_Q_LOSS_MULTIPLIER = 0.30
 USER_FORMAL_FAILURE_RECOVERY_STEER_LIMIT_MULTIPLIER = 0.65
+USER_FORMAL_FAILURE_RECOVERY_ACCEL_LIMIT_MULTIPLIER = 0.55
 USER_FORMAL_FAILURE_RECOVERY_RESTORE_ACTOR = True
 USER_FORMAL_CONSOLE_PROGRESS_ONLY = True
 USER_ENV_MODEL_CONSOLE_PROGRESS_ONLY = False
@@ -1230,6 +1231,9 @@ def make_formal_rl_runtime_config():
         ),
         "formal_failure_recovery_steer_limit_multiplier": (
             USER_FORMAL_FAILURE_RECOVERY_STEER_LIMIT_MULTIPLIER
+        ),
+        "formal_failure_recovery_accel_limit_multiplier": (
+            USER_FORMAL_FAILURE_RECOVERY_ACCEL_LIMIT_MULTIPLIER
         ),
         "formal_failure_recovery_restore_actor": (
             USER_FORMAL_FAILURE_RECOVERY_RESTORE_ACTOR
@@ -2936,6 +2940,11 @@ def make_algorithm_config(phase, runtime_config):
                 "formal_failure_recovery_steer_limit_multiplier": _runtime_optional(
                     runtime_config,
                     "formal_failure_recovery_steer_limit_multiplier",
+                    1.0,
+                ),
+                "formal_failure_recovery_accel_limit_multiplier": _runtime_optional(
+                    runtime_config,
+                    "formal_failure_recovery_accel_limit_multiplier",
                     1.0,
                 ),
                 "formal_failure_recovery_restore_actor": _runtime_optional(

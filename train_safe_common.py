@@ -1438,6 +1438,7 @@ def _validate_split_training_entrypoint_config(args, config):
             "formal_failure_recovery_bad_rate_threshold",
             "formal_failure_recovery_q_loss_multiplier",
             "formal_failure_recovery_steer_limit_multiplier",
+            "formal_failure_recovery_accel_limit_multiplier",
         ):
             value = float(config.get(name, 1.0))
             if value < 0.0 or value > 1.0:
@@ -1657,6 +1658,9 @@ def _run_scenario(args, scenario, device):
         formal_min_start_accel=float(config.get("formal_min_start_accel", 0.0)),
         formal_min_start_accel_steps=int(
             config.get("formal_min_start_accel_steps", 0)
+        ),
+        formal_failure_recovery_accel_limit_multiplier=float(
+            config.get("formal_failure_recovery_accel_limit_multiplier", 1.0)
         ),
         formal_action_prior_weight=float(
             config.get("formal_action_prior_weight", 0.0)
@@ -1881,6 +1885,9 @@ def _run_scenario(args, scenario, device):
             ),
             formal_failure_recovery_steer_limit_multiplier=float(
                 config.get("formal_failure_recovery_steer_limit_multiplier", 1.0)
+            ),
+            formal_failure_recovery_accel_limit_multiplier=float(
+                config.get("formal_failure_recovery_accel_limit_multiplier", 1.0)
             ),
             formal_failure_recovery_restore_actor=bool(
                 config.get("formal_failure_recovery_restore_actor", False)

@@ -699,6 +699,7 @@ class SafetyCriticSlacAlgorithm:
         formal_steer_throttle_cap=1.0,
         formal_min_start_accel=0.0,
         formal_min_start_accel_steps=0,
+        formal_failure_recovery_accel_limit_multiplier=1.0,
         formal_action_prior_weight=0.0,
         formal_bc_loss_weight=1.0,
         formal_bc_accel_loss_weight=1.0,
@@ -846,6 +847,9 @@ class SafetyCriticSlacAlgorithm:
         self.formal_env_step = 0
         self.formal_recovery_q_loss_multiplier = 1.0
         self.formal_recovery_steer_limit_multiplier = 1.0
+        self.formal_recovery_accel_limit_multiplier = float(
+            np.clip(float(formal_failure_recovery_accel_limit_multiplier), 0.0, 1.0)
+        )
         self.formal_action_warmup_steps = max(0, int(formal_action_warmup_steps))
         self.formal_initial_steer_limit = float(
             np.clip(abs(float(formal_initial_steer_limit)), 0.0, 1.0)
@@ -1052,12 +1056,16 @@ class SafetyCriticSlacAlgorithm:
         self,
         q_loss_multiplier=1.0,
         steer_limit_multiplier=1.0,
+        accel_limit_multiplier=1.0,
     ):
         self.formal_recovery_q_loss_multiplier = float(
             np.clip(float(q_loss_multiplier), 0.0, 1.0)
         )
         self.formal_recovery_steer_limit_multiplier = float(
             np.clip(float(steer_limit_multiplier), 0.0, 1.0)
+        )
+        self.formal_recovery_accel_limit_multiplier = float(
+            np.clip(float(accel_limit_multiplier), 0.0, 1.0)
         )
 
     def _formal_warmup_fraction(self):
@@ -1136,6 +1144,14 @@ class SafetyCriticSlacAlgorithm:
             initial_throttle_cap
             + warmup_fraction * (1.0 - initial_throttle_cap)
         )
+        recovery_accel_multiplier = float(
+            np.clip(
+                getattr(self, "formal_recovery_accel_limit_multiplier", 1.0),
+                0.0,
+                1.0,
+            )
+        )
+        base_throttle_cap *= recovery_accel_multiplier
         envelope = self._formal_adaptive_action_envelope(
             base_steer_limit,
             base_throttle_cap,
@@ -1191,6 +1207,7 @@ class SafetyCriticSlacAlgorithm:
         return raw, {
             "fraction": warmup_fraction,
             "steer_limit": steer_limit,
+            "accel_limit_multiplier": recovery_accel_multiplier,
             "steer_limited": steer_limited,
             "throttle_limited": throttle_limited,
             "unshaped": unshaped,
@@ -1340,6 +1357,9 @@ class SafetyCriticSlacAlgorithm:
         info["policy_steer_limit"] = self._current_formal_steer_limit()
         info["policy_steer_limit_multiplier"] = float(
             getattr(self, "formal_recovery_steer_limit_multiplier", 1.0)
+        )
+        info["policy_accel_limit_multiplier"] = float(
+            getattr(self, "formal_recovery_accel_limit_multiplier", 1.0)
         )
         info["policy_steer_limited"] = bool(
             getattr(self, "last_policy_steer_limited", False)
@@ -1883,6 +1903,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         formal_steer_throttle_cap=1.0,
         formal_min_start_accel=0.0,
         formal_min_start_accel_steps=0,
+        formal_failure_recovery_accel_limit_multiplier=1.0,
         formal_action_prior_weight=0.0,
         formal_bc_loss_weight=1.0,
         formal_bc_accel_loss_weight=1.0,
@@ -2032,6 +2053,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.formal_env_step = 0
         self.formal_recovery_q_loss_multiplier = 1.0
         self.formal_recovery_steer_limit_multiplier = 1.0
+        self.formal_recovery_accel_limit_multiplier = float(
+            np.clip(float(formal_failure_recovery_accel_limit_multiplier), 0.0, 1.0)
+        )
         self.formal_action_warmup_steps = max(0, int(formal_action_warmup_steps))
         self.formal_initial_steer_limit = float(
             np.clip(abs(float(formal_initial_steer_limit)), 0.0, 1.0)
@@ -2255,6 +2279,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         info["policy_steer_limit"] = self._current_formal_steer_limit()
         info["policy_steer_limit_multiplier"] = float(
             getattr(self, "formal_recovery_steer_limit_multiplier", 1.0)
+        )
+        info["policy_accel_limit_multiplier"] = float(
+            getattr(self, "formal_recovery_accel_limit_multiplier", 1.0)
         )
         info["policy_steer_limited"] = bool(
             getattr(self, "last_policy_steer_limited", False)

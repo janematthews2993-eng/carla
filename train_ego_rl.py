@@ -211,6 +211,9 @@ USER_FORMAL_FAILURE_RECOVERY_Q_LOSS_MULTIPLIER = USER_RUNTIME_CONFIG[
 USER_FORMAL_FAILURE_RECOVERY_STEER_LIMIT_MULTIPLIER = USER_RUNTIME_CONFIG[
     "formal_failure_recovery_steer_limit_multiplier"
 ]
+USER_FORMAL_FAILURE_RECOVERY_ACCEL_LIMIT_MULTIPLIER = USER_RUNTIME_CONFIG[
+    "formal_failure_recovery_accel_limit_multiplier"
+]
 USER_FORMAL_FAILURE_RECOVERY_RESTORE_ACTOR = USER_RUNTIME_CONFIG[
     "formal_failure_recovery_restore_actor"
 ]
@@ -1764,6 +1767,8 @@ def _run_formal_rl_preflight(argv=None):
         f"{USER_FORMAL_FAILURE_RECOVERY_Q_LOSS_MULTIPLIER} "
         "formal_failure_recovery_steer_limit_multiplier="
         f"{USER_FORMAL_FAILURE_RECOVERY_STEER_LIMIT_MULTIPLIER} "
+        "formal_failure_recovery_accel_limit_multiplier="
+        f"{USER_FORMAL_FAILURE_RECOVERY_ACCEL_LIMIT_MULTIPLIER} "
         "formal_failure_recovery_restore_actor="
         f"{USER_FORMAL_FAILURE_RECOVERY_RESTORE_ACTOR} "
         f"reward_step={USER_ENVIRONMENT_PARAMS['reward_step']} "

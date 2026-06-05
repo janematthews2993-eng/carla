@@ -189,6 +189,7 @@ class TrainerSettings:
     formal_failure_recovery_cooldown_env_steps: int = 0
     formal_failure_recovery_q_loss_multiplier: float = 1.0
     formal_failure_recovery_steer_limit_multiplier: float = 1.0
+    formal_failure_recovery_accel_limit_multiplier: float = 1.0
     formal_failure_recovery_restore_actor: bool = False
     formal_update_burst_env_steps: int = 1
     formal_visual_pump_render: bool = True
@@ -473,6 +474,13 @@ class Trainer:
                 1.0,
             )
         )
+        self._formal_failure_recovery_accel_limit_multiplier = float(
+            np.clip(
+                settings.formal_failure_recovery_accel_limit_multiplier,
+                0.0,
+                1.0,
+            )
+        )
         self._formal_failure_recovery_restore_actor = bool(
             settings.formal_failure_recovery_restore_actor
         )
@@ -654,6 +662,7 @@ class Trainer:
             "policy_action_warmup_fraction",
             "policy_steer_limit",
             "policy_steer_limit_multiplier",
+            "policy_accel_limit_multiplier",
             "policy_steer_limited",
             "policy_throttle_limited",
             "policy_steer_for_throttle",
@@ -688,6 +697,7 @@ class Trainer:
             "formal_failure_recovery_reason",
             "formal_failure_recovery_q_loss_multiplier",
             "formal_failure_recovery_steer_limit_multiplier",
+            "formal_failure_recovery_accel_limit_multiplier",
             "formal_failure_recovery_actor_restored_this_step",
             "formal_actor_updated_this_step",
             "formal_critic_updates_this_step",
@@ -2091,6 +2101,9 @@ class Trainer:
         info["formal_failure_recovery_steer_limit_multiplier"] = float(
             getattr(self.algo, "formal_recovery_steer_limit_multiplier", 1.0)
         )
+        info["formal_failure_recovery_accel_limit_multiplier"] = float(
+            getattr(self.algo, "formal_recovery_accel_limit_multiplier", 1.0)
+        )
         info["formal_failure_recovery_actor_restored_this_step"] = bool(
             int(info.get("formal_env_step", -1))
             == int(
@@ -2215,10 +2228,13 @@ class Trainer:
         steer_multiplier = (
             self._formal_failure_recovery_steer_limit_multiplier if active else 1.0
         )
+        accel_multiplier = (
+            self._formal_failure_recovery_accel_limit_multiplier if active else 1.0
+        )
         setter = getattr(self.algo, "set_formal_recovery_multipliers", None)
         if setter is not None:
-            setter(q_multiplier, steer_multiplier)
-        return active, q_multiplier, steer_multiplier
+            setter(q_multiplier, steer_multiplier, accel_multiplier)
+        return active, q_multiplier, steer_multiplier, accel_multiplier
 
     def _activate_formal_failure_recovery(
         self,
@@ -2271,6 +2287,9 @@ class Trainer:
                 ),
                 "steer_limit_multiplier": float(
                     self._formal_failure_recovery_steer_limit_multiplier
+                ),
+                "accel_limit_multiplier": float(
+                    self._formal_failure_recovery_accel_limit_multiplier
                 ),
                 "actor_restored": bool(actor_restored),
             },
