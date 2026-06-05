@@ -1479,6 +1479,11 @@ class SafetyCriticSlacAlgorithm:
         self.last_formal_actor_q_loss_scale = float(scale)
         return scale
 
+    def _formal_scaled_actor_q_loss(self, loss_actor_base):
+        scale = self._formal_actor_q_loss_scale()
+        normalizer = loss_actor_base.detach().abs().clamp_min(1.0)
+        return scale * (loss_actor_base / normalizer)
+
     def _should_update_critic(self):
         return (
             int(self.learning_steps_sac)
@@ -1718,7 +1723,7 @@ class SafetyCriticSlacAlgorithm:
             torch.min(q1, q2) - self.alpha * log_pi - cost_penalty,
             dim=0,
         )
-        loss_actor = self._formal_actor_q_loss_scale() * loss_actor_base
+        loss_actor = self._formal_scaled_actor_q_loss(loss_actor_base)
         loss_prior = torch.zeros((), device=loss_actor.device, dtype=loss_actor.dtype)
 
         self.optim_actor.zero_grad()
@@ -2939,7 +2944,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             replay_prior_action,
             include_replay_mse=self.formal_online_replay_action_prior,
         )
-        loss_actor = self._formal_actor_q_loss_scale() * loss_actor_base + loss_prior
+        loss_actor = self._formal_scaled_actor_q_loss(loss_actor_base) + loss_prior
 
         self.optim_actor.zero_grad()
         loss_actor.backward(retain_graph=False)

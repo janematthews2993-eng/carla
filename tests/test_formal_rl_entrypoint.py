@@ -1736,6 +1736,22 @@ def test_formal_actor_start_ignores_critic_bc_warmup_counter():
     assert algo._formal_actor_q_loss_scale() == pytest.approx(0.35)
 
 
+def test_formal_actor_q_loss_scale_normalizes_large_q_loss():
+    algo = object.__new__(LatentPolicySafetyCriticSlac)
+    algo.learning_steps_sac = 96
+    algo.formal_online_sac_updates = 64
+    algo.formal_actor_update_start_steps = 64
+    algo.formal_actor_q_loss_start_scale = 0.35
+    algo.formal_actor_q_loss_ramp_steps = 20000
+
+    large_loss = torch.tensor(500.0, requires_grad=True)
+    scaled_loss = algo._formal_scaled_actor_q_loss(large_loss)
+
+    assert scaled_loss.item() == pytest.approx(0.35)
+    scaled_loss.backward()
+    assert large_loss.grad.item() == pytest.approx(0.35 / 500.0)
+
+
 def test_cost_training_disabled_skips_safety_critic_update():
     class DummyBuffer:
         def sample_sac(self, batch_size):
