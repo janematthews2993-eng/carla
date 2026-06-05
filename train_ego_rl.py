@@ -196,6 +196,7 @@ USER_FORMAL_ENVMODEL_ACCEL_FLOOR_MAX = envcfg.USER_FORMAL_ENVMODEL_ACCEL_FLOOR_M
 USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE = (
     envcfg.USER_FORMAL_ENVMODEL_STEER_LIMIT_QUANTILE
 )
+USER_FORMAL_INITIAL_STEER_LIMIT_MIN = envcfg.USER_FORMAL_INITIAL_STEER_LIMIT_MIN
 USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN = envcfg.USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN
 USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = envcfg.USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX
 FORMAL_RL_ENTRYPOINT_SCRIPT = "train_ego_rl.py"
@@ -1383,7 +1384,7 @@ def _validate_formal_runtime_envmodel_binding_for(
         errors.append(f"formal_min_start_accel={min_start_accel}")
     initial_steer_limit = float(algo_config.get("formal_initial_steer_limit", 0.0))
     if int(algo_config.get("formal_action_warmup_steps", 0)) > 0 and not (
-        USER_FORMAL_ENVMODEL_STEER_LIMIT_MIN
+        USER_FORMAL_INITIAL_STEER_LIMIT_MIN
         <= initial_steer_limit
         <= USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX
     ):
