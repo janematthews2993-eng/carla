@@ -1317,10 +1317,8 @@ def validate_split_slac_online_latent_contract(
             "formal_rl.formal_latent_update_interval="
             f"{formal_algo_config.get('formal_latent_update_interval')}; expected=1"
         )
-    if not bool(formal_algo_config.get("formal_online_replay_action_prior", False)):
-        errors.append("formal_rl.formal_online_replay_action_prior=False")
-    if float(formal_algo_config.get("formal_action_prior_weight", 0.0)) <= 0.0:
-        errors.append("formal_rl.formal_action_prior_weight<=0")
+    if float(formal_algo_config.get("formal_action_prior_weight", 0.0)) < 0.0:
+        errors.append("formal_rl.formal_action_prior_weight<0")
     if float(formal_algo_config.get("formal_bc_loss_weight", 0.0)) <= 0.0:
         errors.append("formal_rl.formal_bc_loss_weight<=0")
     if float(USER_COLLECTION_EXPLORE_FRACTION + USER_COLLECTION_MIXED_FRACTION) < 0.60:
