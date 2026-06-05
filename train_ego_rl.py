@@ -1137,8 +1137,11 @@ def _validate_formal_runtime_envmodel_binding_for(
             f" expected={expected_minimum_spawned}"
         )
     target_speed = float(env_params.get("target_speed_mps", 0.0))
-    if abs(target_speed - 5.555555555555555) > 1e-6:
-        errors.append(f"target_speed_mps={target_speed}")
+    expected_target_speed = float(envcfg.USER_FORMAL_RL_EGO_TARGET_SPEED_MPS)
+    if abs(target_speed - expected_target_speed) > 1e-6:
+        errors.append(
+            f"target_speed_mps={target_speed} expected={expected_target_speed}"
+        )
     speed_limit_enabled = bool(
         env_params.get("formal_speed_limit_control_enabled", False)
     )

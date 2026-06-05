@@ -436,7 +436,7 @@ USER_NPC_MAP_ROUTE_RADIUS_M = 25.0
 # ------------------------------------------------------------------------------
 # Ego 速度、正式 RL 控制与安全包络参数
 # ------------------------------------------------------------------------------
-# Ego/PID 目标速度：20 km/h -> 5.5555556 m/s。
+# Ego/PID 目标速度从下载速度契约换算为 m/s。
 USER_FORMAL_RL_EGO_TARGET_SPEED_MPS = (
     USER_DOWNLOAD_EGO_DESIRED_SPEED_KMH * USER_KMH_TO_MPS
 )
@@ -444,12 +444,12 @@ USER_FORMAL_RL_EGO_TARGET_SPEED_MPS = (
 # Ego 最大允许速度接管：0 表示正式 RL 不做额外速度动作接管。
 USER_FORMAL_RL_EGO_MAX_ALLOWED_SPEED_MPS = 0.0
 
-# 下载目录超速 cost 余量：21 km/h - 20 km/h = 1 km/h -> 0.2777778 m/s。
+# 下载目录超速 cost 余量由 cost 速度阈值和目标速度契约相减得到。
 USER_COST_FAST_SPEED_MARGIN_MPS = (
     USER_DOWNLOAD_EGO_COST_SPEED_LIMIT_KMH - USER_DOWNLOAD_EGO_DESIRED_SPEED_KMH
 ) * USER_KMH_TO_MPS
 
-# cost 速度阈值：(20 + 1) km/h -> 5.8333333 m/s。
+# cost 速度阈值从下载目录超速阈值契约换算为 m/s。
 USER_FORMAL_RL_COST_DESIRED_SPEED_MPS = (
     USER_DOWNLOAD_EGO_COST_SPEED_LIMIT_KMH * USER_KMH_TO_MPS
 )
@@ -899,7 +899,7 @@ params = {
     "env_mode": USER_ENV_MODE,  # 默认环境模式。
     "max_time_episode": USER_MAX_EPISODE_STEPS,  # 每回合最大高层步数。
     "max_past_step": USER_MAX_PAST_STEP,  # 历史观测步数。
-    "desired_speed": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,  # ego 目标速度：下载目录 20 km/h 换算为 m/s。
+    "desired_speed": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,  # ego 目标速度：下载速度契约换算为 m/s。
     "max_ego_spawn_times": USER_MAX_EGO_SPAWN_TIMES,  # ego 生成最大重试次数。
     "spectator": USER_ENABLE_SPECTATOR,  # 是否启用 spectator 视角。
     "obs_size": USER_OBS_SIZE,  # BEV/观测原始尺寸。
