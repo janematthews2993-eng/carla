@@ -83,10 +83,10 @@ def test_train_ego_rl_preflight_is_formal_only(monkeypatch):
         -3.0,
         3.0,
     ]
-    assert train_ego_rl.USER_ENVIRONMENT_PARAMS["continuous_steer_range"] == [
-        -1.0,
-        1.0,
-    ]
+    assert (
+        train_ego_rl.USER_ENVIRONMENT_PARAMS["continuous_steer_range"]
+        == envcfg.USER_CONTINUOUS_STEER_RANGE
+    )
     assert config["formal_random_min_normalized_accel"] == pytest.approx(-1.00)
     assert config["formal_random_max_normalized_accel"] == pytest.approx(1.00)
     assert config["formal_random_steer_limit"] == pytest.approx(1.00)

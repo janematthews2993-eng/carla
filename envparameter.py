@@ -209,7 +209,7 @@ USER_ENV_MODEL_DIR = os.path.join(USER_ENV_MODEL_PARENT_DIR, USER_ENV_MODEL_NAME
 # split 训练入口唯一运行/SLAC 契约参数
 # ------------------------------------------------------------------------------
 # train_env_model.py 与 train_ego_rl.py 禁止直接配置以下参数；只能从本文件读取。
-USER_TRAINING_CONTRACT_SCHEMA_VERSION = 36
+USER_TRAINING_CONTRACT_SCHEMA_VERSION = 37
 USER_TRAINING_RUN_NAME = "active"
 USER_ENV_MODEL_RUN_NAME = "envmodel"
 USER_TRAINING_OUTPUT_ROOT = os.path.join(PROJECT_ROOT, "training_runs")
@@ -354,7 +354,7 @@ USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.58
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
 # envmodel 契约版本：正式 RL 只接受匹配该 schema 的环境模型契约。
-USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 39
+USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 40
 
 # 是否允许旧版 envmodel 契约：False 表示旧契约直接报错，避免静默不一致。
 USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
@@ -494,8 +494,8 @@ USER_FORMAL_RL_COST_DESIRED_SPEED_MPS = (
     USER_DOWNLOAD_EGO_COST_SPEED_LIMIT_KMH * USER_KMH_TO_MPS
 )
 
-# 正式 RL actor-only 控制：仅保留 CARLA steer 物理动作范围，不额外收紧 actor 输出。
-USER_FORMAL_MAX_STEER = 1.00
+# 正式 RL actor-only 控制：参考项目原始执行范围为 [-0.5, 0.5]。
+USER_FORMAL_MAX_STEER = 0.50
 
 # 正式 RL 单步最大转向变化：不额外限制 actor 输出变化。
 USER_FORMAL_MAX_STEER_CONTROL_DELTA = 1.00
@@ -584,7 +584,7 @@ USER_RESET_START_SPEED = 0.0
 
 # Ego 连续动作范围：加速度单位 m/s^2，转向为 CARLA steer 归一化值。
 USER_CONTINUOUS_ACCEL_RANGE = [-3.0, 3.0]
-USER_CONTINUOUS_STEER_RANGE = [-1.0, 1.0]
+USER_CONTINUOUS_STEER_RANGE = [-0.5, 0.5]
 
 # replay 中动作的来源：记录最终实际执行动作，正式 RL 必须与 envmodel 一致。
 USER_REPLAY_ACTION_SOURCE = "normalized_mean_executed_action_over_action_repeat"
@@ -698,7 +698,7 @@ USER_ROUTE_GUIDED_REPLAN_INTERVAL = 5
 USER_ROUTE_GUIDED_REPLAN_DISTANCE = 2.0
 
 # route-guided 最大转向：限制采集阶段 PID 转向幅度。
-USER_ROUTE_GUIDED_MAX_STEER = 0.75
+USER_ROUTE_GUIDED_MAX_STEER = 0.50
 
 # route-guided 起步最小油门：采集阶段低速时强制给油，防止路中间停住。
 USER_ROUTE_GUIDED_MIN_START_THROTTLE = 0.42
