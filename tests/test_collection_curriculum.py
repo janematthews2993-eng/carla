@@ -688,10 +688,14 @@ def test_envmodel_and_formal_rl_share_carla_signature_and_download_speed():
     assert envmodel_params["cost_desired_speed_mps"] == pytest.approx(
         envcfg.USER_FORMAL_RL_COST_DESIRED_SPEED_MPS
     )
-    assert envmodel_params["tm_speed_difference"] == pytest.approx(0.0)
+    assert envmodel_params["tm_speed_difference"] == pytest.approx(
+        envcfg.USER_TM_SPEED_DIFFERENCE
+    )
     assert envmodel_params["tm_target_speed_mps"] is None
-    assert envmodel_params["tm_npc_ignore_lights_percentage"] == pytest.approx(80.0)
-    assert envmodel_params["tm_distance"] == pytest.approx(2.0)
+    assert envmodel_params["tm_npc_ignore_lights_percentage"] == pytest.approx(
+        envcfg.USER_TM_NPC_IGNORE_LIGHTS_PERCENTAGE
+    )
+    assert envmodel_params["tm_distance"] == pytest.approx(envcfg.USER_TM_DISTANCE)
     assert envmodel_params["formal_terminate_on_solid_or_offroad"] is False
     assert envmodel_params["formal_terminate_on_route_deviation"] is True
     assert envmodel_params["terminate_on_route_deviation"] is True
