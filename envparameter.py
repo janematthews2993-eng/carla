@@ -209,7 +209,7 @@ USER_ENV_MODEL_DIR = os.path.join(USER_ENV_MODEL_PARENT_DIR, USER_ENV_MODEL_NAME
 # split 训练入口唯一运行/SLAC 契约参数
 # ------------------------------------------------------------------------------
 # train_env_model.py 与 train_ego_rl.py 禁止直接配置以下参数；只能从本文件读取。
-USER_TRAINING_CONTRACT_SCHEMA_VERSION = 39
+USER_TRAINING_CONTRACT_SCHEMA_VERSION = 40
 USER_TRAINING_RUN_NAME = "active"
 USER_ENV_MODEL_RUN_NAME = "envmodel"
 USER_TRAINING_OUTPUT_ROOT = os.path.join(PROJECT_ROOT, "training_runs")
@@ -354,7 +354,7 @@ USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.58
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
 # envmodel 契约版本：正式 RL 只接受匹配该 schema 的环境模型契约。
-USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 42
+USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 43
 
 # 是否允许旧版 envmodel 契约：False 表示旧契约直接报错，避免静默不一致。
 USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
@@ -472,6 +472,12 @@ USER_NPC_ROUNDABOUT_ANGLE_BINS = 16
 
 # NPC 地图路线生成半径，单位米。
 USER_NPC_MAP_ROUTE_RADIUS_M = 25.0
+
+# NPC 是否避开 ego 全局路线生成：避免环境采集 PID 在短路线内反复撞上初始冲突车。
+USER_NPC_ROUTE_KEEP_CLEAR_ENABLED = True
+
+# NPC 避开 ego 全局路线的半径，单位米；只影响 spawn 候选，不限制 RL 动作。
+USER_NPC_ROUTE_KEEP_CLEAR_RADIUS_M = 8.0
 
 # ------------------------------------------------------------------------------
 # Ego 速度、正式 RL 控制与安全包络参数
@@ -1592,6 +1598,8 @@ CARLA_ENVIRONMENT_SIGNATURE_KEYS = (
     "npc_roundabout_supplemental_radius_m",
     "npc_roundabout_angle_bins",
     "npc_map_route_radius_m",
+    "npc_route_keep_clear_enabled",
+    "npc_route_keep_clear_radius_m",
     "ego_vehicle_filter",
     "max_ego_spawn_times",
     "spectator",
@@ -2095,6 +2103,8 @@ def _base_environment_params(runtime_config=None):
             ),
             "npc_roundabout_angle_bins": USER_NPC_ROUNDABOUT_ANGLE_BINS,
             "npc_map_route_radius_m": USER_NPC_MAP_ROUTE_RADIUS_M,
+            "npc_route_keep_clear_enabled": USER_NPC_ROUTE_KEEP_CLEAR_ENABLED,
+            "npc_route_keep_clear_radius_m": USER_NPC_ROUTE_KEEP_CLEAR_RADIUS_M,
             "desired_speed": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,
             "pid_target_speed_mps": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,
             "target_speed_mps": USER_FORMAL_RL_EGO_TARGET_SPEED_MPS,

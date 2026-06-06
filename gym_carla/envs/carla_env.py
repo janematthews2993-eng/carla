@@ -191,6 +191,13 @@ class CarlaEnv(gym.Env):
         self.NPC_ROUNDABOUT_SUPPLEMENTAL_RADIUS_M = float(params['npc_roundabout_supplemental_radius_m'])
         self.NPC_ROUNDABOUT_ANGLE_BINS = int(params['npc_roundabout_angle_bins'])
         self.NPC_MAP_ROUTE_RADIUS_M = float(params['npc_map_route_radius_m'])
+        self.npc_route_keep_clear_enabled = bool(
+            params.get('npc_route_keep_clear_enabled', False)
+        )
+        self.npc_route_keep_clear_radius_m = max(
+            0.0,
+            float(params.get('npc_route_keep_clear_radius_m', 0.0)),
+        )
         self.pid_target_speed_mps = float(params['pid_target_speed_mps'])
         self.desired_speed = self.pid_target_speed_mps
         self.cost_desired_speed_mps = float(params['cost_desired_speed_mps'])
@@ -1429,13 +1436,15 @@ class CarlaEnv(gym.Env):
                 print(
                     "NPC vehicles spawned: requested={}, spawned={}, "
                     "base1_candidates={}, spawn_radius_m={}, "
-                    "exclusion_radius_m={}, start_corridor_rejected={}.".format(
+                    "exclusion_radius_m={}, start_corridor_rejected={}, "
+                    "route_keep_clear_rejected={}.".format(
                         requested_npc_vehicles,
                         spawned_npc_vehicles,
                         len(vehicle_spawn_candidates),
                         float(self.npc_base1_spawn_radius_m),
                         float(self.npc_spawn_exclusion_radius),
                         int(spawn_filter_stats.get("excluded_start_corridor", 0)),
+                        int(spawn_filter_stats.get("excluded_route_keep_clear", 0)),
                     ))
                 self.spawned_npc_vehicles = spawned_npc_vehicles
                 reset_stage(
@@ -2264,6 +2273,34 @@ class CarlaEnv(gym.Env):
             and abs(lateral) <= self._start_keep_clear_lateral_limit()
         )
 
+    def _npc_route_keep_clear_locations(self):
+        if (
+            not self.npc_route_keep_clear_enabled
+            or self.npc_route_keep_clear_radius_m <= 0.0
+        ):
+            return []
+        try:
+            route_start = self._project_to_driving_location(self.start_transform.location)
+            route_destination = self._project_to_driving_location(
+                vec2carla_transform(self.destination).location
+            )
+            route = self._trace_route(route_start, route_destination)
+        except Exception:
+            return []
+        return [waypoint.transform.location for waypoint, _ in route]
+
+    def _in_npc_route_keep_clear_corridor(self, location):
+        if (
+            not self.npc_route_keep_clear_enabled
+            or self.npc_route_keep_clear_radius_m <= 0.0
+        ):
+            return False
+        return self._is_near_any_location(
+            location,
+            self._npc_route_keep_clear_locations(),
+            self.npc_route_keep_clear_radius_m,
+        )
+
     def _base1_vehicle_spawn_candidates(self):
         # base1规则：优先使用ego起点100m内生成点，不够再用全图随机点补足。
         spawn_points = list(self.vehicle_spawn_points)
@@ -2273,6 +2310,7 @@ class CarlaEnv(gym.Env):
         far_points = []
         excluded_exclusion_radius = 0
         excluded_start_corridor = 0
+        excluded_route_keep_clear = 0
         for spawn_point in spawn_points:
             distance = spawn_point.location.distance(ego_location)
             if distance < self.npc_spawn_exclusion_radius:
@@ -2280,6 +2318,9 @@ class CarlaEnv(gym.Env):
                 continue
             if self._in_start_keep_clear_corridor(spawn_point.location):
                 excluded_start_corridor += 1
+                continue
+            if self._in_npc_route_keep_clear_corridor(spawn_point.location):
+                excluded_route_keep_clear += 1
                 continue
             if distance < self.npc_base1_spawn_radius_m:
                 near_start.append(spawn_point)
@@ -2290,6 +2331,7 @@ class CarlaEnv(gym.Env):
             "total_spawn_points": int(len(spawn_points)),
             "excluded_exclusion_radius": int(excluded_exclusion_radius),
             "excluded_start_corridor": int(excluded_start_corridor),
+            "excluded_route_keep_clear": int(excluded_route_keep_clear),
             "near_start_candidates": int(len(near_start)),
             "far_candidates": int(len(far_points)),
             "deduped_candidates": int(len(candidates)),
@@ -2297,6 +2339,8 @@ class CarlaEnv(gym.Env):
             "start_front_clearance_m": float(self.npc_start_front_clearance_m),
             "start_rear_clearance_m": float(self.npc_start_rear_clearance_m),
             "start_lateral_limit_m": float(self._start_keep_clear_lateral_limit()),
+            "route_keep_clear_enabled": bool(self.npc_route_keep_clear_enabled),
+            "route_keep_clear_radius_m": float(self.npc_route_keep_clear_radius_m),
         }
         return candidates
 
