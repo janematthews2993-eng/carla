@@ -272,8 +272,8 @@ USER_FORMAL_RANDOM_MIN_NORMALIZED_ACCEL = -1.00
 USER_FORMAL_RANDOM_MAX_NORMALIZED_ACCEL = 1.00
 USER_FORMAL_RANDOM_STEER_LIMIT = 1.00
 USER_FORMAL_OFFLINE_WARMUP_UPDATES = 0
-USER_FORMAL_BC_WARMUP_UPDATES = 2048
-USER_FORMAL_CRITIC_WARMUP_UPDATES = 512
+USER_FORMAL_BC_WARMUP_UPDATES = 256
+USER_FORMAL_CRITIC_WARMUP_UPDATES = 128
 USER_FORMAL_ACTION_WARMUP_STEPS = 0
 USER_FORMAL_INITIAL_STEER_LIMIT_MIN = 0.02
 USER_FORMAL_INITIAL_STEER_LIMIT = 1.00
@@ -282,26 +282,26 @@ USER_FORMAL_STEER_THROTTLE_THRESHOLD = 1.00
 USER_FORMAL_STEER_THROTTLE_CAP = 1.00
 USER_FORMAL_MIN_START_ACCEL = 0.00
 USER_FORMAL_MIN_START_ACCEL_STEPS = 0
-USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.80
-USER_FORMAL_BC_LOSS_WEIGHT = 1.00
+USER_FORMAL_ACTION_PRIOR_WEIGHT = 0.30
+USER_FORMAL_BC_LOSS_WEIGHT = 0.35
 USER_FORMAL_BC_ACCEL_LOSS_WEIGHT = 1.00
-USER_FORMAL_BC_STEER_LOSS_WEIGHT = 4.00
+USER_FORMAL_BC_STEER_LOSS_WEIGHT = 1.25
 USER_FORMAL_BC_QUALITY_WEIGHT_ENABLED = True
 USER_FORMAL_BC_QUALITY_REWARD_SCALE = 20.0
 USER_FORMAL_BC_QUALITY_REWARD_BONUS = 0.50
 USER_FORMAL_BC_QUALITY_COST_SCALE = 25.0
-USER_FORMAL_BC_QUALITY_MIN_WEIGHT = 0.20
-USER_FORMAL_BC_QUALITY_MAX_WEIGHT = 3.00
-USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT = 1.20
-USER_FORMAL_REPLAY_ACTION_PRIOR_STEER_WEIGHT = 4.00
+USER_FORMAL_BC_QUALITY_MIN_WEIGHT = 0.10
+USER_FORMAL_BC_QUALITY_MAX_WEIGHT = 1.50
+USER_FORMAL_REPLAY_ACTION_PRIOR_MSE_WEIGHT = 0.35
+USER_FORMAL_REPLAY_ACTION_PRIOR_STEER_WEIGHT = 1.00
 USER_FORMAL_REPLAY_ACTION_PRIOR_STEER_CENTER_WEIGHT = 0.00
 USER_FORMAL_ACTION_PRIOR_DECAY_START_STEPS = 0
-USER_FORMAL_ACTION_PRIOR_DECAY_STEPS = 120000
-USER_FORMAL_ACTION_PRIOR_RETENTION_FLOOR = 0.50
-USER_FORMAL_ACTION_PRIOR_EARLY_BOOST = 3.00
+USER_FORMAL_ACTION_PRIOR_DECAY_STEPS = 25000
+USER_FORMAL_ACTION_PRIOR_RETENTION_FLOOR = 0.05
+USER_FORMAL_ACTION_PRIOR_EARLY_BOOST = 1.20
 USER_FORMAL_ACTION_PRIOR_GUARD_BOOST = 0.00
-USER_FORMAL_ACTION_PRIOR_BC_SCALE = 0.80
-USER_FORMAL_REPLAY_ACTION_PRIOR_EARLY_BOOST = 2.00
+USER_FORMAL_ACTION_PRIOR_BC_SCALE = 0.25
+USER_FORMAL_REPLAY_ACTION_PRIOR_EARLY_BOOST = 0.50
 USER_FORMAL_ACTOR_COST_RAMP_START_STEPS = 0
 USER_FORMAL_ACTOR_COST_RAMP_STEPS = 8000
 USER_FORMAL_ACTOR_EARLY_LAGRANGE_CAP = 0.75
@@ -316,8 +316,8 @@ USER_FORMAL_CRITIC_UPDATE_INTERVAL = 1
 USER_FORMAL_LATENT_UPDATE_INTERVAL = 1
 USER_FORMAL_POLICY_LOG_STD_RESET = -1.00
 USER_FORMAL_POLICY_MEAN_RESET = (0.55, 0.00)
-USER_FORMAL_ACTOR_Q_LOSS_START_SCALE = 0.01
-USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS = 80000
+USER_FORMAL_ACTOR_Q_LOSS_START_SCALE = 0.35
+USER_FORMAL_ACTOR_Q_LOSS_RAMP_STEPS = 12000
 USER_FORMAL_ACTOR_HEALTH_GUARD_ENABLED = False
 USER_FORMAL_ACTOR_HEALTH_GUARD_WINDOW = 256
 USER_FORMAL_ACTOR_HEALTH_GUARD_MIN_SAMPLES = 96
@@ -3100,12 +3100,61 @@ RL_ALGORITHM_CONTRACT_KEYS = (
     "formal_policy_mean_reset",
 )
 
+FORMAL_ONLY_RL_ALGORITHM_CONTRACT_KEYS = frozenset(
+    {
+        "formal_actor_q_loss_start_scale",
+        "formal_actor_q_loss_ramp_steps",
+        "formal_action_prior_weight",
+        "formal_bc_loss_weight",
+        "formal_bc_accel_loss_weight",
+        "formal_bc_steer_loss_weight",
+        "formal_bc_quality_weight_enabled",
+        "formal_bc_quality_reward_scale",
+        "formal_bc_quality_reward_bonus",
+        "formal_bc_quality_cost_scale",
+        "formal_bc_quality_min_weight",
+        "formal_bc_quality_max_weight",
+        "formal_replay_action_prior_mse_weight",
+        "formal_replay_action_prior_steer_weight",
+        "formal_replay_action_prior_steer_center_weight",
+        "formal_action_prior_decay_start_steps",
+        "formal_action_prior_decay_steps",
+        "formal_action_prior_retention_floor",
+        "formal_action_prior_early_boost",
+        "formal_action_prior_guard_boost",
+        "formal_action_prior_bc_scale",
+        "formal_replay_action_prior_early_boost",
+        "formal_actor_health_guard_enabled",
+        "formal_actor_health_guard_window",
+        "formal_actor_health_guard_min_samples",
+        "formal_actor_health_guard_min_actor_updates",
+        "formal_actor_health_guard_bad_terminal_rate",
+        "formal_actor_health_guard_saturated_action_rate",
+        "formal_actor_health_guard_directional_bad_terminal_rate",
+        "formal_actor_health_guard_directional_turn_rate",
+        "formal_actor_health_guard_high_throttle_turn_rate",
+        "formal_actor_health_guard_cooldown_sac_steps",
+        "formal_actor_health_guard_recovery_update_bad_rate_limit",
+        "formal_policy_log_std_reset",
+        "formal_policy_mean_reset",
+    }
+)
+
 
 def rl_algorithm_contract(config):
     missing = [key for key in RL_ALGORITHM_CONTRACT_KEYS if key not in config]
     if missing:
         raise KeyError(f"RL/SLAC 训练契约缺少参数：{missing}")
     return {key: clone_config_value(config[key]) for key in RL_ALGORITHM_CONTRACT_KEYS}
+
+
+def envmodel_compatible_rl_algorithm_contract(config):
+    return {
+        key: clone_config_value(value)
+        for key, value in dict(config).items()
+        if key in RL_ALGORITHM_CONTRACT_KEYS
+        and key not in FORMAL_ONLY_RL_ALGORITHM_CONTRACT_KEYS
+    }
 
 
 def rl_algorithm_contract_hash(config):
@@ -3598,19 +3647,33 @@ def validate_formal_rl_locked_to_envmodel(env_params, algo_config, contract, con
             comparable_expected_signature.get(key),
         )
 
-    current_rl_contract = rl_algorithm_contract(algo_config)
+    current_rl_contract = envmodel_compatible_rl_algorithm_contract(
+        rl_algorithm_contract(algo_config)
+    )
+    expected_rl_contract = envmodel_compatible_rl_algorithm_contract(
+        expected_rl_contract
+    )
+    contract_rl_contract = envmodel_compatible_rl_algorithm_contract(
+        contract_rl_contract
+    )
     current_rl_contract_hash = hashlib.sha256(
         canonical_config_json(current_rl_contract).encode("utf-8")
     ).hexdigest()
+    expected_rl_contract_hash = hashlib.sha256(
+        canonical_config_json(expected_rl_contract).encode("utf-8")
+    ).hexdigest()
+    contract_rl_contract_hash = hashlib.sha256(
+        canonical_config_json(contract_rl_contract).encode("utf-8")
+    ).hexdigest()
     _compare_key(
         mismatches,
-        "rl_algorithm_contract_sha256",
+        "envmodel_compatible_rl_algorithm_contract_sha256",
         current_rl_contract_hash,
         expected_rl_contract_hash,
     )
     _compare_key(
         mismatches,
-        "reward_cost_contract.rl_algorithm_contract_sha256",
+        "reward_cost_contract.envmodel_compatible_rl_algorithm_contract_sha256",
         contract_rl_contract_hash,
         expected_rl_contract_hash,
     )
