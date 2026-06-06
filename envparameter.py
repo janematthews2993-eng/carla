@@ -209,7 +209,7 @@ USER_ENV_MODEL_DIR = os.path.join(USER_ENV_MODEL_PARENT_DIR, USER_ENV_MODEL_NAME
 # split 训练入口唯一运行/SLAC 契约参数
 # ------------------------------------------------------------------------------
 # train_env_model.py 与 train_ego_rl.py 禁止直接配置以下参数；只能从本文件读取。
-USER_TRAINING_CONTRACT_SCHEMA_VERSION = 40
+USER_TRAINING_CONTRACT_SCHEMA_VERSION = 41
 USER_TRAINING_RUN_NAME = "active"
 USER_ENV_MODEL_RUN_NAME = "envmodel"
 USER_TRAINING_OUTPUT_ROOT = os.path.join(PROJECT_ROOT, "training_runs")
@@ -354,7 +354,7 @@ USER_FORMAL_ENVMODEL_STEER_LIMIT_MAX = 0.58
 USER_CARLA_ROOT = "/home/li/桌面/CARLA_0.9.16"
 
 # envmodel 契约版本：正式 RL 只接受匹配该 schema 的环境模型契约。
-USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 43
+USER_ENV_MODEL_CONTRACT_SCHEMA_VERSION = 44
 
 # 是否允许旧版 envmodel 契约：False 表示旧契约直接报错，避免静默不一致。
 USER_ALLOW_LEGACY_ENV_MODEL_CONTRACT = False
@@ -394,7 +394,7 @@ USER_DOWNLOAD_NPC_TM_DISTANCE_M = 2.0
 # ------------------------------------------------------------------------------
 # 交通流参数：按下载目录基线对齐。
 # NPC 目标车辆数：不包含 ego 车，影响环境交通密度。
-USER_NPC_VEHICLES = 12
+USER_NPC_VEHICLES = 8
 
 # NPC 最少成功生成数：保持交通交互，同时降低 reset 和同步仿真开销。
 USER_MINIMUM_SPAWNED_NPC_VEHICLES = min(8, USER_NPC_VEHICLES)
@@ -405,8 +405,8 @@ USER_NPC_SPAWN_MODE = "base1"
 # base1 模式优先生成半径：下载目录优先在 ego 起点 100m 内生成 NPC。
 USER_NPC_BASE1_SPAWN_RADIUS_M = 100.0
 
-# NPC 起点排除半径：仅保留最小避让半径，避免与 ego 初始点重叠。
-USER_NPC_SPAWN_EXCLUSION_RADIUS = 8.0
+# NPC 起点排除半径：短路线小样本训练需要排除起步近场冲突车。
+USER_NPC_SPAWN_EXCLUSION_RADIUS = 12.0
 
 # 是否每个 episode 随机 Traffic Manager 种子：True 避免同一批 NPC 固定堵死。
 USER_NPC_RANDOMIZE_EACH_EPISODE = True
@@ -414,8 +414,8 @@ USER_NPC_RANDOMIZE_EACH_EPISODE = True
 # Traffic Manager 固定随机种子：USER_NPC_RANDOMIZE_EACH_EPISODE=False 时生效。
 USER_TM_RANDOM_SEED = 0
 
-# NPC 跟车距离：环岛 12 车比下载目录更集中，采集阶段需要更大安全间隔避免短回合碰撞。
-USER_TM_DISTANCE = 6.0
+# NPC 跟车距离：环岛车辆比下载目录更集中，采集阶段需要更大安全间隔避免短回合碰撞。
+USER_TM_DISTANCE = 8.0
 
 # NPC 是否在 Traffic Manager 中启用 dormant respawn，对齐下载目录。
 USER_TM_RESPAWN_DORMANT_VEHICLES = True
@@ -477,7 +477,7 @@ USER_NPC_MAP_ROUTE_RADIUS_M = 25.0
 USER_NPC_ROUTE_KEEP_CLEAR_ENABLED = True
 
 # NPC 避开 ego 全局路线的半径，单位米；只影响 spawn 候选，不限制 RL 动作。
-USER_NPC_ROUTE_KEEP_CLEAR_RADIUS_M = 8.0
+USER_NPC_ROUTE_KEEP_CLEAR_RADIUS_M = 12.0
 
 # ------------------------------------------------------------------------------
 # Ego 速度、正式 RL 控制与安全包络参数
