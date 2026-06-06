@@ -664,6 +664,7 @@ class Trainer:
             "policy_steer_limit_multiplier",
             "policy_accel_limit_multiplier",
             "policy_steer_limited",
+            "policy_low_progress_context",
             "policy_throttle_limited",
             "policy_steer_for_throttle",
             "policy_turn_throttle_cap",
@@ -2049,6 +2050,7 @@ class Trainer:
         updates_this_step,
         scheduled_updates_this_step=0,
         pending_updates_after_step=0,
+        current_step_env=None,
     ):
         if not isinstance(info, dict):
             return {}
@@ -2083,9 +2085,15 @@ class Trainer:
         info["formal_actor_q_loss_scale"] = float(
             getattr(self.algo, "last_formal_actor_q_loss_scale", 1.0)
         )
-        recovery_active = self._formal_failure_recovery_active(
-            info.get("formal_env_step", 0)
+        recovery_step = (
+            current_step_env
+            if current_step_env is not None
+            else info.get(
+                "formal_env_step",
+                getattr(self.algo, "formal_env_step", 0),
+            )
         )
+        recovery_active = self._formal_failure_recovery_active(recovery_step)
         info["formal_failure_recovery_active"] = bool(recovery_active)
         info["formal_failure_recovery_until_env_step"] = int(
             getattr(self, "_formal_failure_recovery_until_env_step", -1)
@@ -5650,6 +5658,7 @@ class Trainer:
                 updates_this_step,
                 scheduled_updates_this_step,
                 pending_formal_updates,
+                current_step_env=step_env,
             )
             if isinstance(info, dict):
                 self.algo.last_info = info

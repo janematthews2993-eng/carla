@@ -700,6 +700,9 @@ class SafetyCriticSlacAlgorithm:
         formal_min_start_accel=0.0,
         formal_min_start_accel_steps=0,
         formal_failure_recovery_accel_limit_multiplier=1.0,
+        formal_low_progress_min_accel=0.0,
+        formal_low_progress_speed_threshold_mps=0.8,
+        formal_low_progress_progress_epsilon_m=0.03,
         formal_action_prior_weight=0.0,
         formal_bc_loss_weight=1.0,
         formal_bc_accel_loss_weight=1.0,
@@ -844,6 +847,7 @@ class SafetyCriticSlacAlgorithm:
         self.last_raw_policy_action = None
         self.last_unshaped_policy_action = None
         self.last_scaled_policy_action = None
+        self.last_policy_low_progress_context = False
         self.formal_env_step = 0
         self.formal_recovery_q_loss_multiplier = 1.0
         self.formal_recovery_steer_limit_multiplier = 1.0
@@ -867,6 +871,17 @@ class SafetyCriticSlacAlgorithm:
             np.clip(float(formal_min_start_accel), 0.0, 1.0)
         )
         self.formal_min_start_accel_steps = max(0, int(formal_min_start_accel_steps))
+        self.formal_low_progress_min_accel = float(
+            np.clip(float(formal_low_progress_min_accel), 0.0, 1.0)
+        )
+        self.formal_low_progress_speed_threshold_mps = max(
+            0.0,
+            float(formal_low_progress_speed_threshold_mps),
+        )
+        self.formal_low_progress_progress_epsilon_m = max(
+            0.0,
+            float(formal_low_progress_progress_epsilon_m),
+        )
         self.formal_action_prior_weight = max(0.0, float(formal_action_prior_weight))
         self.formal_bc_loss_weight = max(0.0, float(formal_bc_loss_weight))
         self.formal_bc_accel_loss_weight = max(
@@ -1130,7 +1145,13 @@ class SafetyCriticSlacAlgorithm:
         except (TypeError, ValueError):
             progress = 0.0
         stopped = bool(info.get("ego_is_stopped", False))
-        return (speed < 0.8 and progress < 0.03) or stopped
+        speed_threshold = float(
+            getattr(self, "formal_low_progress_speed_threshold_mps", 0.8)
+        )
+        progress_epsilon = float(
+            getattr(self, "formal_low_progress_progress_epsilon_m", 0.03)
+        )
+        return (speed < speed_threshold and progress < progress_epsilon) or stopped
 
     def _apply_formal_action_safety_np(self, raw_action):
         unshaped = np.asarray(raw_action, dtype=np.float32).copy()
@@ -1191,12 +1212,16 @@ class SafetyCriticSlacAlgorithm:
         warmup_start_active = (
             warmup_start_steps > 0 and self.formal_env_step < warmup_start_steps
         )
-        if raw.shape[0] >= 1 and (
-            warmup_start_active or self._formal_low_speed_no_progress_context()
-        ):
+        low_progress_context = self._formal_low_speed_no_progress_context()
+        if raw.shape[0] >= 1 and (warmup_start_active or low_progress_context):
             start_accel_floor = float(
                 np.clip(self._current_formal_min_start_accel(), 0.0, 1.0)
             )
+            if low_progress_context:
+                start_accel_floor = max(
+                    start_accel_floor,
+                    float(getattr(self, "formal_low_progress_min_accel", 0.0)),
+                )
             start_accel_floor_raw = start_accel_floor
             start_accel_floor_raw = min(start_accel_floor_raw, effective_accel_cap)
             if start_accel_floor_raw > 0.0 and raw[0] < start_accel_floor_raw:
@@ -1223,6 +1248,7 @@ class SafetyCriticSlacAlgorithm:
             "start_accel_floor": start_accel_floor,
             "start_accel_floor_raw": start_accel_floor_raw,
             "start_accel_floor_applied": start_accel_floor_applied,
+            "low_progress_context": low_progress_context,
         }
 
     def _formal_action_prior_loss(
@@ -1363,6 +1389,9 @@ class SafetyCriticSlacAlgorithm:
         )
         info["policy_steer_limited"] = bool(
             getattr(self, "last_policy_steer_limited", False)
+        )
+        info["policy_low_progress_context"] = bool(
+            getattr(self, "last_policy_low_progress_context", False)
         )
         info["policy_throttle_limited"] = bool(
             getattr(self, "last_policy_throttle_limited", False)
@@ -1904,6 +1933,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         formal_min_start_accel=0.0,
         formal_min_start_accel_steps=0,
         formal_failure_recovery_accel_limit_multiplier=1.0,
+        formal_low_progress_min_accel=0.0,
+        formal_low_progress_speed_threshold_mps=0.8,
+        formal_low_progress_progress_epsilon_m=0.03,
         formal_action_prior_weight=0.0,
         formal_bc_loss_weight=1.0,
         formal_bc_accel_loss_weight=1.0,
@@ -2050,6 +2082,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_raw_policy_action = None
         self.last_unshaped_policy_action = None
         self.last_scaled_policy_action = None
+        self.last_policy_low_progress_context = False
         self.formal_env_step = 0
         self.formal_recovery_q_loss_multiplier = 1.0
         self.formal_recovery_steer_limit_multiplier = 1.0
@@ -2073,6 +2106,17 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
             np.clip(float(formal_min_start_accel), 0.0, 1.0)
         )
         self.formal_min_start_accel_steps = max(0, int(formal_min_start_accel_steps))
+        self.formal_low_progress_min_accel = float(
+            np.clip(float(formal_low_progress_min_accel), 0.0, 1.0)
+        )
+        self.formal_low_progress_speed_threshold_mps = max(
+            0.0,
+            float(formal_low_progress_speed_threshold_mps),
+        )
+        self.formal_low_progress_progress_epsilon_m = max(
+            0.0,
+            float(formal_low_progress_progress_epsilon_m),
+        )
         self.formal_action_prior_weight = max(0.0, float(formal_action_prior_weight))
         self.formal_bc_loss_weight = max(0.0, float(formal_bc_loss_weight))
         self.formal_bc_accel_loss_weight = max(
@@ -2285,6 +2329,9 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         )
         info["policy_steer_limited"] = bool(
             getattr(self, "last_policy_steer_limited", False)
+        )
+        info["policy_low_progress_context"] = bool(
+            getattr(self, "last_policy_low_progress_context", False)
         )
         info["policy_throttle_limited"] = bool(
             getattr(self, "last_policy_throttle_limited", False)
@@ -2774,6 +2821,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_policy_start_accel_floor = 0.0
         self.last_policy_start_accel_floor_raw = 0.0
         self.last_policy_start_accel_floor_applied = False
+        self.last_policy_low_progress_context = False
         return action
     
     def preprocess(self, ob):
@@ -2832,6 +2880,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_policy_start_accel_floor_applied = safety_info[
             "start_accel_floor_applied"
         ]
+        self.last_policy_low_progress_context = safety_info["low_progress_context"]
         self.last_scaled_policy_action = scaled_action
         return scaled_action
 
@@ -2864,6 +2913,7 @@ class LatentPolicySafetyCriticSlac(SafetyCriticSlacAlgorithm):
         self.last_policy_start_accel_floor_applied = safety_info[
             "start_accel_floor_applied"
         ]
+        self.last_policy_low_progress_context = safety_info["low_progress_context"]
         self.last_scaled_policy_action = scaled_action
         return scaled_action
 

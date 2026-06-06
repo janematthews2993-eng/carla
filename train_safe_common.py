@@ -1454,6 +1454,13 @@ def _validate_split_training_entrypoint_config(args, config):
             raise ValueError(
                 "train_ego_rl.py formal_failure_recovery_cooldown_env_steps must be >= 0."
             )
+        for name in (
+            "formal_low_progress_min_accel",
+            "formal_low_progress_speed_threshold_mps",
+            "formal_low_progress_progress_epsilon_m",
+        ):
+            if float(config.get(name, 0.0)) < 0.0:
+                raise ValueError(f"train_ego_rl.py {name} must be >= 0.")
         if bool(config.get("freeze_latent_during_formal_rl", False)):
             raise ValueError(
                 "train_ego_rl.py formal SAC must continue updating latent/envmodel."
@@ -1661,6 +1668,15 @@ def _run_scenario(args, scenario, device):
         ),
         formal_failure_recovery_accel_limit_multiplier=float(
             config.get("formal_failure_recovery_accel_limit_multiplier", 1.0)
+        ),
+        formal_low_progress_min_accel=float(
+            config.get("formal_low_progress_min_accel", 0.0)
+        ),
+        formal_low_progress_speed_threshold_mps=float(
+            config.get("formal_low_progress_speed_threshold_mps", 0.8)
+        ),
+        formal_low_progress_progress_epsilon_m=float(
+            config.get("formal_low_progress_progress_epsilon_m", 0.03)
         ),
         formal_action_prior_weight=float(
             config.get("formal_action_prior_weight", 0.0)

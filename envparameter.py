@@ -333,11 +333,14 @@ USER_FORMAL_FAILURE_RECOVERY_ENABLED = True
 USER_FORMAL_FAILURE_RECOVERY_MIN_EPISODES = 10
 USER_FORMAL_FAILURE_RECOVERY_BAD_RATE_THRESHOLD = 0.90
 USER_FORMAL_FAILURE_RECOVERY_MEDIAN_LENGTH_THRESHOLD = 80.0
-USER_FORMAL_FAILURE_RECOVERY_COOLDOWN_ENV_STEPS = 6000
+USER_FORMAL_FAILURE_RECOVERY_COOLDOWN_ENV_STEPS = 4000
 USER_FORMAL_FAILURE_RECOVERY_Q_LOSS_MULTIPLIER = 0.30
 USER_FORMAL_FAILURE_RECOVERY_STEER_LIMIT_MULTIPLIER = 0.65
-USER_FORMAL_FAILURE_RECOVERY_ACCEL_LIMIT_MULTIPLIER = 0.55
+USER_FORMAL_FAILURE_RECOVERY_ACCEL_LIMIT_MULTIPLIER = 0.70
 USER_FORMAL_FAILURE_RECOVERY_RESTORE_ACTOR = True
+USER_FORMAL_LOW_PROGRESS_MIN_ACCEL = 0.42
+USER_FORMAL_LOW_PROGRESS_SPEED_THRESHOLD_MPS = 1.25
+USER_FORMAL_LOW_PROGRESS_PROGRESS_EPSILON_M = 0.10
 USER_FORMAL_CONSOLE_PROGRESS_ONLY = True
 USER_ENV_MODEL_CONSOLE_PROGRESS_ONLY = False
 
@@ -1237,6 +1240,13 @@ def make_formal_rl_runtime_config():
         ),
         "formal_failure_recovery_restore_actor": (
             USER_FORMAL_FAILURE_RECOVERY_RESTORE_ACTOR
+        ),
+        "formal_low_progress_min_accel": USER_FORMAL_LOW_PROGRESS_MIN_ACCEL,
+        "formal_low_progress_speed_threshold_mps": (
+            USER_FORMAL_LOW_PROGRESS_SPEED_THRESHOLD_MPS
+        ),
+        "formal_low_progress_progress_epsilon_m": (
+            USER_FORMAL_LOW_PROGRESS_PROGRESS_EPSILON_M
         ),
         "formal_update_burst_env_steps": USER_FORMAL_UPDATE_BURST_ENV_STEPS,
         "formal_visual_pump_render": USER_FORMAL_VISUAL_PUMP_RENDER,
@@ -2951,6 +2961,21 @@ def make_algorithm_config(phase, runtime_config):
                     runtime_config,
                     "formal_failure_recovery_restore_actor",
                     False,
+                ),
+                "formal_low_progress_min_accel": _runtime_optional(
+                    runtime_config,
+                    "formal_low_progress_min_accel",
+                    0.0,
+                ),
+                "formal_low_progress_speed_threshold_mps": _runtime_optional(
+                    runtime_config,
+                    "formal_low_progress_speed_threshold_mps",
+                    0.8,
+                ),
+                "formal_low_progress_progress_epsilon_m": _runtime_optional(
+                    runtime_config,
+                    "formal_low_progress_progress_epsilon_m",
+                    0.03,
                 ),
                 "formal_visual_pump_render": _runtime_optional(
                     runtime_config,
