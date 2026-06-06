@@ -261,8 +261,18 @@ def test_collection_environment_config_lives_in_envparameter():
             "env_model", envcfg.make_env_model_runtime_config()
         )["collection_pid_noise_brake_cap"]
     )
-    assert envcfg.USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS == 0
-    assert envcfg.USER_OFFROAD_TERMINAL_GRACE_STEPS == 0
+    env_params = envcfg.make_environment_params(
+        "env_model", envcfg.make_env_model_runtime_config()
+    )
+    assert envcfg.USER_FORMAL_SOLID_OR_OFFROAD_GRACE_STEPS == (
+        env_params["solid_or_offroad_terminal_grace_steps"]
+    )
+    assert envcfg.USER_OFFROAD_TERMINAL_GRACE_STEPS == (
+        env_params["offroad_terminal_grace_steps"]
+    )
+    assert envcfg.USER_ROUTE_DEVIATION_GRACE_STEPS == (
+        env_params["route_deviation_grace_steps"]
+    )
 
 
 def test_train_env_model_environment_params_apply_smooth_collection_overrides():
