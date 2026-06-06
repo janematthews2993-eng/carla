@@ -208,11 +208,23 @@ def test_collection_environment_config_lives_in_envparameter():
             "env_model", envcfg.make_env_model_runtime_config()
         )["collection_steer_noise_uniform"]
     )
-    assert envcfg.USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M == pytest.approx(2.20)
-    assert envcfg.USER_COLLECTION_RECOVERY_YAW_RAD == pytest.approx(0.75)
+    assert envcfg.USER_COLLECTION_RECOVERY_ROUTE_DEVIATION_M == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_recovery_route_deviation_m"]
+    )
+    assert envcfg.USER_COLLECTION_RECOVERY_YAW_RAD == pytest.approx(
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_recovery_yaw_rad"]
+    )
     assert envcfg.USER_COLLECTION_RECOVERY_MIN_SPEED_MPS == pytest.approx(1.20)
     assert envcfg.USER_COLLECTION_RECOVERY_PROGRESS_EPSILON_M == pytest.approx(0.06)
-    assert envcfg.USER_COLLECTION_RECOVERY_LATCH_STEPS == 12
+    assert envcfg.USER_COLLECTION_RECOVERY_LATCH_STEPS == (
+        envcfg.make_environment_params(
+            "env_model", envcfg.make_env_model_runtime_config()
+        )["collection_recovery_latch_steps"]
+    )
     assert envcfg.USER_COLLECTION_RECOVERY_THROTTLE_FLOOR == pytest.approx(
         envcfg.make_environment_params(
             "env_model", envcfg.make_env_model_runtime_config()
